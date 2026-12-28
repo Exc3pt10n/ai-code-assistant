@@ -233,9 +233,9 @@ let refreshNr = 0, refreshLast = null;
 function refresh() { return (refreshLast = doRefresh(++refreshNr)); }
 async function doRefresh(nr) {
   try {
-    const neu = await api("/api/state");
+    const neu = await api("/api/state" + (sicht ? `?sicht=${encodeURIComponent(sicht)}` : ""));
     if (nr !== refreshNr) return refreshLast;   // eine neuere Abfrage läuft schon: auf sie warten, nichts überschreiben
-    S = neu;
+    S = lesenStand(neu);
   } catch (e) {
     return;
   }
@@ -262,6 +262,7 @@ async function doRefresh(nr) {
   const needSetup = !weg && (!S.backend.running || !modelOk || !S.project);
   if (needSetup) showSetup(); else showChat();
   renderWeg(weg);
+  renderLesen();
   syncEmpty();
   renderGitHint();
   renderBroadHint();
@@ -412,7 +413,7 @@ function renderAccess() {
   b.title = real ? T`${ACCESS[a].d}\nKlicken zum Ändern (Strg+Umschalt+M: Nur lesen ein/aus)` : T("Ohne Projekt gibt es keine Dateien zu lesen oder zu ändern.");
   $("composer").classList.toggle("chat-mode", readOnly());
   const name = real ? S.project.name : "";
-  $("input").placeholder = busy ? T("Hinweis für den laufenden Auftrag …") : !real ? T("Frag mich etwas …") : a === "lesen" ? T`Frag etwas zu ${name} …`
+  $("input").placeholder = lesen ? T("Auftrag für diese Unterhaltung, startet nach dem laufenden …") : busy ? T("Hinweis für den laufenden Auftrag …") : !real ? T("Frag mich etwas …") : a === "lesen" ? T`Frag etwas zu ${name} …`
     : T`Was soll in ${name} gemacht werden?`;
 }
 
@@ -2928,7 +2929,7 @@ function resetChat() {
 
 function connectEvents() {
   if (es) return;
-  es = new EventSource(`/api/events?replay=1&token=${encodeURIComponent(TOKEN)}`);
+  es = new EventSource(`/api/events?replay=1${sicht ? `&sicht=${encodeURIComponent(sicht)}` : ""}&token=${encodeURIComponent(TOKEN)}`);
   es.onmessage = (m) => handle(JSON.parse(m.data));
   es.onerror = () => {
     // Bei Verbindungsabbruch neu verbinden und Verlauf neu aufbauen
@@ -2950,15 +2951,16 @@ function scrollDown(force) {
 }
 
 let busySince = 0;
-function setBusy(b) {
+function setBusy(b, fest) {
+  if (lesen && !fest) return;               // der gelesene Verlauf sagt nichts über den laufenden Auftrag
   if (b && !busy) busySince = Date.now();
   if (!b && busy) cloudNutzung.nachAuftrag();
   busy = b;
   frageZustand();
-  const btn = $("sendBtn");
-  btn.classList.toggle("stop", b);
-  btn.innerHTML = ic(b ? "stop" : "send");
-  btn.title = b ? T("Stoppen") : T("Senden (Enter)");
+  const btn = $("sendBtn"), stopp = b && !lesen;
+  btn.classList.toggle("stop", stopp);
+  btn.innerHTML = ic(stopp ? "stop" : "send");
+  btn.title = stopp ? T("Stoppen") : lesen ? T("In die Warteschlange stellen (Enter)") : T("Senden (Enter)");
   btn.setAttribute("aria-label", btn.title);
   if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPost(); renderPrRow(); renderSteer(); kommentare.render(); }
 }
@@ -2966,7 +2968,7 @@ function setBusy(b) {
 // Ein laufender Auftrag arbeitet entweder oder er wartet auf eine Antwort. Das zeigen Liste, Modell-Punkt und Fenstertitel.
 let wartet = false;
 function frageZustand() {
-  const neu = busy && !!$("messages").querySelector(".card.permission:not(.done)");
+  const neu = lesen ? laufendWartet : busy && !!$("messages").querySelector(".card.permission:not(.done)");
   if (neu === wartet) return;
   wartet = neu;
   document.title = (wartet ? T("Wartet auf dich") + " – " : "") + "AI Code Assistant";
@@ -3074,6 +3076,9 @@ function setThinking(t, on, label = T("Denkt nach …")) {
 function handle(ev) {
   envOnEvent(ev);
   switch (ev.type) {
+    case "sicht": case "abgeloest": case "laufend":      // lesen.js
+      lesenEreignis(ev);
+      break;
     case "open_suggestion": {
       const c = el("div", "card");
       c.innerHTML = T`<div class="card-title">${ic("folder")} ${esc(ev.name)} liegt jetzt auf deinem Rechner</div>
@@ -3147,11 +3152,11 @@ function handle(ev) {
       const chk = (i) => i.check ? (i.ok ? T(" · geprüft ✓") : i.ok === false ? T(" · Prüfung fehlgeschlagen") : "") : "";
       c.innerHTML = T`<div class="ch-head">${ic("list")}<span class="ch-title">Warteschlange abgearbeitet: ${ev.items.length} ${ev.items.length === 1 ? T("Auftrag") : T("Aufträge")}</span></div>
         <div class="qr-list">${ev.items.map((i) => T`<div class="qr-item"><span class="qr-st ${esc(i.status)}">${lbl[i.status] || esc(i.status)}</span>
-          <div class="qr-body"><div class="qr-title">${i.nr}. ${esc(i.title)}</div>
+          <div class="qr-body"><div class="qr-title">${i.nr}. ${esc(i.title)}</div>${i.chat ? `<div class="explain">${T`in „${esc(i.chat)}“`}</div>` : ""}
           <div class="explain">${i.changed || 0} Datei(en) geändert${chk(i)}${i.branch ? T` · Zweig <code>${esc(i.branch)}</code>${i.commit ? ` (Commit <code>${esc(i.commit)}</code>)` : ""}` : ""}${i.note ? ` · ${esc(i.note)}` : ""}${i.error ? ` · ${esc(i.error)}` : ""}</div></div></div>`).join("")}</div>
         <div class="explain" style="margin-top:6px">${ev.items.some((i) => i.branch)
           ? T`Jeder Auftrag mit Änderungen liegt auf einem eigenen lokalen Zweig, ausgehend von <code>${esc((ev.items.find((i) => i.base) || {}).base || "")}</code>, auf dem du jetzt wieder bist. Nichts wurde hochgeladen – prüfen und zusammenführen kannst du die Zweige z. B. mit Git oder über „Projekt“ → GitHub.`
-          : T("Die Aufträge liefen direkt im Projektordner (ohne eigene Git-Zweige).")}</div>`;
+          : ev.items.some((i) => i.changed) ? T("Die Aufträge liefen direkt im Projektordner (ohne eigene Git-Zweige).") : ""}</div>`;
       $("messages").appendChild(c);
       break;
     }
@@ -4653,15 +4658,16 @@ const queueAllowed = () => !!S && !readOnly();
 
 function renderQueue() {
   const row = $("queueRow");
-  $("queueBtn").hidden = !queueAllowed();
+  $("queueBtn").hidden = lesen || !queueAllowed();
   const show = queueItems.length || queuePaused;
   row.hidden = !show;
   if (!show) { row.innerHTML = ""; return; }
-  const st = { wartet: T("wartet"), "läuft": T("läuft") };
+  const st = { wartet: T("wartet"), "läuft": T("läuft") }, fremd = (q) => !!(q.chat && S && q.sid !== S.session_id);
   row.innerHTML = T`<div class="q-head">${ic("list")}<span>Warteschlange</span>${queuePaused
       ? T('<span class="q-paused">angehalten</span><button type="button" class="btn ghost small" data-q="resume">Fortsetzen</button>') : ""}</div>`
     + queueItems.map((q, i) => `<div class="q-item ${q.status === "läuft" ? "running" : ""}"><span class="q-nr">${i + 1}.</span>
         <span class="q-title" title="${esc(q.title)}">${esc(q.title)}</span>
+        ${fremd(q) ? `<span class="q-chat" title="${esc(q.chat)}">${T`in „${esc(q.chat)}“`}</span>` : queueItems.some(fremd) ? `<span class="q-chat">${T("in dieser Unterhaltung")}</span>` : ""}
         ${q.branch ? T`<span class="q-branch" title="Eigener Git-Zweig">${ic("branch")} ${esc(q.branch)}</span>` : ""}
         <span class="q-st">${st[q.status] || esc(q.status)}</span>
         ${q.status === "wartet" ? T`<button type="button" class="q-x" data-qx="${esc(q.id)}" title="Aus der Warteschlange nehmen" aria-label="Entfernen">×</button>` : ""}</div>`).join("");
@@ -4735,7 +4741,7 @@ async function rewindDialog(turn) {
 // ---------- G3: laufenden Auftrag lenken
 const steerMine = new Set();
 function renderSteer() {
-  const row = $("steerRow"), show = busy && !!$("input").value.trim();
+  const row = $("steerRow"), show = busy && !lesen && !!$("input").value.trim();
   if (row.hidden === !show) return;
   row.hidden = !show;
   if (!show) return;
@@ -4774,10 +4780,13 @@ async function queueAdd() {
   const inp = $("input");
   const text = inp.value.trim();
   if (!text) { toast(T("Erst den Auftrag eingeben, dann in die Warteschlange stellen.")); inp.focus(); return; }
-  if (await beoEingabe(text)) return;              // „/watch 12“ ist kein Auftrag für das Modell
-  if (pendingAtt.length) { toast(T("Anhänge gehen nicht mit der Warteschlange – bitte direkt senden.")); return; }
+  if (lesen ? /^\/watch(\s|$)/i.test(text) : await beoEingabe(text)) {              // „/watch 12“ ist kein Auftrag für das Modell
+    if (lesen) toast(T("/watch geht hier, sobald der laufende Auftrag fertig ist."));
+    return;
+  }
+  if (pendingAtt.length) { toast(lesen ? T("Anhänge kannst du hier erst mitschicken, wenn der laufende Auftrag fertig ist.") : T("Anhänge gehen nicht mit der Warteschlange – bitte direkt senden.")); return; }
   try {
-    const r = await api("/api/queue/add", { text });
+    const r = await api("/api/queue/add", { text, sid: sicht });
     if (inp.value.trim() === text) inp.value = "";
     autosize(); renderSteer();
     if (busy) toast(T`In die Warteschlange gestellt (${r.item.title}). Er startet, sobald der laufende Auftrag fertig ist.`);
@@ -4785,6 +4794,7 @@ async function queueAdd() {
 }
 
 async function send(fromKey) {
+  if (lesen) return queueAdd();
   const eingabe = $("input").value.trim();         // „/watch 12“ geht auch, während ein Auftrag läuft
   if ((!busy || fromKey === true) && eingabe && (!pendingAtt.length || /^\/watch(\s|$)/i.test(eingabe)) && await beoEingabe(eingabe)) return;
   if (busy && fromKey === true && $("input").value.trim()) return steerNow();    // G3: Enter gibt dem laufenden Auftrag den Hinweis mit
@@ -4973,14 +4983,13 @@ function renderSidebar() {
     const cur = here(g), fold = !q && sbFold.has(g.key);
     const twin = !g.free && names.filter((x) => x === g.name.toLowerCase()).length > 1;      // gleicher Name: Elternordner dazu
     let show = q || sbMore.has(g.key) ? g.items : g.items.slice(0, SB_SHOW);
-    const act = g.items.find((x) => x.id === S.session_id);
-    if (act && !show.includes(act)) show = [...show, act];
+    for (const x of g.items) if ((x.id === S.session_id || (busy && x.id === S.aktiv)) && !show.includes(x)) show = [...show, x];
     const rest = g.items.length - show.length;
     const rows = (g.fresh ? T`<div class="sb-item active"><button class="sb-open" title="Noch leer. Wird mit der ersten Nachricht gespeichert."><span class="sb-title">Neuer Chat</span></button></div>` : "")
       + show.map((x) => {
-        const on = x.id === S.session_id;
+        const on = x.id === S.session_id, dran = busy && x.id === S.aktiv;
         return T`<div class="sb-item${on ? " active" : ""}" data-id="${esc(x.id)}">
-          <button class="sb-open" title="${esc(x.title)}"${on ? ' aria-current="true"' : ""}><span class="sb-title">${on && busy ? `<span class="${wartet ? "sb-wartet" : "sb-running"}" title="${wartet ? T("Wartet auf dich") : T("Arbeitet")}"></span>` : ""}${esc(x.title)}</span>${x.post ? `<span class="sb-post" title="${T("Neue Nachricht aus einer anderen Unterhaltung")}">${x.post}</span>` : ""}<span class="sb-time${on && wartet ? " warn" : ""}">${on && wartet ? T("wartet auf dich") : esc(timeLabel(x.updated))}</span></button>
+          <button class="sb-open" title="${esc(x.title)}"${on ? ' aria-current="true"' : ""}><span class="sb-title">${dran ? `<span class="${wartet ? "sb-wartet" : "sb-running"}" title="${wartet ? T("Wartet auf dich") : T("Arbeitet")}"></span>` : ""}${esc(x.title)}</span>${x.post ? `<span class="sb-post" title="${T("Neue Nachricht aus einer anderen Unterhaltung")}">${x.post}</span>` : ""}<span class="sb-time${dran && wartet ? " warn" : ""}">${dran && wartet ? T("wartet auf dich") : esc(timeLabel(x.updated))}</span></button>
           <button class="sb-more" title="Mehr: umbenennen, löschen …" aria-label="Weitere Aktionen für „${esc(x.title)}“" aria-haspopup="menu" aria-expanded="false">⋯</button></div>`;
       }).join("")
       + (rest > 0 ? T`<button class="sb-rest" data-more="${n}">${rest} weitere anzeigen</button>` : "");
@@ -5048,20 +5057,24 @@ function sessionMenu(item, id) {
 
 async function openSession(id) {
   if (S && id === S.session_id) return;
-  if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist (oder stoppen)."));
+  if (busy) return id === S.aktiv ? lesenEnde() : lesenBeginnen(id);
   try {
     await api("/api/session/open", { id });
     closeModal();
     if (eng(800)) setSidebar(false);
     await refresh();
-  } catch (e) { toast(e.message, 6000); }
+  } catch (e) {
+    await refresh();
+    if (S.belegt && id !== S.session_id) return lesenBeginnen(id);       // gerade hat ein Auftrag begonnen
+    toast(e.message, 6000);
+  }
 }
 
 let sessionsTimer = 0;
 function onSessionsEvent() {
   clearTimeout(sessionsTimer);
   sessionsTimer = setTimeout(async () => {
-    try { const st = await api("/api/state"); S = st; renderSidebar(); renderPost(); renderTop(); renderEnv(); renderCtxHint(); } catch (e) { /* später erneut */ }
+    try { const st = await api("/api/state" + (sicht ? `?sicht=${encodeURIComponent(sicht)}` : "")); S = lesenStand(st); renderSidebar(); renderLesen(); renderPost(); renderTop(); renderEnv(); renderCtxHint(); } catch (e) { /* später erneut */ }
   }, 150);
 }
 
@@ -5804,7 +5817,7 @@ function fileSuggest() {
   const inp = $("input");
   const before = inp.value.slice(0, inp.selectionStart);
   const m = /(^|[\s(„"'])@([\p{L}\p{N}_.\-\/\\]*)$/u.exec(before);
-  if (!m) return false;
+  if (!m || (lesen && S.sicht && S.sicht.project)) return false;       // Dateien kennt der Server nur vom offenen Projekt
   clearTimeout(fileSugT);
   fileSugT = setTimeout(async () => {
     let r;
@@ -5913,7 +5926,7 @@ $("sbBackdrop").onclick = () => setSidebar(false);
 $("sbSearch").oninput = (e) => { sbFilter = e.target.value; renderSidebar(); };
 $("statsBtn").onclick = () => refresh().then(openStats);
 $("newChatBtn").onclick = async () => {
-  if (busy) return toast(T("Bitte zuerst stoppen."));
+  if (busy) return toast(T("Ein neuer Chat geht, sobald der laufende Auftrag fertig ist. Andere Unterhaltungen kannst du schon öffnen."), 6000);
   if (!S) return;
   if (view === "setup") {        // ohne Modell oder Projekt gibt es noch keinen Chat: sagen, was fehlt
     toast(!S.backend.running ? T("Zuerst muss der Modell-Server laufen. Die Schritte stehen hier.") : !S.settings.model ? T("Wähle zuerst ein Modell aus.") : T("Wähle zuerst ein Projekt aus oder chatte ohne Projekt."));
@@ -5930,4 +5943,4 @@ breiten();
 new ResizeObserver(() => $("composer").classList.toggle("eng", $("composer").offsetWidth < 760)).observe($("composer"));
 // Erst wenn auch geplant.js, eichung.js und die anderen geladen sind: refresh() ruft Funktionen daraus auf
 document.addEventListener("DOMContentLoaded", () => { connectEvents(); refresh(); });
-setInterval(() => { if (view === "chat" && !busy) refresh(); }, 15000);
+setInterval(() => { if (view === "chat" && (!busy || lesen)) refresh(); }, 15000);

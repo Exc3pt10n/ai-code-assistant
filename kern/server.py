@@ -55,14 +55,20 @@ STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/java
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript", "/eichung.js": "application/javascript",
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
           "/cloudnutzung.js": "application/javascript", "/beobachten.js": "application/javascript",
-          "/nachrichten.js": "application/javascript",
+          "/nachrichten.js": "application/javascript", "/lesen.js": "application/javascript",
           "/markdown.js": "application/javascript",
           "/style.css": "text/css", "/logo.svg": "image/svg+xml"}
 
 
 class EventBus:
+    # Was ein Fenster auch dann bekommt, wenn es während eines Auftrags eine andere Unterhaltung liest
+    UEBERALL = {"pull", "speed", "update", "sessions", "models", "geplant", "eichung", "beobachtung", "compare", "notice_global",
+                "queue", "github_login"}
+    LAUFEND = {"turn_start", "turn_end", "permission", "permission_done"}
+
     def __init__(self):
         self.clients: list[queue.Queue] = []
+        self.leser: set[queue.Queue] = set()         # davon: lesen gerade eine andere Unterhaltung
         self.log: list[dict] = []
         self.max_log = 20000
         self.lock = threading.Lock()
@@ -76,21 +82,39 @@ class EventBus:
                     self.log = sessions.merge_events(self.log)
                     self.max_log = max(20000, 2 * len(self.log))
             for q in self.clients:
-                q.put(ev)
+                if q not in self.leser or ev.get("type") in self.UEBERALL:
+                    q.put(ev)
+                elif ev.get("type") in self.LAUFEND:
+                    q.put({"type": "laufend", "art": ev["type"], "id": ev.get("id")})
+                elif ev.get("type") == "steer_lost":
+                    q.put({"type": "laufend", "art": "steer_lost", "text": ev.get("text")})
 
-    def subscribe(self, replay: bool) -> queue.Queue:
+    def subscribe(self, replay: bool, lesen: list[dict] | None = None) -> queue.Queue:
+        """lesen: Ereignisse einer anderen, gespeicherten Unterhaltung. Dann kommt vom laufenden Auftrag nur, ob er
+        arbeitet oder auf eine Antwort wartet."""
         q: queue.Queue = queue.Queue()
         with self.lock:
+            q.put({"type": "sicht", "lesen": lesen is not None})
             if replay:
-                for ev in self.log:
+                for ev in self.log if lesen is None else lesen:
                     q.put(ev)
             self.clients.append(q)
+            if lesen is not None:
+                self.leser.add(q)
         return q
+
+    def weiter_zu(self, alt: str, neu: str) -> None:
+        """Die Warteschlange öffnet eine andere Unterhaltung: Wer zusah, liest die alte weiter, statt weggerissen zu werden."""
+        with self.lock:
+            for q in self.clients:
+                q.put({"type": "abgeloest", "alt": alt, "neu": neu})
+                self.leser.add(q)
 
     def unsubscribe(self, q):
         with self.lock:
             if q in self.clients:
                 self.clients.remove(q)
+            self.leser.discard(q)
 
     def clear(self):
         with self.lock:
@@ -328,7 +352,18 @@ class App:
             return self.new_chat()
         self.open_project(str(free_dir()))
 
-    def state(self) -> dict:
+    def sicht(self, sid: str) -> dict | None:
+        """Was die Oberfläche über eine Unterhaltung wissen muss, die gerade nur gelesen wird (None: nicht zu lesen)."""
+        meta = next((m for m in self.sessions.list() if m["id"] == sid), None) if sid and sid != self.session_id else None
+        if meta is None:
+            return None
+        ort = self._session_ort(meta)
+        frei = is_free_dir(ort)
+        hier = self.project is not None and self.project.root == ort.resolve()
+        return {"id": sid, "work_mode": "chat" if frei else self.settings.get("project_mode") or "code",
+                "project": None if hier else {"path": str(ort), "name": ort.name, "free": frei, "files": 0, "indexed": False}}
+
+    def state(self, sicht: str = "") -> dict:
         self.ensure_free_chat()
         st = self.backend.status()
         models, loaded = [], []
@@ -368,12 +403,14 @@ class App:
                             and not is_cloud_model(s["model"]) else None,
             "catalog": sprache.tief(CATALOG, "kind", "hint", "text", "detail"),
             "measured": compare.measured(),
-            "queue": [{k: q.get(k) for k in ("id", "title", "status", "branch")} for q in self.queue
-                      if q["status"] in ("wartet", "läuft")],
+            "queue": self._queue_ansicht(),
             "queue_paused": self.queue_paused,
             "sessions": [{**m, "post": post[m["id"]]} if m["id"] in post else m for m in self.sessions.list()],
             "nachrichten": nachrichten.wartend(self.session_id),
             "session_id": self.session_id,
+            "sicht": self.sicht(sicht),
+            "belegt": self.beschaeftigt(),
+            "wartet": bool(self.agent and self.agent.busy and self.agent._pending),
             "data_dir": str(data_dir()),
             "project": None if not self.project else {
                 "path": str(self.project.root), "name": self.project.root.name,
@@ -818,6 +855,16 @@ class App:
         self.bus.publish({"type": "sessions"})
         return False
 
+    @staticmethod
+    def _session_ort(data: dict, da: bool = False) -> Path:
+        """Ordner einer gespeicherten Unterhaltung. da: Fehler, wenn es ihn nicht mehr gibt."""
+        path = data.get("project") or ""
+        if data.get("free"):
+            path = str(free_dir())               # Chat ohne Projekt (ältere haben noch einen Ordner gespeichert)
+        if da and not Path(path).is_dir():
+            raise ValueError(sprache.t("Der Projektordner dieser Unterhaltung existiert nicht mehr: {0}", path))
+        return Path(path)
+
     @_im_wechsel
     def open_session(self, sid: str):
         if self.beschaeftigt():
@@ -826,11 +873,7 @@ class App:
         if self.comparing:
             raise ValueError(sprache.t("Der Modellvergleich läuft noch."))
         data = self.sessions.load(sid)
-        path = data.get("project") or ""
-        if data.get("free"):
-            path = str(free_dir())               # Chat ohne Projekt (ältere haben noch einen Ordner gespeichert)
-        if not Path(path).is_dir():
-            raise ValueError(sprache.t("Der Projektordner dieser Unterhaltung existiert nicht mehr: {0}", path))
+        path = str(self._session_ort(data, da=True))
         if self.project is not None and self.project.root == Path(path).resolve() and not self.indexing:
             self._queue_drop()
             self._set_place(self.project.root)
@@ -859,6 +902,12 @@ class App:
         beobachtet = self.beobachtung.chat_geloescht(sid)      # zuerst, sonst schriebe eine Meldung sie neu
         self.sessions.delete(sid)
         self._post_entfernen(sid)
+        with self.queue_lock:
+            n = len(self.queue)
+            self.queue = [q for q in self.queue if q["status"] != "wartet" or q.get("sid") != sid]
+            weg = len(self.queue) < n
+        if weg:
+            self._queue_publish()
         if beobachtet:
             self.bus.publish({"type": "notice_global", "text": sprache.t("Mit der Unterhaltung endet auch die Beobachtung ihres Pull-Requests.")})
         if sid == self.session_id and self.project is not None:
@@ -902,6 +951,8 @@ class App:
                               "ms": round((time.perf_counter() - t0) * 1000)})
             if self.settings["model"]:
                 self.warmup()
+            if any(q["status"] == "wartet" for q in self.queue):
+                self._queue_next()               # für eine andere Unterhaltung eingereiht, während hier eingelesen wurde
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -1877,24 +1928,36 @@ class App:
 
     # ---------- A3: Warteschlange ----------
     def _queue_publish(self):
-        self.bus.publish({"type": "queue", "items": [{k: q.get(k) for k in ("id", "title", "status", "branch")}
-                                                     for q in self.queue if q["status"] in ("wartet", "läuft")],
-                          "paused": self.queue_paused})
+        self.bus.publish({"type": "queue", "items": self._queue_ansicht(), "paused": self.queue_paused})
+
+    def _queue_ansicht(self) -> list[dict]:
+        offen = [q for q in self.queue if q["status"] in ("wartet", "läuft")]
+        titel = {m["id"]: m.get("title") for m in self.sessions.list()} if offen else {}
+        return [{**{k: q.get(k) for k in ("id", "title", "status", "branch", "sid")}, "chat": titel.get(q.get("sid")) or ""}
+                for q in offen]
 
     def _queue_drop(self):
-        """Wartende Aufträge gehören zum offenen Projekt und Chat – beim Wechsel verwerfen."""
+        """Beim Wechsel verwerfen, was sich nicht mehr zuordnen lässt: Aufträge einer nie gespeicherten Unterhaltung.
+        Alle anderen bleiben, sie laufen in ihrer eigenen."""
         with self.queue_lock:
             if self.queue_cur is None and self.queue:
-                self.queue = []
-                self.queue_paused = False
+                da = {m["id"] for m in self.sessions.list()}
+                self.queue = [q for q in self.queue if q.get("sid") in da]
+                self.queue_paused = self.queue_paused and bool(self.queue)
+        self._queue_publish()
 
-    def queue_add(self, text: str) -> dict:
+    def queue_add(self, text: str, sid: str = "") -> dict:
+        """sid: Unterhaltung, in der der Auftrag laufen soll (leer: die offene)."""
         text = (text or "").strip()
+        fremd = bool(sid) and sid != self.session_id
         if not text:
             raise ValueError(sprache.t("Leerer Auftrag"))
         if not self.agent or self.project is None:
             raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
-        if self.agent.free_chat():
+        if fremd:
+            self._session_ort(self.sessions.load(sid), da=True)
+            self.geplant.chat_frei(sid)
+        elif self.agent.free_chat():
             raise ValueError(sprache.t("Die Warteschlange gibt es nur in einem Projekt."))
         if not self.settings["model"]:
             raise ValueError(sprache.t("Bitte zuerst ein Modell auswählen."))
@@ -1902,7 +1965,7 @@ class App:
             if sum(1 for q in self.queue if q["status"] == "wartet") >= 20:
                 raise ValueError(sprache.t("Höchstens 20 wartende Aufträge."))
             item = {"id": secrets.token_hex(4), "text": text[:20000], "title": warteschlange.title(text),
-                    "status": "wartet", "nr": sum(1 for q in self.queue if not q.get("reported")) + 1}
+                    "sid": sid or self.session_id, "status": "wartet", "nr": sum(1 for q in self.queue if not q.get("reported")) + 1}
             self.queue.append(item)
         self._queue_publish()
         self._queue_next()
@@ -1927,12 +1990,25 @@ class App:
                 if self.agent.busy or self.comparing or self.speedtesting or self.geplant.cur:
                     return
                 if item is not None:
-                    self.queue_cur = item
-                    self._reservieren()
+                    self.queue_cur = item                # ab jetzt wechselt niemand mehr die Unterhaltung
+                    if item.get("sid") in (None, self.session_id):
+                        self._reservieren()
             if item is None:
                 self._queue_report()
                 return
             item["status"] = "läuft"
+        if not self.agent.busy:
+            try:                                         # ohne queue_lock: Wer die Unterhaltung wechselt, braucht beide Sperren
+                self._queue_oeffnen(item["sid"])
+            except Exception as e:  # noqa: BLE001 – sonst stünde die Warteschlange für immer
+                item.update(status="fehler", error=str(e) if isinstance(e, ValueError) else
+                            sprache.t("Interner Fehler: {0}: {1} (Nr. {2})", type(e).__name__, e, protokoll.error("Warteschlange", e)))
+                with self.queue_lock:
+                    self.queue_cur = None
+                self._queue_publish()
+                return self._queue_next()
+            self._reservieren()
+        with self.queue_lock:
             root = self.project.root
             item["root"] = str(root)
             base, why = (warteschlange.branch_ready(root) if self.settings.get("queue_branches", True)
@@ -1951,10 +2027,33 @@ class App:
                 else:
                     item["note"] = sprache.t("ohne eigenen Zweig – ") + err
             else:
-                item["note"] = sprache.t("ohne eigenen Zweig – ") + why
+                item["note"] = "" if is_free_dir(root) else sprache.t("ohne eigenen Zweig – ") + why
             self.agent.queued = True
         self._queue_publish()                      # die Leiste über dem Eingabefeld zeigt den laufenden Auftrag
         threading.Thread(target=self._run_turn, args=(item["text"], []), daemon=True).start()
+
+    def _queue_oeffnen(self, sid: str) -> None:
+        """Die Unterhaltung des nächsten Auftrags öffnen, fertig eingelesen, bevor er beginnt."""
+        ort = self._session_ort(self.sessions.load(sid), da=True).resolve()
+        neu = self.project is None or self.project.root != ort or self.indexing
+        proj = Project(str(ort)) if neu else self.project
+        if neu:
+            proj.refresh()
+        with self.wechsel:
+            data, alt = self.sessions.load(sid), self.session_id
+            self._set_place(proj.root)
+            with self.lock:
+                self.project, self.indexing, self.session_id = proj, False, sid
+                self.agent = self._make_agent(proj, data)
+            if neu:
+                self.eichung.projekt_gewechselt()
+                if not is_free_dir(proj.root):
+                    self.settings.add_recent_project(str(proj.root))
+            self.bus.clear()
+            self.bus.weiter_zu(alt, sid)
+            self.bus.publish(self._place_event(proj.root))
+            self._replay(data)
+        self.bus.publish({"type": "sessions"})
 
     def _queue_after_turn(self):
         """Ein normaler Auftrag ist fertig, während schon etwas in der Warteschlange wartet."""
@@ -2003,9 +2102,11 @@ class App:
         for q in done:
             q["reported"] = True
         self.queue = [q for q in self.queue if q["status"] in ("wartet", "läuft")]
+        titel = {m["id"]: m.get("title") for m in self.sessions.list()}
         self._emit({"type": "queue_report", "items": [
-            {k: q.get(k) for k in ("nr", "title", "status", "branch", "base", "commit", "changed", "check", "ok",
-                                   "error", "note", "turn")} for q in done]})
+            {**{k: q.get(k) for k in ("nr", "title", "status", "branch", "base", "commit", "changed", "check", "ok",
+                                      "error", "note", "turn")},
+             **({"chat": titel.get(q["sid"]) or ""} if q.get("sid") not in (None, self.session_id) else {})} for q in done]})
         self.save_session()
 
 
@@ -2133,7 +2234,7 @@ def make_handler(app: App):
             if not self._auth(q):
                 return self._abgelehnt(401, b"unauthorized")
             if u.path == "/api/state":
-                return self._json(app.state())
+                return self._json(app.state((q.get("sicht") or [""])[0]))
             if u.path == "/api/github/repos":
                 try:
                     return self._json({"ok": True, "repos": app.github_repos()})
@@ -2178,16 +2279,22 @@ def make_handler(app: App):
             if u.path == "/api/browse":
                 return self._json(browse((q.get("path") or [""])[0]))
             if u.path == "/api/events":
-                return self._events((q.get("replay") or ["0"])[0] == "1")
+                return self._events((q.get("replay") or ["0"])[0] == "1", (q.get("sicht") or [""])[0])
             return self._send(404, b"not found", "text/plain")
 
-        def _events(self, replay: bool):
+        def _events(self, replay: bool, sicht: str = ""):
+            lesen = None
+            if sicht and sicht != app.session_id:
+                try:
+                    lesen = sessions.compact_events(app.sessions.load(sicht).get("events") or [])
+                except ValueError:
+                    pass                    # inzwischen gelöscht: die offene Unterhaltung zeigen
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "keep-alive")
             self.end_headers()
-            q = app.bus.subscribe(replay)
+            q = app.bus.subscribe(replay, lesen)
             try:
                 self.wfile.write(b": verbunden\n\n")
                 self.wfile.flush()
@@ -2363,7 +2470,7 @@ def make_handler(app: App):
                 elif p == "/api/fenster":
                     app.melder.fokus(str(b.get("id", ""))[:40], b.get("aktiv") is True)
                 elif p == "/api/queue/add":
-                    return self._json({"ok": True, "item": {k: v for k, v in app.queue_add(str(b.get("text", ""))).items()
+                    return self._json({"ok": True, "item": {k: v for k, v in app.queue_add(str(b.get("text", "")), str(b.get("sid") or "")).items()
                                                             if k in ("id", "title", "status", "nr")}})
                 elif p == "/api/queue/remove":
                     app.queue_remove(str(b.get("id", "")))

@@ -2,6 +2,18 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.80 – December 28, 2026
+
+**New**
+- **Read other chats while a task is running:** Just click them on the left. The task keeps running. A bar at the top says where work is going on and whether it needs an answer from you, and takes you back.
+- **Give the next task there right away:** It goes into the queue and starts in that chat as soon as the current one is finished, also in another project or without a project. Once nothing is running, everything in the open chat works as usual again.
+
+**Improved**
+- The queue shows which chat each task belongs to.
+
+**Fixed**
+- Waiting tasks of a paused queue disappeared without notice when you opened another chat. Now they stay.
+
 ## 0.30.79 – December 28, 2026
 
 **Improved**
