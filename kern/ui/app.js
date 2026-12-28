@@ -5459,14 +5459,17 @@ function onPullForModels(ev) {
 // ------------------------------------------------------------------ Umgebung (rechte Leiste)
 const ENV_KEY = "aca.env", SYS_KEY = "aca.sys";
 let envLive = [];               // geänderte Dateien des laufenden Auftrags
-const envChanges = new Map();   // Pfad -> {added, removed, created, deleted, undone}
+const envTurns = new Map();     // Auftrag -> Map(Pfad -> {added, removed, created, deleted, undone})
+const envTexte = new Map();     // Auftrag -> erste Zeile, für die Ansicht einer Änderung
+let envTurn = null;             // laufender oder letzter Auftrag; was davor war, steht eingeklappt darunter
 let envTest = null;             // letztes Testergebnis {ok, summary}
 let sysData = null, sysTimer = 0;
 let envEdit = false;            // „Umgebung anpassen“ offen?
 let envTodos = [];              // Plan des Modells (update_todos)
+let envTodosAlt = false;        // … aus einem früheren Auftrag
 const envProgs = new Map();     // laufende Programme im Hintergrund
 // Bereiche auf- und zuklappen; gemerkt wird nur, was vom Standard abweicht
-const SEC_KEY = "aca.envsec", SEC_DEFAULT = { plan: true, bg: true, files: true, chat: true, proj: true, more: false, model: true, sys: true };
+const SEC_KEY = "aca.envsec", SEC_DEFAULT = { plan: true, bg: true, files: true, chat: true, proj: true, more: false, model: true, sys: true, frueher: false, altplan: false };
 let envSec = {};
 try { envSec = JSON.parse(prefs.get(SEC_KEY) || "{}") || {}; } catch (e) { /* Standard */ }
 if (prefs.get(SYS_KEY) === "1") { envSec.sys = true; prefs.set(SEC_KEY, JSON.stringify(envSec)); prefs.del(SYS_KEY); }  // bis 0.21
@@ -5516,7 +5519,7 @@ window.addEventListener("resize", envLayout);
 const LAY_KEY = "aca.envlay";
 const SEC_NAMES = { plan: "Plan", bg: T("Hintergrund"), files: T("Änderungen"), chat: T("Gedächtnis"), proj: T("Projekt"), model: T("Modell"), sys: "System" };
 const LAY_GROUPS = { u: T("Umgebung"), e: T("Erweitert"), x: T("Ausgeblendet") };
-const LAY_DEFAULT = { u: ["proj", "files", "plan", "bg"], e: ["model", "chat", "sys"], x: [] };
+const LAY_DEFAULT = { u: ["proj", "plan", "files", "bg"], e: ["model", "chat", "sys"], x: [] };
 function cleanLay(raw) {
   const out = { u: [], e: [], x: [] }, seen = new Set();
   for (const g of Object.keys(out)) for (const id of Array.isArray((raw || {})[g]) ? raw[g] : []) if (Object.hasOwn(SEC_NAMES, id) && !seen.has(id)) { seen.add(id); out[g].push(id); }
@@ -5555,46 +5558,84 @@ function renderEnvEdit() {
 }
 const sysEnabled = () => !envEdit && secOpen("sys") && (envLay.u.includes("sys") || (extOpen() && envLay.e.includes("sys")));
 
-function envReset() { envChanges.clear(); envLive = []; envTest = null; envTodos = []; envProgs.clear(); renderEnv(); }
+function envReset() { envTurns.clear(); envTexte.clear(); envTurn = null; envLive = []; envTest = null; envTodos = []; envTodosAlt = false; envProgs.clear(); renderEnv(); }
 
-// Letztes Prüfergebnis, nach Art benannt. Aus einem früheren Auftrag: grau und mit Hinweis, es muss nicht mehr stimmen
+// Letztes Prüfergebnis, nach Art benannt. Aus einem früheren Auftrag: grau und mit Hinweis, es muss nicht mehr stimmen.
+// „Danach geändert“ steht nur da, wenn die App es weiß: Nach reinem Hochladen gilt das Ergebnis weiter
 function envTestHtml(e) {
   const what = CHECK_TEXT[e.kind || "tests"] || CHECK_TEXT.tests;
-  const small = [e.summary && esc(e.summary), e.alt && (e.alt === "zurueck" ? T("galt vor dem Zurücknehmen") : T("aus einem früheren Auftrag, seither nicht neu geprüft"))].filter(Boolean).join(" · ");
+  const small = [e.summary && esc(e.summary), e.alt && (e.alt === "zurueck" ? T("galt vor dem Zurücknehmen") : e.geaendert ? T("aus einem früheren Auftrag, danach wurden Dateien geändert") : T("aus einem früheren Auftrag"))].filter(Boolean).join(" · ");
   return `<div class="env-test ${e.alt ? "alt" : e.ok ? "ok" : "bad"}">${ic(e.ok ? "check" : "x")} ${e.ok ? what.ok : what.bad}${small ? `<small>${small}</small>` : ""}</div>`;
 }
 
+// Dateien mehrerer Aufträge zusammengezählt. Zurückgenommenes zählt nur, wenn von der Datei sonst nichts übrig ist
+function envSumme(auftraege) {
+  const out = new Map();
+  for (const dateien of auftraege) for (const [path, f] of dateien) {
+    const o = out.get(path);
+    if (!o || (o.undone && !f.undone)) out.set(path, { ...f });
+    else if (o.undone === f.undone) out.set(path, { added: o.added + f.added, removed: o.removed + f.removed, created: o.created || f.created, deleted: f.deleted, undone: o.undone });
+  }
+  return out;
+}
+
+// Klick auf eine Datei: was sich geändert hat, je Auftrag ein Abschnitt, der neueste zuerst
+async function envDiffZeigen(path, frueher) {
+  let teile = [...envTurns].filter(([t, d]) => (t !== envTurn) === frueher && d.has(path)).map(([t, d]) => ({ t, f: d.get(path) })).reverse();
+  if (!frueher && envLive.length) {                      // Auftrag läuft: den jetzigen Stand holen, er kommt sonst erst am Ende
+    try { teile = [{ t: envTurn, f: (await api("/api/changes/diff", { turn: envTurn, path })).file }]; } catch (e) { return toast(e.message); }
+  }
+  if (!teile.length) return;
+  openModal(`<h2 class="env-dt">${esc(path)}</h2>` + teile.map(({ t, f }) => `<section class="env-diff">
+      <div class="env-dk">${envTexte.get(t) ? `<span class="env-ell" title="${esc(envTexte.get(t))}">${T`Auftrag: ${esc(envTexte.get(t))}`}</span>` : ""}
+        ${f.created ? T('<span class="badge">neu</span>') : ""}${f.deleted ? T('<span class="badge">gelöscht</span>') : ""}${f.undone ? T('<span class="badge">rückgängig</span>') : ""}
+        <span class="fr-num">${plusMinus(f.added, f.removed)}</span></div>
+      ${splitHunks(f.diff).map((h) => diffHtml(h, klar)).join("") || `<div class="set-help">${T("Kein Textunterschied zum Anzeigen.")}</div>`}</section>`).join("")
+    + T`<div class="modal-foot card-actions"><button type="button" class="btn" id="envDiffZu">Schließen</button></div>`);
+  $("modalCard").classList.add("wide");
+  $("envDiffZu").onclick = closeModal;
+}
+const envFrueher = () => envSumme([...envTurns].filter(([t]) => t !== envTurn).map(([, d]) => d));
+
+// Zurücksetzen trifft den Auftrag und alles, was später an denselben Dateien geschah
+function envUndone(turn, files, undone) {
+  let ab = !envTurns.has(turn);
+  for (const [t, dateien] of envTurns) {
+    ab = ab || t === turn;
+    if (ab) for (const p of files || []) if (dateien.has(p)) dateien.get(p).undone = undone;
+  }
+}
+
 function envOnEvent(ev) {
+  if ((ev.type === "changes_live" || ev.type === "changes") && (ev.files || []).length && envTest && envTest.alt) envTest.geaendert = true;
   if (ev.type === "changes_live") {
     envLive = ev.files || [];           // Zwischenstand des laufenden Auftrags; „changes“ am Ende ersetzt ihn
   } else if (ev.type === "changes") {
     envLive = [];
-    for (const f of ev.files) {
-      const o = envChanges.get(f.path) || { added: 0, removed: 0, created: false, deleted: false };
-      envChanges.set(f.path, { added: o.added + f.added, removed: o.removed + f.removed,
-        created: o.created || f.created, deleted: f.deleted, undone: false });
-    }
+    envTurns.set(ev.turn, new Map((ev.files || []).map((f) => [f.path, { added: f.added, removed: f.removed, created: f.created, deleted: f.deleted, undone: false, diff: f.diff }])));
   } else if (ev.type === "hunk_rejected") {
-    const o = envChanges.get(ev.path), c = document.getElementById("changes-" + ev.turn), f = c && c._files && c._files.find((x) => x.path === ev.path);
-    if (o && f) {
-      o.added = Math.max(0, o.added + ev.file.added - f.added);
-      o.removed = Math.max(0, o.removed + ev.file.removed - f.removed);
-      if (!o.added && !o.removed) o.undone = true;
-    }
+    const o = (envTurns.get(ev.turn) || new Map()).get(ev.path);
+    if (o) Object.assign(o, { added: ev.file.added, removed: ev.file.removed, diff: ev.file.diff, undone: !!ev.file.reverted || (!ev.file.added && !ev.file.removed) });
     if (envTest) envTest.alt = "zurueck";
   } else if (ev.type === "undone" || ev.type === "checkpoint_restored") {
     if (envTest) envTest.alt = "zurueck";
-    for (const p of ev.files || []) { const o = envChanges.get(p); if (o) o.undone = true; }
+    envUndone(ev.turn, ev.files, true);
   } else if (ev.type === "undone_zurueck") {
-    for (const p of ev.files || []) { const o = envChanges.get(p); if (o) o.undone = false; }
+    envUndone(ev.turn, ev.files, false);
   } else if (ev.type === "verified" || ev.type === "testlauf") {      // von der App geprüft oder vom Modell gestartet
     envTest = { ok: ev.ok, summary: ev.summary, kind: ev.kind };
   } else if (ev.type === "todos") {
     envTodos = ev.items || [];
+    envTodosAlt = false;
   } else if (ev.type === "program") {
     if (ev.running) envProgs.set(ev.id, ev); else envProgs.delete(ev.id);
   } else if (ev.type === "queue" || ev.type === "pull" || ev.type === "turn_start" || ev.type === "turn_end") {
-    if (ev.type === "turn_start" && envTest) envTest.alt = true;          // gilt für den Auftrag davor
+    if (ev.type === "turn_start" && (ev.command || {}).name !== "compact") {      // Test und Plan gelten für den Auftrag davor
+      envTurn = ev.turn;
+      envTexte.set(ev.turn, String(ev.text || "").trim().split("\n")[0]);
+      if (envTest) envTest.alt = envTest.alt || "frueher";
+      envTodosAlt = true;
+    }
     if (ev.type === "turn_end") { envProgs.clear(); envLive = []; }      // gestartete Programme enden mit dem Auftrag
     // nur neu zeichnen (erst nach der Verarbeitung dieses Ereignisses)
     return void setTimeout(renderEnv);
@@ -5643,8 +5684,10 @@ function envSection(id, title, info, body, emptyTip = "") {
 
 function planHtml() {
   const mark = { done: ic("check"), in_progress: "▶", pending: "○" };
-  return envTodos.length ? `<ul class="todo-list">${envTodos.map((i) => `<li class="${esc(i.status)}"><span class="todo-mark">${mark[i.status] || "○"}</span>${esc(i.text)}</li>`).join("")}</ul>` : "";
+  return envTodos.length ? `<ul class="todo-list">${envTodos.map((i) => `<li class="${esc(i.status)}"><span class="todo-mark">${mark[i.status] || "○"}</span>${esc(i.text)}</li>`).join("")}</ul>${envTodosAlt && !planErledigt() ? `<div class="env-help">${T("aus einem früheren Auftrag")}</div>` : ""}` : "";
 }
+const envKlapp = (id, titel, info = "") => `<button type="button" class="env-more" data-sec="${id}" aria-expanded="${secOpen(id)}">${ic("chevron", "env-chev")}<span>${titel}</span><span class="env-info">${info}</span></button>`;
+const planErledigt = () => envTodosAlt && envTodos.length > 0 && envTodos.every((i) => i.status === "done");
 
 function bgItems() {
   const out = [...envProgs.values()].map((p) => ({ ic: "play", t: `<code>${esc(p.command || T("Programm"))}</code>`, sub: T("Programm läuft"), btn: T`<button type="button" class="btn small ghost" data-prog-stop="${esc(String(p.id))}">Beenden</button>` }));
@@ -5672,7 +5715,7 @@ function renderEnv(force) {
     proj = `<div class="env-name">${ic("folder")} ${esc(p.name)}</div>
       <div class="env-path" title="${esc(p.path)}"><bdi dir="ltr">${esc(p.path)}</bdi></div>
       <div class="env-grid">
-        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? T("wird geprüft …") : g ? T`<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${envLive.length ? T` · <span class="warn">wird gerade geändert</span>` : g.changed ? T` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : T(" · sauber")}${g.default_branch && g.branch && g.branch !== g.default_branch ? T`<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : p.git_karte && !p.git_karte.unterordner ? T`ausgeschaltet<div class="env-help">Die Git-Einstellungen des Ordners sind nicht freigegeben. <a href="#" id="envGitHint">Ansehen</a></div>` : T`kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
+        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? T("wird geprüft …") : g ? T`<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${`<div>${envLive.length ? T`<span class="warn">wird gerade geändert</span>` : g.changed ? T`<span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : T("sauber")}</div>`}${g.default_branch && g.branch && g.branch !== g.default_branch ? T`<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : p.git_karte && !p.git_karte.unterordner ? T`ausgeschaltet<div class="env-help">Die Git-Einstellungen des Ordners sind nicht freigegeben. <a href="#" id="envGitHint">Ansehen</a></div>` : T`kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
       <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? T("Weniger") : T("Dateien, Tests, Regeln …")}</button>
@@ -5698,12 +5741,9 @@ function renderEnv(force) {
       ${m && (m.caps || []).includes("thinking") ? T`<div class="env-k">Gründlich</div><div class="env-v">${st.think !== false ? "an" : "aus"}</div>` : ""}
       <div class="env-k">Erlaubt</div><div class="env-v">${inProject() ? ACCESS[access()].t : T("Nur Chat")}</div>
     </div>` : T`<div class="env-help">Kein Modell ausgewählt.</div>`;
-  const shown = new Map(envChanges);
-  for (const f of envLive) {
-    const o = shown.get(f.path) || { added: 0, removed: 0, created: false };
-    shown.set(f.path, { added: o.added + f.added, removed: o.removed + f.removed, created: o.created || f.created, deleted: f.deleted, undone: false });
-  }
-  const files = [...shown.entries()];
+  const files = [...(envLive.length ? new Map(envLive.map((f) => [f.path, { ...f, undone: false }])) : envTurns.get(envTurn) || new Map())];
+  const davor = [...envFrueher()], summe = (l, k) => l.reduce((n, [, f]) => n + (f.undone ? 0 : f[k]), 0);
+  const anzahl = (l) => l.every(([, f]) => f.undone) ? T("zurückgenommen") : T`${l.length} Datei${l.length === 1 ? "" : "en"} ${plusMinus(summe(l, "added"), summe(l, "removed"))}`;
   const ss = S.session_stats;
   const cx = ctxState();
   const chat = `${cx.used ? T`<div class="env-v" title="${esc(MEM_TIP)}">${meter(cx.pct, 80)}
@@ -5716,20 +5756,21 @@ function renderEnv(force) {
       <div class="env-k">Token</div><div class="env-v">${fmtNum(ss.prompt_tokens)} gelesen · ${fmtNum(ss.completion_tokens)} geschrieben</div>
       <div class="env-k">Zeit</div><div class="env-v">${fmtMs(ss.total_ms)}</div></div>` : ""}
     ${cloudNutzung.umgebung(ss)}`;
-  const changed = `${files.length ? `<div class="env-files">${files.map(([path, f]) => `<div class="env-file${f.undone ? " undone" : ""}" title="${esc(path)}">
+  const liste = (l, alt = "") => `<div class="env-files">${l.map(([path, f]) => `<button type="button" class="env-file env-klick${f.undone ? " undone" : ""}" data-envdiff="${esc(path)}" data-alt="${alt}" title="${esc(path)} – ${T("ansehen, was sich geändert hat")}">
       <span class="env-fname">${esc(path)}</span>${f.created ? T('<span class="badge">neu</span>') : ""}${f.undone ? T('<span class="badge">rückgängig</span>') : ""}
-      ${plusMinus(f.added, f.removed)}</div>`).join("")}</div>` : T`<div class="env-help">Noch keine Dateien geändert.</div>`}
-    ${envTest ? envTestHtml(envTest) : ""}`;
+      ${plusMinus(f.added, f.removed)}</button>`).join("")}</div>`;
+  const changed = `${files.length ? liste(files) : `<div class="env-help">${davor.length ? T("In diesem Auftrag noch nichts geändert.") : T("Noch keine Dateien geändert.")}</div>`}
+    ${envTest ? envTestHtml(envTest) : ""}
+    ${davor.length ? envKlapp("frueher", T("Frühere Aufträge"), anzahl(davor)) + (secOpen("frueher") ? liste(davor, "1") : "") : ""}`;
   const doneN = envTodos.filter((i) => i.status === "done").length, bg = bgItems();
-  const plus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.added), 0), minus = files.reduce((n, [, f]) => n + (f.undone ? 0 : f.removed), 0);
   const panel = $("envPanel"), tops = [panel, ...panel.querySelectorAll(".env-col")].map((e) => e.scrollTop);
   const ext = extOpen() && envLay.e.length > 0;
   const build = {
-    plan: () => envSection("plan", "Plan", envTodos.length ? T`${doneN} von ${envTodos.length}` : T("keiner"), planHtml, envTodos.length ? "" : T("Bei größeren Aufträgen schreibt das Modell hier seine Schritte auf und hakt sie ab.")),
+    plan: () => envSection("plan", "Plan", envTodos.length ? T`${doneN} von ${envTodos.length}` : T("keiner"), () => planErledigt() ? envKlapp("altplan", T("Aus einem früheren Auftrag, erledigt")) + (secOpen("altplan") ? planHtml() : "") : planHtml(), envTodos.length ? "" : T("Bei größeren Aufträgen schreibt das Modell hier seine Schritte auf und hakt sie ab.")),
     bg: () => envSection("bg", T("Hintergrund"), bg.length ? String(bg.length) : T("nichts aktiv"), () => bg.map((x) => `<div class="env-task">${ic(x.ic)}<span><span class="env-tt">${x.t}</span><small>${x.sub}</small></span>${x.btn || ""}</div>`).join(""),
       bg.length ? "" : T("Laufende Programme, wartende Aufträge und Downloads erscheinen hier.")),
-    files: () => envSection("files", T("Änderungen"), files.length && files.every(([, f]) => f.undone) ? T("zurückgenommen") : files.length ? T`${files.length} Datei${files.length === 1 ? "" : "en"} ${plusMinus(plus, minus)}` : envTest ? "" : T("keine"), () => changed,
-      files.length || envTest ? "" : T("Dateien, die in diesem Chat geändert wurden, und das letzte Testergebnis.")),
+    files: () => envSection("files", T("Änderungen"), files.length ? anzahl(files) : envTest || davor.length ? "" : T("keine"), () => changed,
+      files.length || davor.length || envTest ? "" : T("Dateien, die in diesem Chat geändert wurden, und das letzte Testergebnis.")),
     chat: () => envSection("chat", T("Gedächtnis"), cx.used ? `<span class="${cx.pct >= 80 ? "warn" : ""}">${Math.round(cx.pct)} %</span>` : T("leer"), () => chat),
     proj: () => envSection("proj", T("Projekt"), p && !p.free ? esc(p.git && !secOpen("proj") ? `${p.name} · ${p.git.branch || "?"}` : "") : T("ohne"), () => proj),
     model: () => envSection("model", T("Modell"), st.model ? `${esc(st.model.replace(/:latest$/, ""))}${tps ? T` · ${Math.round(tps)} Token/s` : ""}` : T("keins"), () => model),
@@ -5746,6 +5787,7 @@ function renderEnv(force) {
   envLayout();
   [panel, ...panel.querySelectorAll(".env-col")].forEach((e, i) => { e.scrollTop = tops[i] || 0; });
   panel.querySelectorAll("[data-sec]").forEach((b) => (b.onclick = () => setSec(b.dataset.sec, !secOpen(b.dataset.sec))));
+  panel.querySelectorAll("[data-envdiff]").forEach((b) => (b.onclick = () => envDiffZeigen(b.dataset.envdiff, !!b.dataset.alt)));
   panel.querySelectorAll("[data-prog-stop]").forEach((b) => (b.onclick = async () => {
     b.disabled = true;
     try { await api("/api/program/stop", { id: +b.dataset.progStop }); } catch (e) { toast(e.message); b.disabled = false; }
