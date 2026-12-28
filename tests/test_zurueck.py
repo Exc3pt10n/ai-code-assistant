@@ -125,7 +125,10 @@ def test_first_message_empties_the_chat(app):
 def test_fork_leaves_the_old_chat_alone(app):
     t1, t2, _ = three(app)
     old, hist = app.session_id, len(app.agent.history)
+    app.agent.session_stats["kosten_usd"] = 0.5
     app.rewind(t2, False, False, fork=True)
+    assert app.agent.session_stats["kosten_usd"] == 0            # der Abzweig hat selbst noch nichts gekostet
+    assert app.sessions.load(old)["stats"]["kosten_usd"] == 0.5
     assert app.session_id != old and zurueck.order(app.bus.log) == [t1] and txt(app, "b") == "b3"
     alt = app.sessions.load(old)
     assert alt["turns"] == 3 and len(alt["history"]) == hist

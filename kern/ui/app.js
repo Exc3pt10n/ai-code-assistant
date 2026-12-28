@@ -3230,6 +3230,9 @@ function handle(ev) {
       ctxLive = { used: ev.used, max: ev.max, tps: ev.tps, calls: ev.calls, read: ev.read, written: ev.written };
       renderCtxHint(); renderEnv();
       break;
+    case "kosten":
+      cloudNutzung.kosten(ev);
+      break;
     case "models":
       refresh().then(rerenderModels);
       break;
@@ -3976,6 +3979,8 @@ function handle(ev) {
         if (s.wait_ms > 1000) full.push(T`Warten auf deine Antwort ${fmtMs(s.wait_ms)}`);
         if (s.prompt_tokens) full.push(T`${fmtNum(s.prompt_tokens)} Token gelesen`);
         if (s.completion_tokens) full.push(T`${fmtNum(s.completion_tokens)} Token geschrieben`);
+        const kostet = cloudNutzung.auftrag(s.kosten_usd);
+        if (kostet) full.push(kostet);
         const st = el("span", "turn-stats", short.join(" · "));
         st.title = full.join("\n");
         foot.appendChild(st);
@@ -5666,7 +5671,8 @@ function renderEnv(force) {
     ${ss && (ss.turns > 1 || (ss.turns && !(ctxLive && ctxLive.calls))) ? T`<div class="env-grid" style="margin-top:8px">
       <div class="env-k">Aufgaben</div><div class="env-v">${fmtNum(ss.turns)}</div>
       <div class="env-k">Token</div><div class="env-v">${fmtNum(ss.prompt_tokens)} gelesen · ${fmtNum(ss.completion_tokens)} geschrieben</div>
-      <div class="env-k">Zeit</div><div class="env-v">${fmtMs(ss.total_ms)}</div></div>` : ""}`;
+      <div class="env-k">Zeit</div><div class="env-v">${fmtMs(ss.total_ms)}</div></div>` : ""}
+    ${cloudNutzung.umgebung(ss)}`;
   const changed = `${files.length ? `<div class="env-files">${files.map(([path, f]) => `<div class="env-file${f.undone ? " undone" : ""}" title="${esc(path)}">
       <span class="env-fname">${esc(path)}</span>${f.created ? T('<span class="badge">neu</span>') : ""}${f.undone ? T('<span class="badge">rückgängig</span>') : ""}
       ${plusMinus(f.added, f.removed)}</div>`).join("")}</div>` : T`<div class="env-help">Noch keine Dateien geändert.</div>`}
