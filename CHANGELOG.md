@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.86 – 28.12.2026
+
+**Verbessert**
+- **Umbenennen trifft nur noch das Gemeinte:** Bisher änderte die App jede Stelle mit demselben Namen. In einer Probe an ihrem eigenen Code wären es bei `check` 212 Stellen gewesen, gemeint waren 36. Jetzt sagt bei Python und JavaScript/TypeScript der Sprachserver, was zusammengehört. Die übrigen Stellen mit diesem Namen prüft die App einzeln. Ohne Sprachserver benennt sie nur um, wenn es den Namen genau einmal gibt.
+- **Nachfragen statt raten:** Gibt es einen Namen mehrfach, fragt die App, welcher gemeint ist. Stellen, bei denen sie nicht sicher ist, ändert sie nicht, sondern nennt sie.
+- **WordPress und PHP:** Der Name einer Funktion in `add_action('init', 'mein_start')` und ähnlichen Aufrufen wandert mit. Vorher zeigte der Hook danach ins Leere.
+- **Angefangenes Umbenennen zu Ende bringen:** Ändert das Modell den Namen einer Funktion von Hand, sagt ihm die App, wo der alte noch steht, und erledigt den Rest in einem Schritt.
+
+**Behoben**
+- Reguläre Ausdrücke mit Anführungszeichen in JavaScript brachten das Umbenennen durcheinander, Stellen dahinter blieben stehen.
+
 ## 0.30.83 – 28.12.2026
 
 **Neu**

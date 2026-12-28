@@ -2,6 +2,17 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.86 – December 28, 2026
+
+**Improved**
+- **Renaming only changes what is meant:** So far the app changed every place with the same name. In a trial on its own code that would have been 212 places for `check`, while 36 were meant. For Python and JavaScript/TypeScript the language server now says what belongs together, and the app checks the remaining places with this name one by one. Without a language server it only renames if the name exists exactly once.
+- **Asking instead of guessing:** If a name exists more than once, the app asks which one you mean. Places it is not sure about are not changed but listed.
+- **WordPress and PHP:** The name of a function in `add_action('init', 'my_start')` and similar calls is changed too. Before, the hook pointed nowhere afterwards.
+- **Finishing a rename that was started by hand:** If the model changes the name of a function by hand, the app tells it where the old one is still used and does the rest in one step.
+
+**Fixed**
+- Regular expressions with quotes in JavaScript confused renaming, and places after them were left unchanged.
+
 ## 0.30.83 – December 28, 2026
 
 **New**

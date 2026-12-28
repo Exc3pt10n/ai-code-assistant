@@ -160,13 +160,15 @@ def _eigenes_tsserver(exe: str, root: Path | None) -> str | None:
 
 def startoptionen(lang: str, cmd: list[str], root: Path | None, trust_project: bool = False) -> dict | None:
     """initializationOptions, mit denen der Server keinen Code des Projekts ausführt. None = so nicht möglich."""
+    # Umbenennen: { preis } wird zu { betrag }, nicht zu { preis: betrag }. Sonst hieße der Export weiter wie vorher.
+    ts_wahl = {"preferences": {"providePrefixAndSuffixTextForRename": False}} if lang == "ts" else {}
     if trust_project:
-        return {}
+        return ts_wahl
     if Path(cmd[0]).stem.lower() in NUR_MIT_VERTRAUEN or lang in ("cs", "rs"):
         return None
     if lang == "ts":
         ts = _eigenes_tsserver(cmd[0], root)
-        return {"tsserver": {"path": ts}, "disableAutomaticTypingAcquisition": True} if ts else None
+        return {"tsserver": {"path": ts}, "disableAutomaticTypingAcquisition": True, **ts_wahl} if ts else None
     return {}
 
 
@@ -248,7 +250,7 @@ class LspClient:
                 **({"initializationOptions": optionen} if optionen else {}),
                 "capabilities": {
                     "textDocument": {"synchronization": {"didSave": False},
-                                     "definition": {}, "references": {},
+                                     "definition": {}, "references": {}, "rename": {},
                                      "publishDiagnostics": {"versionSupport": True}},
                     "workspace": {"workspaceFolders": True, "configuration": True, "symbol": {}},
                     "window": {"workDoneProgress": True},
@@ -719,6 +721,20 @@ def references(root, rel: str, name: str, line: int | None = None, text: str | N
         return None
     except OSError:
         return None
+
+
+def nachziehen(root, dateien: list[str]) -> None:
+    """Dateien, die ein laufender Server offen hat, auf den Stand der Platte bringen."""
+    root = Path(root).resolve()
+    with _reg_lock:
+        laufende = [c for (r, _lang), c in _clients.items() if r == str(root) and c.alive]
+    for c in laufende:
+        for rel in dateien:
+            if lang_of(rel) == c.lang and path_to_uri((c.root / rel).resolve()) in c._texts:
+                try:
+                    c.sync(rel)
+                except (LspError, OSError):
+                    break
 
 
 def workspace_symbols(root, langs: list[str], name: str, timeout: float = QUERY_TIMEOUT,

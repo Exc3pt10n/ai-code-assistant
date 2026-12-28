@@ -61,6 +61,12 @@ def _word_hits(text: str, name: str, start: int, end: int) -> list[int]:
     return out
 
 
+# Beginnt hier in JavaScript ein regulärer Ausdruck (und keine Division)? Er steht nach einem Operator oder Schlüsselwort.
+_VOR_REGEX = re.compile(r"(?:^|[(,=:\[!&|?{};+\-*%~^<>\n]|\b(?:return|typeof|case|in|of|delete|void|throw|new|else|do|yield|await))[ \t]*$")
+_REGEX_LIT = re.compile(r"/(?![/*])(?:[^\\/\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*\])+/[a-z]*")
+JS_ART = {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".vue", ".svelte"}
+
+
 def _generic_spans(text: str, ext: str) -> list[tuple[int, int]]:
     """Code-Bereiche (ohne Texte und Kommentare) für C-ähnliche und Skriptsprachen."""
     spans, i, n, code_start = [], 0, len(text), 0
@@ -77,6 +83,10 @@ def _generic_spans(text: str, ext: str) -> list[tuple[int, int]]:
         elif two == "/*":
             j = text.find("*/", i + 2)
             skip_to = n if j < 0 else j + 2
+        elif c == "/" and ext in JS_ART and _VOR_REGEX.search(text, max(0, i - 40), i):
+            m = _REGEX_LIT.match(text, i)
+            if m:
+                skip_to = m.end()
         elif c == "#" and ext in HASH_COMMENT:
             j = text.find("\n", i)
             skip_to = n if j < 0 else j
@@ -157,6 +167,8 @@ def validate(old: str, new: str) -> str | None:
         return sprache.t("„{0}“ ist kein gültiger Bezeichner", new)
     if old == new:
         return sprache.t("alter und neuer Name sind gleich")
+    if re.fullmatch(r"__\w+__", old):
+        return sprache.t("„{0}“ hat in Python eine feste Bedeutung", old)
     if keyword.iskeyword(new) or new in {"class", "function", "return", "var", "let", "const", "new", "this",
                                          "func", "fn", "type", "struct", "interface", "public", "private"}:
         return sprache.t("„{0}“ ist ein reserviertes Wort", new)
