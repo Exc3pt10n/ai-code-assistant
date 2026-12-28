@@ -1,7 +1,7 @@
 """Abläufe mit echtem Modell: python pruefung/echt.py TEIL MODELL ZEIT_JE_AUFTRAG"""
 import json, os, subprocess, sys, tempfile, threading, time
 from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent)); sys.stdout.reconfigure(encoding="utf-8")
+sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parent.parent)]; sys.stdout.reconfigure(encoding="utf-8")
 from klient import Klient, git, projekt, pruef, schluss, Fehler
 from dateien import LADEN
 TEIL, MODELL, ZEIT = sys.argv[1], sys.argv[2], float(sys.argv[3])
