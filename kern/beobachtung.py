@@ -28,7 +28,8 @@ ERST_NACH = 15                 # Sekunden nach dem Start der App
 TAKT = 10                      # so oft wird nachgesehen, ob eine Beobachtung an der Reihe ist
 MAX_AKTIV = 20
 MAX_ENDE = 20                  # beendete bleiben so lange in der Liste
-MAX_ITEMS = 10                 # Kommentare und Prüfungen je Meldung
+MAX_ITEMS = 10                 # Kommentare je Meldung
+MAX_ROT = 40                   # rote Prüfungen je Meldung (gleiche mit mehreren Varianten fasst die Oberfläche zusammen)
 MAX_TEXT = 700                 # Zeichen je Kommentar in der Meldung
 MAX_SELBST = 3                 # so oft bessert die App nach, ohne dass die Prüfungen dazwischen grün waren
 MAX_404 = 3                    # so oft hintereinander „nicht gefunden“, dann ist der Pull-Request weg
@@ -177,18 +178,20 @@ def zaehlen(d: dict) -> dict:
     return {**n, "laeuft": max(n["laeuft"], d["laeufe"][0]), "wartet": max(n["wartet"], d["laeufe"][1])}
 
 
-def _zeigen(items: list[dict]) -> dict:
+def _zeigen(items: list[dict], hoechstens: int = MAX_ITEMS) -> dict:
     """Prüfungen oder Kommentare für die Meldung, gekürzt."""
     felder = ("id", "kind", "title", "text", "url", "author", "bot", "outsider", "path", "line", "state")
     return {"items": [{**{k: i[k] for k in felder if k in i}, "text": prwache.clean(i.get("text"), MAX_TEXT, code=True)}
-                      for i in items[:MAX_ITEMS]], "mehr": max(0, len(items) - MAX_ITEMS)}
+                      for i in items[:hoechstens]], "mehr": max(0, len(items) - hoechstens)}
 
 
 def vergleichen(w: dict, d: dict, ich: str = "", erst: bool = False) -> list[dict]:
-    """Was ist seit dem letzten Mal neu? Merkt es in w als gemeldet. erst: Beginn der Beobachtung, Kommentare gelten als bekannt."""
+    """Was ist seit dem letzten Mal neu? Merkt es in w als gemeldet. erst: Beginn der Beobachtung, Kommentare gelten als bekannt.
+    Der Punkt „rot“ nennt immer alle roten Prüfungen, denn je Stand des Pull-Requests gibt es nur eine Karte dazu (_liefern).
+    Mit „still“ hat sich nur an der Karte etwas geändert, zum Beispiel laufen keine anderen Prüfungen mehr."""
     n, out = zaehlen(d), []
     if d["sha"] != w.get("sha"):
-        w.update(sha=d["sha"], rot=[], fertig="", freigabe=False)
+        w.update(sha=d["sha"], rot=[], fertig="", freigabe=False, karte=None)
     gesehen = set(w.get("gesehen") or [])
     neu = [c for c in d["comments"] if c["id"] not in gesehen]
     w["gesehen"] = [*(w.get("gesehen") or []), *(c["id"] for c in neu)][-prwache.MAX_SEEN:]
@@ -199,17 +202,22 @@ def vergleichen(w: dict, d: dict, ich: str = "", erst: bool = False) -> list[dic
     if d["ende"]:
         return [*out, {"art": d["ende"], "von": d["von"]}]
     rot = [c for c in d["checks"] if c["stand"] == "rot"]
-    if frisch := [c for c in rot if c["id"] not in w["rot"]]:
-        w["fertig"] = ""
-        out.append({"art": "rot", "n": len(frisch), "laeuft": n["laeuft"], **_zeigen(frisch)})
+    frisch = any(c["id"] not in w["rot"] for c in rot)
     w["rot"] = [c["id"] for c in rot]
+    karte = {"rot": sorted(w["rot"]), "laeuft": bool(n["laeuft"])}         # was die Karte zeigt
+    if frisch:
+        w["fertig"] = ""
     if n["wartet"] and not w["freigabe"]:
         out.append({"art": "freigabe", "n": n["wartet"]})
     w["freigabe"] = bool(n["wartet"])
     if n["gruen"] and not (rot or n["laeuft"] or n["wartet"]):
         if w["fertig"] != (stand := f"{n['gruen']}/{n['abgebrochen']}"):
             w["fertig"], w["versuche"] = stand, 0
+            w["karte"] = None
             out.append({"art": "gruen", "n": n["gruen"], "abgebrochen": n["abgebrochen"]})
+    if frisch or (w.get("karte") and w["karte"] != karte):
+        w["karte"] = karte
+        out.append({"art": "rot", "n": len(rot), "laeuft": n["laeuft"], **({} if frisch else {"still": True}), **_zeigen(rot, MAX_ROT)})
     if d["konflikt"] is not None:
         if d["konflikt"] and not w.get("konflikt"):
             out.append({"art": "konflikt"})
@@ -369,6 +377,7 @@ class Beobachtung:
                 punkte = vergleichen(w, d, ich, erst=True)
                 self._vormerken(w, d, ich, punkte)
                 self.stand[w["id"]] = d
+                self.app.pr_wache.uebernehmen(w["repo"], w["number"], d["sha"], d["checks"], w["stand"]["laeuft"])
                 self._planen(w, gh)
                 self._liefern(w, {"art": "start", "stand": w["stand"], "punkte": punkte})
                 self._speichern()
@@ -527,6 +536,7 @@ class Beobachtung:
                 if punkte or sha != w["sha"] or davor != w["stand"]:
                     w["wechsel"] = time.time()
                 self.stand[wid] = d
+                self.app.pr_wache.uebernehmen(w["repo"], w["number"], d["sha"], d["checks"], w["stand"]["laeuft"])
                 if d["ende"]:
                     self._beenden(w, d["ende"])
             if not w["ende"]:
@@ -543,7 +553,10 @@ class Beobachtung:
         anderer ungefragt auf diesem Rechner. Und nur in eigenen Repositorys: Den Text der Prüfungen, den das Modell liest,
         bestimmt sonst deren Betreiber. Dort bleibt der Knopf „Beheben“."""
         rot = next((p for p in punkte if p["art"] == "rot"), None)
-        if rot and self.app.settings.get("pr_beheben", True) is not False and ich and d["autor"].lower() == ich.lower() \
+        if rot and rot.get("still"):                       # nichts Neues: nur sagen, ob es noch vorgemerkt ist
+            if rot["n"] and w.get("vor") == d["sha"]:
+                rot["selbst"] = True
+        elif rot and self.app.settings.get("pr_beheben", True) is not False and ich and d["autor"].lower() == ich.lower() \
                 and str(w["repo"]).split("/")[0].lower() == ich.lower() \
                 and w.get("selbst") != d["sha"] and w.get("versuche", 0) < MAX_SELBST:
             w["vor"] = d["sha"]
@@ -594,17 +607,25 @@ class Beobachtung:
 
     # ---------- Meldung in die Unterhaltung ----------
     def _liefern(self, w: dict, ev: dict) -> None:
-        ev = {"type": "pr_meldung", "id": secrets.token_hex(4), "watch": w["id"], "repo": w["repo"], "number": w["number"],
-              "title": w["title"], "url": w["url"], "zeit": time.time(), **ev}
-        app = self.app
-        offen = app.ereignis_in(w["sid"], ev)
-        if offen is None:                                  # Unterhaltung ist weg
-            if not w["ende"]:
-                self._beenden(w, "beendet")
+        """Das Ergebnis der Prüfungen kommt in eine eigene Karte. „karte“ ist ihre Kennung: Die Oberfläche ersetzt damit die
+        vorige zum selben Stand, statt für jede fertige Prüfung eine weitere zu zeigen."""
+        app, start = self.app, ev["art"] == "start"
+        fest = [p for p in ev["punkte"] if p["art"] == "rot" or (p["art"] == "gruen" and not start)]
+        rest = [p for p in ev["punkte"] if p not in fest]
+        teile = [{**ev, "punkte": rest}] if rest or start else []
+        if fest:
+            teile.append({**ev, "art": "stand", "punkte": fest, "karte": f"{w['id']}-{w['sha'][:12]}"})
+        for teil in teile:
+            offen = app.ereignis_in(w["sid"], {"type": "pr_meldung", "id": secrets.token_hex(4), "watch": w["id"], "repo": w["repo"],
+                                               "number": w["number"], "title": w["title"], "url": w["url"], "zeit": time.time(), **teil})
+            if offen is None:                              # Unterhaltung ist weg
+                if not w["ende"]:
+                    self._beenden(w, "beendet")
+                return
+        neu = [p for p in ev["punkte"] if not p.get("still")]
+        if start or not neu:
             return
-        if ev["art"] == "start":
-            return
-        text = sprache.t("Pull-Request #{0}: {1}", w["number"], ", ".join(kurz(p) for p in ev["punkte"]))
+        text = sprache.t("Pull-Request #{0}: {1}", w["number"], ", ".join(kurz(p) for p in neu))
         if not offen:
             app.bus.publish({"type": "notice_global", "text": f"{text} ({w['repo']})"})
         app.melder.melden(text, w["sid"])

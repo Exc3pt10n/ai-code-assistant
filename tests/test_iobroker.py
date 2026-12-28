@@ -11,8 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from kern import plugins  # noqa: E402
 from kern.github import GitHubError  # noqa: E402
-from kern.plugins.iobroker import PLUGIN, dateien as iobroker, werkzeuge  # noqa: E402
-from kern.plugins.schnittstelle import App  # noqa: E402
+from kern.plugins.iobroker import PLUGIN, dateien as iobroker  # noqa: E402
 from kern.project import Project  # noqa: E402
 from kern.tools import Toolbox  # noqa: E402
 from test_core import FakeBackend, run_agent, settings  # noqa: E402
@@ -47,10 +46,6 @@ def _adapter(tmp_path, version="0.2.1", readme=README, **mehr):
 
 def _geprueft(root, changes):
     return next(iter(plugins.pruefen(root, changes)), None)
-
-
-def _faellig(tb, hochgeladen=False):
-    return werkzeuge.pruefung_faellig(App(tb, "iobroker"), hochgeladen)
 
 
 def ersetze(monkeypatch, name, lauf):
@@ -226,6 +221,12 @@ def test_release_script_sets_the_version_itself(tmp_path):
     assert "- (alt) Fixed A\n- (alt) Fixed B\n\n### 0.2.1" in (root / "README.md").read_text(encoding="utf-8")
 
 
+def test_author_is_not_written_twice():
+    text = "# X\n\n## Changelog\n### 0.2.1 (2026-12-01)\n- (anna) Old\n"
+    neu = iobroker.readme_eintragen(text, "0.2.2", ["(Anna) Fix: A", "(beta) B"], "anna")
+    assert "- (anna) Fix: A\n- (anna) (beta) B\n" in neu
+
+
 def test_readme_without_changelog_and_first_entry():
     assert iobroker.readme_eintragen("# x\n", "1.0.0", ["a"]) is None
     neu = iobroker.readme_eintragen("# x\n\n## Changelog\n\n## License\nMIT\n", "1.0.0", ["a"])
@@ -324,34 +325,57 @@ def _mit_checker(tb, monkeypatch, ausgabe=AUSGABE, antwort=None):
     return gelaufen
 
 
-def test_checker_runs_once_per_uploaded_state(tmp_path, monkeypatch):
+def _lauf(zweig, status, event="push"):
+    return {"head_branch": zweig, "status": status, "conclusion": "success" if status == "completed" else None, "event": event}
+
+
+class MitLaeufen(FakeGitHub):
+    def __init__(self, *laeufe, **kw):
+        super().__init__(**kw)
+        self.laeufe = laeufe
+
+    def _req(self, method, path, *a):
+        super()._req(method, path)
+        assert path.startswith("/repos/anna/ioBroker.demo/actions/workflows/test-and-release.yml/runs")
+        return {"workflow_runs": list(self.laeufe)}, {}
+
+
+def test_checker_reports_findings(tmp_path, monkeypatch):
     root = _adapter(tmp_path)
     _repo(root)
-    tb = _box(root, FakeGitHub())
+    tb = _box(root, MitLaeufen(_lauf("fix/a", "completed")))
     gelaufen = _mit_checker(tb, monkeypatch)
-    assert not _faellig(tb)                       # Zweig noch nicht auf GitHub
-    _git(root, "update-ref", "refs/remotes/origin/fix/a", "HEAD")
-    assert _faellig(tb)
     r = tb.run("adapter_check", {})
     assert not r.ok and "E0036" in r.text and "older than your change" in r.text and len(gelaufen) == 1
-    assert not _faellig(tb) and not _faellig(tb, True)
 
 
-def test_checker_that_fails_is_no_success_and_no_is_no(tmp_path, monkeypatch):
-    from kern.tools import ToolResult
+@pytest.mark.parametrize("laeufe, startet", [
+    ([_lauf("fix/a", "in_progress")], False),
+    ([_lauf("fix/a", "queued", "pull_request"), _lauf("fix/a", "completed")], False),
+    ([_lauf("v0.2.1", "in_progress"), _lauf("fix/a", "completed")], False),
+    ([_lauf("fix/a", "completed"), _lauf("fix/a", "in_progress")], True),       # nur der neueste Lauf zählt
+    ([_lauf("fix/b", "in_progress"), _lauf("fix/a", "completed")], True),
+    ([], True)])
+def test_checker_does_not_wait_for_github(tmp_path, monkeypatch, laeufe, startet):
     root = _adapter(tmp_path)
     _repo(root)
-    tb = _box(root, FakeGitHub())
-    _mit_checker(tb, monkeypatch, "npm error 404")
+    tb = _box(root, MitLaeufen(*laeufe))
+    gelaufen = _mit_checker(tb, monkeypatch)
     r = tb.run("adapter_check", {})
-    assert not r.ok and "NO result" in r.text
-    tb = _box(root, FakeGitHub())
-    _mit_checker(tb, monkeypatch, antwort=ToolResult("no", "abgelehnt", ok=False))
-    tb.run("adapter_check", {})
-    assert not _faellig(tb, True)
+    assert bool(gelaufen) == startet and ("NO result" in r.text) != startet
 
 
-def test_app_starts_the_checker_after_a_push(tmp_path, monkeypatch):
+def test_checker_that_fails_is_no_success(tmp_path, monkeypatch):
+    root = _adapter(tmp_path)
+    _repo(root)
+    tb = _box(root, MitLaeufen(kaputt=True))          # Läufe nicht abfragbar: trotzdem starten
+    gelaufen = _mit_checker(tb, monkeypatch, "npm error 404")
+    r = tb.run("adapter_check", {})
+    assert gelaufen and not r.ok and "NO result" in r.text
+
+
+@pytest.mark.parametrize("von_selbst", [False, True])
+def test_nothing_starts_after_a_push_unless_a_plugin_asks(tmp_path, monkeypatch, von_selbst):
     root = _adapter(tmp_path)
     _repo(root)
     fern = tmp_path / "fern.git"
@@ -365,10 +389,12 @@ def test_app_starts_the_checker_after_a_push(tmp_path, monkeypatch):
         gerufen.append(1)
         return ToolResult("ioBroker repository checker: 1 errors [E0036]", "1 Fehler", ok=False)
     ersetze(monkeypatch, "adapter_check", check)
+    if von_selbst:                                    # der Anschluss bleibt für andere Plugins
+        monkeypatch.setattr(type(PLUGIN), "nach_hochladen", lambda self, app, pr: ("adapter_check", "[Started by the app.]"), raising=False)
     p = Project(str(root))
     p.refresh()
     be = FakeBackend([("run_command", {"command": "git push -u origin fix/a"}), "Hochgeladen."])
     agent, ev = run_agent(p, tmp_path, be, "Lade den Zweig bitte hoch (git push).")
-    assert gerufen == [1], [e for e in ev if e["type"] in ("step_end", "notice")]
-    assert any(e["type"] == "step_start" and e["tool"] == "adapter_check" for e in ev)
-    assert any("E0036" in str(m.get("content")) for m in agent.history)
+    assert gerufen == [1] * von_selbst, [e for e in ev if e["type"] in ("step_end", "notice")]
+    assert any(e["type"] == "step_start" and e["tool"] == "adapter_check" for e in ev) == von_selbst
+    assert any("E0036" in str(m.get("content")) for m in agent.history) == von_selbst

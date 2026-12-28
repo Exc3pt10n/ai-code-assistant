@@ -102,19 +102,17 @@ def _pr_versionen(app: App, basis: str | None) -> tuple[dict[str, int], list[str
         return {}, ["The open pull requests could not be checked for the same version. Tell the user."]
 
 
-def pruefung_faellig(app: App, hochgeladen: bool = False) -> bool:
-    """Nach dem Hochladen: Soll der Repository-Checker laufen? Je Stand einmal, und nicht nach einem Nein.
-    hochgeladen: steht fest; sonst muss der Zweig auf GitHub denselben Stand haben."""
-    root = app.root
-    if app.daten.get("nein") or app.settings.get("unattended") or (app.settings.get("web_access") or "fragen") == "aus" \
-            or not dateien.ist_adapter(root) or not app.repository():
-        return False
+def github_prueft_noch(app: App, repo: str, zweig: str) -> bool:
+    """Laufen auf GitHub gerade Prüfungen, auf die der Repository-Checker warten würde? Er hält dafür bis zu zehn Minuten an
+    (28.12.2026: zweimal fünf Minuten ohne Ergebnis). Gemeint sind der neueste Lauf des Zweigs und Läufe zu einem Versions-Tag."""
     try:
-        stand = gitchat.git(root, "rev-parse", "HEAD").strip()
-        fern = gitchat.git(root, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{app.zweig()}", check=False).strip()
-    except gitchat.GitError:
-        return False
-    return stand not in app.daten.get("geprueft", ()) and (hochgeladen or fern == stand)
+        d, _ = app.github()._req("GET", f"/repos/{repo}/actions/workflows/{dateien.WORKFLOW}/runs?per_page=50")
+    except GitHubError:
+        return False                                 # nicht abfragbar: Der Checker sagt selbst, was fehlt
+    laeufe = d.get("workflow_runs") or [] if isinstance(d, dict) else []
+    letzter = next((r for r in laeufe if r.get("head_branch") == zweig), None)
+    tags = [r for r in laeufe if r.get("event") == "push" and re.match(r"v?\d+\.\d+\.\d+", str(r.get("head_branch")))]
+    return any(r.get("status") != "completed" and not r.get("conclusion") for r in [*([letzter] if letzter else []), *tags])
 
 
 def repository_pruefen(app: App):
@@ -124,18 +122,20 @@ def repository_pruefen(app: App):
     if not dateien.ist_adapter(root):
         return ergebnis("Error: this project is not an ioBroker adapter.", sprache.t("kein ioBroker-Adapter"), ok=False)
     zweig = app.zweig()
-    befehl = dateien.checker_befehl(app.repository() or "", zweig or "")
+    repo = app.repository() or ""
+    befehl = dateien.checker_befehl(repo, zweig or "")
     if not befehl:
         return ergebnis("Not run: the checker needs a branch with a plain name in a GitHub repository.",
                         sprache.t("kein Zweig auf GitHub"), ok=False)
     if not shutil.which("npx"):
         return ergebnis("Not run: Node.js (npx) is not installed. Tell the user.", sprache.t("Node.js fehlt"), ok=False)
-    stand = gitchat.git(root, "rev-parse", "HEAD", check=False).strip()
+    if github_prueft_noch(app, repo, zweig):
+        return ergebnis("Not run, there is NO result: the checks on GitHub for this repository are still running, and the checker would "
+                        "only wait for them. Do not wait and do not retry now. Tell the user to ask again when the checks on GitHub "
+                        "are finished.", sprache.t("GitHub prüft noch, später noch einmal starten"), ok=False)
     r, ausgabe, abgelehnt = app.befehl(befehl, 300)
     if abgelehnt:
-        app.daten["nein"] = True                     # in dieser Unterhaltung nicht noch einmal von selbst
         return r
-    app.daten.setdefault("geprueft", set()).add(stand)
     funde = dateien.checker_lesen(ausgabe)
     if funde is None:
         return ergebnis("The ioBroker repository checker did not finish, so there is NO result. Do not claim that it passed. "

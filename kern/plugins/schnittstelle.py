@@ -24,6 +24,19 @@ class Werkzeug:
 
 
 @dataclass(frozen=True)
+class Befehl:
+    """Ein „/name“ mit festem Ablauf. Eingebaute und eigene Befehle sowie Skills mit gleichem Namen gehen vor."""
+    name: str
+    lauf: Callable                          # lauf(ablauf, Text nach dem Befehl) → Antwort als Markdown, übersetzt
+    beschreibung: Callable[[], str]
+    argumente: Callable[[], str] = lambda: ""
+
+
+class Abbruch(Exception):
+    """Ein Befehl kann nicht weiter. Der Text ist übersetzt und erscheint als Fehler des Auftrags."""
+
+
+@dataclass(frozen=True)
 class Nachschlagewerk:
     """Namen einer Bibliothek, die AICA auf Wunsch lädt. Das Modell schlägt darin nach, und die App prüft neuen Code dagegen."""
     slug: str                               # Kennung und Ordnername, klein: a-z, 0-9 und Bindestrich
@@ -123,6 +136,7 @@ class Plugin:
     id = ""                                 # Ordnername, auch in den Einstellungen gespeichert
     name = ""                               # Eigenname, wird nicht übersetzt
     werkzeuge: tuple[Werkzeug, ...] = ()
+    befehle: tuple[Befehl, ...] = ()
     werke: tuple[Nachschlagewerk, ...] = ()
     testwerke: tuple[Testwerk, ...] = ()
     bausteine: tuple[Baustein, ...] = ()
@@ -294,6 +308,35 @@ class App:
     def kuerzen(self, text: str) -> str:
         return self._k._verdichten(text)
 
+    # Internet und Veröffentlichen
+    def internet(self, adresse: str, fehlt_ok: bool = False) -> str:
+        """Unveränderter Text einer Adresse, nach den Regeln und Rückfragen für Webseiten; sonst Abbruch. fehlt_ok: „“, wenn es sie nicht gibt."""
+        from .. import web
+        if self._k._permit_web("fetch", adresse):
+            raise Abbruch(sprache.t("Ohne Zugriff auf {0} geht es nicht weiter.", adresse))
+        try:
+            d = web.fetch(adresse, web.MAX_BYTES, self._k.should_stop, roh=True)
+        except web.WebError as e:
+            if fehlt_ok and e.status == 404:
+                return ""
+            raise Abbruch(f"{adresse}: {e}") from None
+        if d["shortened"]:
+            raise Abbruch(sprache.t("{0} ist zu groß.", adresse))
+        return d["text"]
+
+    def pull_request_vorschlagen(self, repo: str, datei: str, neu: str, *, basis: tuple[str, str], zweig: str, titel: str, text: str,
+                                 aenderung: str, kommentar: str = "") -> dict | None:
+        """Pull-Request an ein fremdes Repository mit einer geänderten Datei, dazu ein Kommentar. Fragt immer, mit dem vollen Text; None =
+        abgelehnt. basis: (Zweig, Commit), aus dem die Datei stammt. aenderung: was sich an ihr ändert, für die Rückfrage."""
+        from .. import web
+        alles = "\n\n".join(x for x in (titel, text, f"{datei}\n{aenderung}", kommentar) if x)
+        if web.enthaelt_schluessel(alles + neu):
+            raise Abbruch(sprache.t("Der Text enthält einen gespeicherten Schlüssel – nicht gesendet."))
+        if self._k.settings.get("unattended") or self._k.ask("vorschlag", {
+                "repo": repo, "title": titel, "file": datei, "aenderung": aenderung, "body": text, "comment": kommentar}) != "ja":
+            return None
+        return self.github().vorschlagen(repo, datei, neu, basis, zweig, titel, text, kommentar)
+
     # Wegwerf-Linux
     def linux(self):
         from .. import linux
@@ -335,3 +378,34 @@ class App:
 
     def sieht_bilder(self) -> bool:
         return bool(self._k.sees_images())
+
+
+class Ablauf:
+    """Was ein `Befehl` bekommt: die App, das Modell und Schritte, die der Nutzer sieht."""
+
+    def __init__(self, agent, plugin_id: str, tid: str, aufrufe: list, schritte: list):
+        from .. import review               # erst hier: review.py lädt die Plugins
+        self.app = App(agent.toolbox, plugin_id)
+        self._a, self._tid, self._aufrufe = agent, tid, aufrufe
+        self._p = review.Pruefung(agent, tid, {"name": "review"}, aufrufe, schritte)
+
+    @property
+    def modell(self) -> str:
+        """Name des gewählten Modells, „“ ohne Modell."""
+        return str(self._a.settings.get("model") or "")
+
+    def schritt(self, titel: str, fn: Callable[[], tuple]):
+        """fn() → (Ergebnis, Kurztext, Einzelheiten), als Schritt gezeigt → Ergebnis."""
+        return self._p._schritt(titel, fn)
+
+    def fragen(self, auftrag: str) -> str:
+        """Ein Modellaufruf ohne Werkzeuge und ohne die Unterhaltung; „“, wenn keine Antwort kam."""
+        return self._p._fragen(auftrag)
+
+    def helfer(self, auftrag: str, zeichen: int) -> str:
+        """Innerhalb von `schritt`: Das Modell liest mit frischem Gedächtnis selbst im Projekt nach und kann nichts ändern
+        → sein Bericht, höchstens so viele Zeichen."""
+        r = self._a._run_helper(self._tid, self._p.sid, {"task": auftrag}, self._aufrufe, zeichen)
+        if not r.ok:
+            raise Abbruch(r.summary)
+        return r.detail

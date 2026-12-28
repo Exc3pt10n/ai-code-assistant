@@ -10,6 +10,26 @@ Newest version first. The “What's new” window in the app shows the sections 
   - **Check after every change:** Unescaped output and SQL queries, forms and Ajax calls without a nonce and REST routes without a permission check are reported at once. So are different versions in the plugin header and `readme.txt`, wrong text domains and missing block files.
   - **Rules for the model:** depending on the project for plugins, themes, child themes, blocks or whole websites.
 
+## 0.38.0 – December 28, 2026
+
+**New**
+- **Pre-review for the ioBroker repository (`/precheck`):** AICA loads the official review guide and goes through your adapter section by section. Every finding is double-checked against the code. At the end you see the findings in the chat and get a report in the form the repository asks for. After fixing, `/precheck fast` only looks at the earlier findings again. To check an object export as well, add its path. A large model finds more and is wrong less often.
+- **Request the listing (`/submit`):** AICA looks up whether your adapter can go to "latest" or "stable" next, checks the requirements and names what is missing. If everything fits, you see the finished request in full. AICA only opens the pull request after you say yes.
+
+## 0.37.2 – December 28, 2026
+
+**Changed**
+- **ioBroker repository checker only on request:** it used to start after every upload and held up the task for minutes, because it waits for the checks that GitHub has just started. Now you start it when you need it (“start the repository checker”), for example before a release. If checks are still running on GitHub, AICA says so right away instead of waiting. Versions, translations and JSON of the adapter files are still checked after every change.
+
+**Fixed**
+- **Name twice in the changelog:** when entering an adapter version, the author sometimes appeared twice in front of a line.
+
+## 0.37.1 – December 28, 2026
+
+**Fixed**
+- **Several cards for the same checks:** while watching a pull request, every further failed check brought a new card, each with its own "Fix" and without a total. Now there is one card per state of the pull request. It lists all failed checks and updates itself. The same check in several variants, for example for different Node versions, takes one line.
+- **"nothing open" despite failed checks:** on the right under "Environment" the state of the pull request could lag up to two minutes behind the card. Both now show the same. If there are no checks at all yet, it says "no checks yet".
+
 ## 0.37.0 – December 28, 2026
 
 **New**
