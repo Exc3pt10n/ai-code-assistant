@@ -1902,5 +1902,19 @@
  "Anhänge kannst du hier erst mitschicken, wenn der laufende Auftrag fertig ist.": "You can send attachments here once the current task is finished.",
  "Ein neuer Chat geht, sobald der laufende Auftrag fertig ist. Andere Unterhaltungen kannst du schon öffnen.": "You can start a new chat as soon as the current task is finished. You can already open other chats.",
  "in dieser Unterhaltung": "in this chat",
- "vom Modell, gilt nicht in geplanten Läufen": "from the model, not used in scheduled runs"
+ "vom Modell, gilt nicht in geplanten Läufen": "from the model, not used in scheduled runs",
+ "Pull-Request": "Pull request",
+ "Pull-Request #{0} mergen?": "Merge pull request #{0}?",
+ "{0} #{1} schließen?": "Close {0} #{1}?",
+ "{0} #{1} kommentieren?": "Comment on {0} #{1}?",
+ "Die Prüfungen ließen sich nicht abrufen.": "The checks could not be loaded.",
+ "Rote Prüfungen: {0}": "Failing checks: {0}",
+ "Noch nicht fertige Prüfungen: {0}": "Checks still running: {0}",
+ "Für diesen Stand gibt es keine Prüfungen.": "There are no checks for this version.",
+ "In <b>{0}</b>, mit deinem GitHub-Konto. {1}": "In <b>{0}</b>, with your GitHub account. {1}",
+ "Auf GitHub sehen das alle, die das Repository sehen.": "Everyone who can see the repository can see this on GitHub.",
+ "Zweig <code>{0}</code> → <code>{1}</code>, Stand <code>{2}</code>, Art: {3}. Das lässt sich nicht einfach zurücknehmen und kann eine Veröffentlichung auslösen.": "Branch <code>{0}</code> → <code>{1}</code>, version <code>{2}</code>, method: {3}. This cannot easily be undone and may trigger a release.",
+ "Trotzdem mergen": "Merge anyway",
+ "Mergen": "Merge",
+ "Kommentar senden": "Send comment"
 }

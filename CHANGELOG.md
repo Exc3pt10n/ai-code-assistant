@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.93 – 28.12.2026
+
+**Neu**
+- **Kommentieren, schließen, mergen:** Das Modell kann auf deinen Wunsch Issues und Pull-Requests auf GitHub kommentieren und schließen und Pull-Requests mergen. Jeder einzelne Schritt fragt vorher, auch bei „Alles ohne Nachfrage“.
+- **Vor dem Mergen** zeigt die Rückfrage, ob Prüfungen rot oder noch nicht fertig sind. Gemergt wird genau der Stand, den du bestätigt hast.
+
 ## 0.30.92 – 28.12.2026
 
 **Verbessert**

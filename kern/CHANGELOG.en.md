@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.93 – December 28, 2026
+
+**New**
+- **Comment, close, merge:** At your request, the model can comment on and close issues and pull requests on GitHub, and merge pull requests. Every single step asks first, even with “Everything without asking”.
+- **Before merging,** the question shows whether checks failed or are still running. Exactly the version you confirmed is merged.
+
 ## 0.30.92 – December 28, 2026
 
 **Improved**
