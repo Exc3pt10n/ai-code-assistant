@@ -224,6 +224,22 @@ def auftragstext(nr: int, anhang: str, wunsch: str = "", pr: bool = True) -> str
 
 
 # ---------------------------------------------------------------- Verweis im Pull-Request
+_SCHLIESST = r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):? +(?:[\w.-]+/[\w.-]+)?#\d"
+
+
+def ohne_verweis(text: str, full: str, gelesen: set[tuple[str, int]]) -> list[str]:
+    """Gelesene Issues, die ein Pull-Request nennt, ohne dass GitHub irgendeines davon schließt. „Behebt #71“ und „#71–#74“
+    versteht GitHub nicht: Vier erledigte Issues wären nach dem Mergen offen geblieben (gesehen 28.12.2026)."""
+    if re.search(_SCHLIESST, text, re.I):
+        return []                                   # das Modell kennt die Form und hat ausgewählt
+    out = []
+    for repo, nr in sorted(gelesen, key=lambda x: x[1]):
+        hier = repo == full.lower()
+        if re.search((r"(?<![\w/])" if hier else re.escape(repo)) + rf"#{nr}\b", text, re.I):
+            out.append(("" if hier else repo) + f"#{nr}")
+    return out
+
+
 def mit_verweis(body: str, ref: str) -> str:
     """„Fixes #591“ unter die Beschreibung setzen. Steht es schon da oder nennt das Modell das Issue nur teilweise erledigt,
     bleibt sie unverändert: Sonst schlösse GitHub es beim Mergen zu Unrecht."""

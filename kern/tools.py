@@ -231,7 +231,8 @@ TOOL_SPECS = [
         "GitHub: upload the current branch (all its commits) and open a pull request into the main branch. "
         "Commit first (git_commit) and work on a branch other than the main branch (git_branch). The user "
         "always confirms. Only do this when the user asked for it.",
-        {"title": {"type": "string"}, "body": {"type": "string", "description": "What changed and how it was tested"}},
+        {"title": {"type": "string"}, "body": {"type": "string", "description": "What changed and how it was tested. "
+         "For each issue this solves completely add a line of its own: Fixes #NUMBER (GitHub then closes it on merge)"}},
         ["title"]),
     _fn("github_action",
         "GitHub: comment on an issue or pull request, close it, or merge a pull request. One action per call. The user "
@@ -805,6 +806,24 @@ def _rot_merken(command: str, original: str, windows: bool | None = None) -> str
     return " & ".join([*neu, "if defined AICA_ROT exit 1"])
 
 
+_DATUM = re.compile(r"""(?P<vor>^|&&|\|\||&)(?P<platz>\s*)date(?:\s+(?P<q>["']?)\+(?P<q2>["']?)(?P<form>[^"'&|<>^]+?)(?P=q2)(?P=q))?\s*(?=$|&|\|\|)""")
+_DATUM_TEILE = {**{b: "%" + b for b in "YmdHMSyj"}, "F": "%Y-%m-%d", "T": "%H:%M:%S", "R": "%H:%M"}
+
+
+def _datum(command: str) -> str:
+    """„date +%Y-%m-%d“ nach „echo 2026-12-28“: Unter Windows stellt `date` die Uhr und versteht das Format nicht
+    (gesehen 28.12.2026). Was die App nicht sicher übersetzt, bleibt stehen."""
+    def ersatz(m: re.Match) -> str:
+        form = m["form"] or "%F %T"
+        teile = re.findall(r"%(.?)", form)
+        if command[:m.start()].count('"') % 2 or not teile or any(t not in _DATUM_TEILE for t in teile) \
+                or re.search(r"\s", form) and m["form"] and not (m["q"] or m["q2"]) or not re.fullmatch(r"[\w%.:/,+ -]+", form):
+            return m[0]
+        text = time.strftime(re.sub(r"%(.)", lambda t: _DATUM_TEILE[t[1]], form))
+        return f"{m['vor']}{m['platz']}echo {text}" + (" " if m.end() < len(command) else "")
+    return _DATUM.sub(ersatz, command)
+
+
 def adapt_command(command: str, root: Path, windows: bool | None = None,
                   which: Callable[[str], str | None] | None = None) -> str:
     """Kleine Modelle schreiben Unix-Befehle und Pfade mit vorangestelltem Projektordner. Beides scheitert
@@ -832,7 +851,7 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
                     # auch ein vorhandenes tail (Start aus Git Bash) verdeckt rote Prüfungen (gesehen 23.12.2026)
                     or PRUEFT.search(re.split(r"&&|\|\||[&;]", command[:m.start()].replace("2>&1", ""))[-1])):
                 command = (command[:m.start()].rstrip() + " " + command[m.end():].lstrip()).rstrip()
-        command = programmpfad.vorsatz(_semikolon(command), root, windows, which)
+        command = programmpfad.vorsatz(_datum(_semikolon(command)), root, windows, which)
     if not windows or "\n" in command or _SHELL_OPS.search(command):
         return command
     parts = command.split()
@@ -928,6 +947,9 @@ class Toolbox:
         self.auftrag: ohneauftrag.Auftrag | None = None       # was der Nutzer verlangt hat (setzt der Agent je Auftrag)
         self.seen_files: set[str] = set()   # gelesen oder selbst geschrieben → darf geändert werden
         self.issue: dict | None = None     # /issue: {repo, number, zweig} – für „Fixes #…“ im Pull-Request
+        self.gelesene_issues: set[tuple[str, int]] = set()     # (repo, Nummer): offene Issues, die das Modell gelesen hat
+        self.issue_erinnert: set[str] = set()                  # Zweige, bei denen „Fixes #…“ schon angemahnt wurde
+        self.json_kaputt: set[str] = set()                     # JSON-Dateien, die durch eine Änderung ungültig wurden
         self.gh_erlaubt: set[str] = set()   # private Repositories, denen der Nutzer zugestimmt hat; "*" = alle (bis zum Neustart)
         self.web_always: set[str] = set()   # „Immer erlauben“ (bis zum Neustart): Rechnernamen, "" = Suche
         self._teststand: dict[str, tuple] = {}      # Testdatei → ((Zeit, Größe), Inhalt) vor dem letzten Befehl
@@ -1580,6 +1602,34 @@ class Toolbox:
                                                 if self._tests_anpassen() else
                                                 " Keep the names; if one no longer fits, say so in your answer.]"))
 
+    def _json_note(self, rel: str, vorher: str, nachher: str) -> str:
+        """Hinweis, wenn eine Änderung eine JSON-Datei ungültig macht. Gesehen 28.12.2026: Zweimal blieb nach dem Entfernen des
+        letzten Eintrags ein Komma stehen, und das fiel erst viele Schritte später auf."""
+        if not rel.lower().endswith(".json"):
+            return ""
+
+        def fehler(text: str) -> json.JSONDecodeError | None:
+            try:
+                json.loads(text)
+            except json.JSONDecodeError as e:
+                return e
+            except (ValueError, RecursionError):
+                pass
+            return None
+        e = fehler(nachher)
+        if e is None:
+            self.json_kaputt.discard(rel)
+            return ""
+        if rel not in self.json_kaputt:
+            # War sie vorher schon kein strenges JSON (tsconfig.json mit Kommentaren), ist das so gewollt
+            if fehler(vorher) if vorher.strip() else re.search(r"^\s*(//|/\*)", nachher, re.M):
+                return ""
+            self.json_kaputt.add(rel)
+        zeilen = nachher.split("\n")
+        umgebung = "\n".join(f"{n + 1:>5}| {zeilen[n][:200]}" for n in range(max(0, e.lineno - 3), min(len(zeilen), e.lineno + 1)))
+        return (f"\n[Note: {rel} is not valid JSON now: {e.msg} (line {e.lineno}, column {e.colno}). Often a comma is missing or "
+                f"left over. Fix it with your next edit, before you run anything:\n{umgebung}]")
+
     def t_edit_file(self, path: str, old_text: str, new_text: str) -> ToolResult:
         p = self.project.resolve_schreiben(path)
         if not p.is_file():
@@ -1661,7 +1711,7 @@ class Toolbox:
         if not hinweis:
             hinweis = self._callers_note(rel, diff)
             hinweis += self._wirkung_note(rel, text, updated, bool(hinweis))
-        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + erwartung + hinweis + self._blind_note(rel),
+        return ToolResult(f"OK, edited {rel}:\n{diff[-3000:]}" + self._json_note(rel, text, updated) + erwartung + hinweis + self._blind_note(rel),
                           f"+{added} −{removed}", diff=diff)
 
     def _rename_server(self, lang: str):
@@ -2271,7 +2321,7 @@ class Toolbox:
             p.write_text(str(content), encoding="utf-8", newline="")
         self.seen_files.add(rel)
         n = str(content).count("\n") + 1
-        return ToolResult(f"OK, wrote {rel} ({n} lines)." + frame_note + erwartung + self._blind_note(rel),
+        return ToolResult(f"OK, wrote {rel} ({n} lines)." + frame_note + self._json_note(rel, old, str(content)) + erwartung + self._blind_note(rel),
                           ("neu, " if not old else "") + sprache.t("{0} Zeilen", n), diff=diff)
 
     # ---------- MCP-Server (F4) ----------
@@ -2879,7 +2929,7 @@ class Toolbox:
                 if status:
                     _kill_tree(proc)
                     break
-        raw = ausgabe.fertig().decode("utf-8", "replace")
+        raw = programme.entziffern(ausgabe.fertig())
         dt = time.perf_counter() - t0
         if schutz and abschottung.git_stand(self.project.root) != vorher:
             self.melden(sprache.t("Der Befehl „{0}“ hat Git-Hooks oder Einträge in .git/config geändert, über die Git später "
@@ -3157,6 +3207,8 @@ class Toolbox:
             if nr:
                 d = issues.lesen(g, full, int(nr)) if repo else issues.finden(g, eigenes, "", int(nr))
                 self._von_github()
+                if not d["pr"] and d["state"] == "open":
+                    self.gelesene_issues.add((d["repo"].lower(), d["number"]))
                 return ToolResult(issues.daten(d, issues.platz(self.settings)), f"#{d['number']}: {d['title']}"[:120])
             items, mehr = issues.liste(g, full, kind if kind in ("issue", "pr") else "all")
         except gh.GitHubError as e:
@@ -3318,8 +3370,18 @@ class Toolbox:
                 return ToolResult("Error: GitHub is not connected (Settings → GitHub). Tell the user.",
                                   sprache.t("GitHub nicht verbunden"), ok=False)
             body = str(body or "").strip() or sprache.t("Von AI Code Assistant angelegt. Bitte prüfen, bevor du zusammenführst.")
-            if self.issue and self.issue["zweig"] == br:
-                from . import issues
+            from . import issues
+            eigenes = bool(self.issue and self.issue["zweig"] == br)
+            if not eigenes and br not in self.issue_erinnert:
+                offen = issues.ohne_verweis(f"{title}\n{body}", full, self.gelesene_issues)
+                if offen:
+                    self.issue_erinnert.add(br)
+                    return ToolResult(f"Not opened yet: your text mentions {', '.join(offen)}, but GitHub closes an issue on merge only if "
+                                      f"the description has a line of its own like \"Fixes {offen[0]}\". Call create_pull_request again: add "
+                                      "one such line for every issue this pull request solves completely. Leave out issues that are "
+                                      "only partly solved or not changed; if there is none, send the same text again.",
+                                      sprache.t("Verweis auf die Issues fehlt noch"), ok=False)
+            if eigenes:
                 body = issues.mit_verweis(body, ("" if self.issue["repo"].lower() == full.lower() else self.issue["repo"]) + f"#{self.issue['number']}")
             if herkunft.an(self.settings):
                 body = herkunft.unter_pr(body, self._pr_modelle(base))

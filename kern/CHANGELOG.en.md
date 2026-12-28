@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.31.2 – December 28, 2026
+
+**Fixed**
+- **Renaming and callers on Windows:** For files with capital letters in their name, such as `RoomView.tsx`, the app did not recognize results of the language server as files of your project. When renaming, places could therefore count as “belongs to something else”, and the list of callers showed the same file twice.
+- **Broken JSON files are noticed at once:** If a change makes a JSON file invalid, for example through a leftover comma, the model is told right away, with the line and its surroundings.
+- **Issues are closed on merge:** If you work on several issues in one chat and have a pull request created, the description now contains “Fixes #71” for every solved issue. If the reference is missing, the app reminds the model once.
+- **Umlauts in Windows messages:** Texts of the command prompt now arrive readable, also from programs in the background.
+- **Date on Windows:** `date +%Y-%m-%d` now returns today's date instead of an error message.
+
 ## 0.31.0 – December 28, 2026
 
 **New**
