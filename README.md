@@ -23,7 +23,7 @@ Du beschreibst die Aufgabe. Die App liest den Code, ändert Dateien, führt die 
   <img src="docs/bilder/hero-de-light.webp" width="880" alt="Ein Auftrag im Chat: Die App hat einen Fehler behoben, zeigt die geänderten Zeilen und meldet bestandene Tests.">
 </picture>
 
-<sub>Aufgenommen in der App mit einem Beispielprojekt. Die Antworten des Modells sind für die Bilder nachgestellt.</sub>
+*Aufgenommen in der App mit einem Beispielprojekt. Die Antworten des Modells sind für die Bilder nachgestellt.*
 
 </div>
 
@@ -71,7 +71,7 @@ Automatische Prüfungen, die das Modell nicht sieht, bewerten das Ergebnis.
 
 ## Was noch drin ist
 
-| | |
+| Bereich | Was es kann |
 |---|---|
 | 🐙 **Git und GitHub** | Eigener Zweig je Aufgabe, Pull-Requests anlegen und beobachten |
 | 🔍 **Prüfen** | `/review` für Änderungen, `/security` für Sicherheitslücken |
@@ -117,7 +117,7 @@ Einige Funktionen gibt es [nur unter Windows](docs/ANLEITUNG.md#installation-unt
 | 8 GB | `qwen3.5:9b` | 6,6 GB | 33 von 39 kleinen Aufgaben, 3 von 15 schweren |
 | keine Grafikkarte | `qwen3.5:4b` | 3,3 GB | 2 von 3 einfachen Aufgaben, 0 von 5 schweren, viele Minuten je Aufgabe |
 
-<sub>Eigene Messungen des Entwicklers mit wenigen Aufgaben, nicht mit öffentlichen Ranglisten vergleichbar. 24 GB: RX 7900 XTX, schwere Aufgaben in einem Durchlauf. 8 GB: Laptop mit RTX 5050.</sub>
+*Eigene Messungen des Entwicklers mit wenigen Aufgaben, nicht mit öffentlichen Ranglisten vergleichbar. 24 GB: RX 7900 XTX, schwere Aufgaben in einem Durchlauf. 8 GB: Laptop mit RTX 5050.*
 
 Empfohlen sind 32 GB Arbeitsspeicher, mindestens 16 GB. Du kannst auch Cloud-Modelle von Ollama nutzen, dann verlässt dein Code aber den PC.
 

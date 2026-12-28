@@ -23,7 +23,7 @@ You describe the task. The app reads the code, edits files, runs the tests and s
   <img src="docs/bilder/hero-en-light.webp" width="880" alt="A task in the chat: the app has fixed a bug, shows the changed lines and reports that the tests passed.">
 </picture>
 
-<sub>Captured in the app with a sample project. The model's replies are scripted for the screenshots.</sub>
+*Captured in the app with a sample project. The model's replies are scripted for the screenshots.*
 
 </div>
 
@@ -71,7 +71,7 @@ Automatic checks that the model never sees score the results.
 
 ## What else is inside
 
-| | |
+| Area | What it does |
 |---|---|
 | 🐙 **Git and GitHub** | A branch per task, create and watch pull requests |
 | 🔍 **Reviews** | `/review` for changes, `/security` for vulnerabilities |
@@ -116,7 +116,7 @@ Some features are [Windows only](docs/MANUAL.md#installation-on-linux-beta). mac
 | 8 GB | `qwen3.5:9b` | 6.6 GB | 33 of 39 small tasks, 3 of 15 hard ones |
 | no graphics card | `qwen3.5:4b` | 3.3 GB | 2 of 3 simple tasks, 0 of 5 hard ones, many minutes per task |
 
-<sub>The developer's own measurements with few tasks, not comparable to public leaderboards. 24 GB: RX 7900 XTX, hard tasks in a single run. 8 GB: laptop with an RTX 5050.</sub>
+*The developer's own measurements with few tasks, not comparable to public leaderboards. 24 GB: RX 7900 XTX, hard tasks in a single run. 8 GB: laptop with an RTX 5050.*
 
 32 GB of RAM is recommended, 16 GB is the minimum. You can also use Ollama's cloud models, but then your code leaves your PC.
 
