@@ -3228,8 +3228,10 @@ def test_report_request_is_answered_in_chat_without_code_nudge(tmp_path):
     assert not be.script
 
 
-def test_dotnet_commands_only_for_sdk_projects_with_tests(tmp_path):
+def test_dotnet_commands_only_for_sdk_projects_with_tests(tmp_path, monkeypatch):
+    from kern.plugins.vsto import addin
     from kern.project import Project
+    monkeypatch.setattr(addin, "msbuild", lambda: None)      # Visual Studio auf dem Testrechner soll nichts ändern
     old = '<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">\n<Import Project="$(VSToolsPath)\\OfficeTools\\Microsoft.VisualStudio.Tools.Office.targets" />\n</Project>\n'
     p = _mkproj(tmp_path / "vsto", {"Addin.sln": "", "Addin/Addin.csproj": old, "Addin/Ribbon.cs": "class R {}\n"})
     assert p.detect_test_command() is None and p.detect_check_command() is None
@@ -4481,7 +4483,7 @@ def test_missing_test_tool_is_not_a_test_failure(tmp_path):
     proj = Project(str(p))
     cmd = sys.executable + " -S -m pytest -q"          # -S: pytest ist nicht auffindbar → „No module named pytest“
     proj.detect_test_command = lambda: cmd
-    proj.verify_command = lambda: (cmd, "tests")
+    proj.verify_command = lambda *_: (cmd, "tests")
     be = FakeBackend([
         ("edit_file", {"path": "rechner.py", "old_text": "a - b", "new_text": "a + b"}),
         "Fertig: plus rechnet jetzt richtig.",

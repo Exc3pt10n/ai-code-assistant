@@ -13,6 +13,8 @@ import re
 import time
 from pathlib import Path
 
+from .project import braucht_visual_studio
+
 MARK = {"py": "# >>> PRUEFUNGEN HIER <<<", "sql": "# >>> PRUEFUNGEN HIER <<<", "js": "// >>> PRUEFUNGEN HIER <<<",
         "cs": "// >>> PRUEFUNGEN HIER <<<", "php": "// >>> PRUEFUNGEN HIER <<<"}
 NAME = {"py": "_selbsttest.py", "sql": "_selbsttest.py", "js": "_selbsttest.js",
@@ -768,6 +770,19 @@ def _cs_project(root: Path, rel: str) -> Path | None:
         if d == root or root not in d.parents:
             return None
         d = d.parent
+
+
+def nur_visual_studio(root: Path, changed: list[str]) -> bool:
+    """Gehören alle geänderten C#-Dateien zu Projekten, die `dotnet` nicht bauen kann? Ein Selbsttest mit `dotnet run` liefe dort nie."""
+    projekte = [_cs_project(root, rel) for rel in changed if rel.lower().endswith(".cs")]
+    return bool(projekte) and all(p and braucht_visual_studio(_text(p)) for p in projekte)
+
+
+def _text(p: Path) -> str:
+    try:
+        return p.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return ""
 
 
 def _cs_framework(csproj_text: str) -> str | None:

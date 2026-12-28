@@ -102,10 +102,11 @@ class Pruefung:
         from .. import lint
         return lint._exe(self.root, name, self.vertraut)
 
-    def starte(self, befehl: list[str], sekunden: int, ordner: Path | None = None) -> str | None:
-        """Ausgabe des Programms, None = lief nicht. ordner: statt des Projektordners."""
+    def starte(self, befehl: list[str], sekunden: int, ordner: Path | None = None, konsole: bool = False) -> str | None:
+        """Ausgabe des Programms, None = lief nicht. ordner: statt des Projektordners.
+        konsole: Es schreibt in der Zeichentabelle der Konsole statt in UTF-8."""
         from .. import lint
-        return lint._run(befehl, ordner or self.root, timeout=sekunden)
+        return lint._run(befehl, ordner or self.root, timeout=sekunden, konsole=konsole)
 
     def uebrige(self, endungen: tuple[str, ...], hoechstens: int) -> dict[str, str]:
         """Texte der Projektdateien mit diesen Endungen, die nicht geändert wurden."""
@@ -182,6 +183,10 @@ class Plugin:
 
     def pruefprogramm(self, pruefung: Pruefung) -> tuple[str, list[tuple[str, int, str, str]]] | None:
         """(Programmname, Probleme als (Datei, Zeile, Regel, Text)); die App meldet nur geänderte Zeilen. None = lief nicht."""
+        return None
+
+    def pruefbefehl(self, root: Path) -> str | None:
+        """Befehl, der das Projekt nur übersetzt. Die App startet ihn nach Änderungen, wenn es keine Tests gibt, mit den üblichen Rückfragen."""
         return None
 
     def betrifft(self, rel: str) -> bool:
