@@ -58,6 +58,11 @@ if TEIL == "nachricht":
         r = auftrag("Schick der Unterhaltung Lagertexte diese Nachricht: rabatt_text soll statt „ohne“ künftig „ohne rabatt“ liefern."); K.api("/api/session/open", {"id": ziel})
         n = K.api("/api/state")["nachrichten"]; assert n, "keine Nachricht angekommen"; print("   POST", n); assert git(P, "status", "--short") == "", "schon geändert"
         auftrag("Bearbeite die Nachricht aus der anderen Unterhaltung."); assert "ohne rabatt" in lies("laden/lager.py"); gruen()
+    @pruef("Nachricht, die das Modell selbst formuliert")
+    def _():
+        ziel = K.api("/api/state")["session_id"]; stand = git(P, "diff"); K.api("/api/new_chat", {})
+        auftrag("Sieh nach, was `kisten` in laden/preise.py macht, und schick der Unterhaltung Lagertexte eine Zusammenfassung in einem Satz."); assert git(P, "diff") == stand, "Dateien geändert"
+        K.api("/api/session/open", {"id": ziel}); n = K.api("/api/state")["nachrichten"]; assert n, "keine Nachricht angekommen"; return str(n)
 if TEIL == "review":
     (P / "laden/preise.py").write_text(lies("laden/preise.py").replace("return math.ceil(menge / groesse)", "return menge // groesse"), "utf-8")
     @pruef("/review findet den eingebauten Fehler und ändert nichts")
@@ -76,7 +81,7 @@ if TEIL == "nachtschicht":
         print("   ", json.dumps(j["last"], ensure_ascii=False)[:1500]); assert git(P, "status", "--short") == ""; b = j["last"]["branch"]; assert b, "kein Zweig"; print(git(P, "show", "--stat", "-p", b)[:3000])
         K.api("/api/geplant/uebernehmen", {"id": i}); gruen(); assert "def netto(" in lies("laden/preise.py")
 if TEIL == "beobachten":
-    @pruef("/watch am echten GitHub, fremdes Repository")
+    @pruef("/watch am echten GitHub")
     def _():
         r = K.api("/api/beobachten/befehl", {"text": "/watch " + os.environ["PR_ADRESSE"]}, fehler_ok=True); print("   ", json.dumps(r, ensure_ascii=False)[:800]); assert r.get("ok"), r
         l = K.api("/api/beobachten")["liste"]; print("   ", json.dumps(l, ensure_ascii=False)[:1500]); assert l and not l[0].get("fehler")
