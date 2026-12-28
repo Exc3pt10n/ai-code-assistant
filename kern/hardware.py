@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from . import sprache
-from .config import PROFILES
+from .config import CATALOG, PROFILES
 
 
 def _run(cmd: list[str]) -> str:
@@ -225,6 +225,11 @@ def model_memory(gpu: dict | None, ram: float | None) -> dict:
     return {"kind": "ram", "gb": round(min(6.0, (ram or 8) * 0.3), 1)}
 
 
+def passt(grenzen, gb: float) -> bool:
+    """[ab, bis unter] aus dem CATALOG; None: nach oben offen."""
+    return bool(grenzen) and gb >= grenzen[0] and (grenzen[1] is None or gb < grenzen[1])
+
+
 def ram_gb() -> float | None:
     try:
         if os.name == "nt":
@@ -253,12 +258,12 @@ def detect() -> dict:
     gpu = gpu_info()
     ram = ram_gb()
     mem = model_memory(gpu, ram)
-    vram = mem["gb"] if mem["kind"] != "ram" else 0.0
     recommended = PROFILES[-1]["id"]
-    for p in PROFILES:
-        if vram >= p["min_vram_gb"]:
-            recommended = p["id"]
-            break
+    if mem["kind"] == "ram":                 # dieselbe Tabelle wie im Fenster „Modelle“
+        name = next((c["name"] for c in CATALOG if passt(c.get("fuer_ram"), mem["gb"])), "")
+        recommended = next((p["id"] for p in PROFILES if p["model"] == name), recommended)
+    else:
+        recommended = next((p["id"] for p in PROFILES if p["min_vram_gb"] is not None and mem["gb"] >= p["min_vram_gb"]), recommended)
     note = None
     if gpu and gpu.get("integrated"):
         note = (sprache.t("Nur Grafik im Prozessor erkannt ({0}): Modelle laufen größtenteils auf dem Prozessor. "

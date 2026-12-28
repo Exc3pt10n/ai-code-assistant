@@ -3669,7 +3669,7 @@ def test_gpu_choice_prefers_own_card_over_integrated(monkeypatch):
     # nur Grafik im Prozessor: Empfehlung wie ohne Grafikkarte, mit ehrlichem Hinweis
     monkeypatch.setattr(h, "_windows_adapters", lambda: [igpu])
     d = h.detect()
-    assert d["model_mem"]["kind"] == "ram" and d["recommended_profile"] == "klein"
+    assert d["model_mem"]["kind"] == "ram" and d["recommended_profile"] == "prozessor"
     assert "Grafik im Prozessor" in d["gpu_note"]
 
 
