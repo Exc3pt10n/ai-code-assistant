@@ -14,7 +14,7 @@ setup(ALT)
 K = Klient(B, P, {"model": "qwen3.5:9b", "ollama_url": URL, "auto_update": False, "permission_mode": "alles", "language": "de"}, befehl=[str(PY), "-m", "kern"], cwd=DIR)
 @pruef("Alte Version läuft, Unterhaltung und Einstellungen anlegen")
 def _():
-    K.api("/api/settings", {"ui_zoom": 110, "command_timeout": 77}); K.auftrag("Sag hallo Alt"); return K.api("/api/state")["version"]
+    K.api("/api/settings", {"ui_zoom": 1.1, "command_timeout": 77}); K.auftrag("Sag hallo Alt"); return K.api("/api/state")["version"]
 @pruef("Update aus der App (veröffentlichte Version)")
 def _():
     vor = K.api("/api/state")["version"]; K.api("/api/update/check", {}); ende = time.time() + 180; u = {}
@@ -25,7 +25,7 @@ def _():
         time.sleep(2)
     assert u.get("status") == "installed", u; K.stoppen(); K.starten(); s = K.api("/api/state"); assert s["version"] != vor and s["whats_new"], s["version"]; return vor + " → " + s["version"]
 def heil():
-    s = K.api("/api/state"); assert any("Sag hallo Alt" in x["title"] for x in s["sessions"]), s["sessions"]; assert s["settings"]["command_timeout"] == 77 and s["settings"]["ui_zoom"] == 110; return s["version"]
+    s = K.api("/api/state"); assert any("Sag hallo Alt" in x["title"] for x in s["sessions"]), s["sessions"]; assert s["settings"]["command_timeout"] == 77 and s["settings"]["ui_zoom"] == 1.1, s["settings"]; return s["version"]
 pruef("Nach dem Update ist alles noch da")(heil)
 K.stoppen(); time.sleep(2)
 @pruef("Neuer Installer darüber")
