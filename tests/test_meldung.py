@@ -100,9 +100,14 @@ def test_other_systems_do_nothing(monkeypatch):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="nur unter Windows")
-def test_windows_really_accepts_the_message():
+def test_windows_really_accepts_the_message(monkeypatch, request):
     """Echte Meldung über Windows: mit Sonderzeichen im Titel, danach steht sie im Info-Center."""
+    import winreg
     from kern.ocr import _windows_ps
+    # Eigener Absender: Gleichzeitig laufende Tests anderer Teile schicken auch Meldungen, und die neueste ersetzt die vorige
+    monkeypatch.setattr(meldung, "APP_ID", f"AICodeAssistant.Test{os.getpid()}")
+    request.addfinalizer(lambda schluessel=rf"Software\Classes\AppUserModelId\{meldung.APP_ID}":
+                         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, schluessel))
     assert meldung.verfuegbar() and isinstance(meldung._eigenes_fenster_vorn(), bool)
     titel = 'Prüfe <b> & "x"; $env:PATH `n'
     assert meldung.senden(meldung.FERTIG, titel)

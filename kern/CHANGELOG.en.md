@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.81 – December 28, 2026
+
+**Improved**
+- **Command protection:** Even with "Everything without asking", the app now asks when a command only becomes readable while it runs, when git is told to start another program, or when a web address contains the content of a file or a secret.
+
 ## 0.30.80 – December 28, 2026
 
 **New**
@@ -40,7 +45,7 @@ The whole interface was reviewed independently. This version fixes the clear pro
 - Settings report invalid numbers and addresses right at the field instead of confirming them as saved.
 - The close button in the “Models” dialog covered other buttons. Several English questions were put together wrongly.
 
-## 0.30.77 – 2026-12-27
+## 0.30.77 – December 27, 2026
 
 **Improved**
 - **Watching pull requests:** The app now also understands "Can you watch PR 12?" and "Stop watching PR 12" directly.
