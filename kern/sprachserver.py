@@ -480,8 +480,9 @@ class LspClient:
             p = uri_to_path(uri)
             if netzpfad(p, self.root):
                 return None
-            p = p.resolve()
-            return Path(os.path.normcase(str(p))).relative_to(os.path.normcase(str(self.root))).as_posix()
+            # Unter Windows vergleicht relative_to ohne Groß/Klein, lässt den Namen aber, wie er ist. Mit normcase hieß
+            # „RoomView.tsx“ hier „roomview.tsx“ und passte zu keiner Datei des Projekts (gesehen 28.12.2026).
+            return p.resolve().relative_to(self.root).as_posix()
         except (ValueError, OSError):
             return None
 

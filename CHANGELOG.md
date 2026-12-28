@@ -8,6 +8,15 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Mehrere Screenshots als Galerie:** Sieht sich AICA in einem Auftrag mehrere Seiten an, stehen die Screenshots jetzt zusammen in einer Karte statt einzeln untereinander. Unter jedem Bild stehen Adresse, Breite und Ergebnis.
 - **Blättern im großen Bild:** Mit den Knöpfen oder den Pfeiltasten links und rechts gehst du durch alle Screenshots des Auftrags. Das geht auch bei mehreren Bildern, die du selbst angehängt hast.
 
+## 0.31.2 – 28.12.2026
+
+**Behoben**
+- **Umbenennen und Aufrufer unter Windows:** Bei Dateien mit Großbuchstaben im Namen, etwa `RoomView.tsx`, erkannte die App Treffer des Sprachservers nicht als Dateien deines Projekts. Beim Umbenennen konnten Stellen deshalb als „gehört nicht dazu“ gelten, und in der Liste der Aufrufer stand dieselbe Datei doppelt.
+- **Kaputte JSON-Dateien fallen sofort auf:** Macht eine Änderung eine JSON-Datei ungültig, etwa durch ein übrig gebliebenes Komma, erfährt das Modell es direkt danach, mit Zeile und Umgebung.
+- **Issues werden beim Mergen geschlossen:** Bearbeitest du mehrere Issues in einem Gespräch und lässt einen Pull-Request erstellen, steht jetzt „Fixes #71“ für jedes gelöste Issue in der Beschreibung. „Behebt #71“ versteht GitHub nicht. Fehlt der Verweis, erinnert die App das Modell einmal daran.
+- **Umlaute in Windows-Meldungen:** Texte der Eingabeaufforderung kommen jetzt lesbar an, auch bei Programmen im Hintergrund.
+- **Datum unter Windows:** `date +%Y-%m-%d` liefert jetzt das heutige Datum statt einer Fehlermeldung.
+
 ## 0.31.1 – 28.12.2026
 
 **Verbessert**
