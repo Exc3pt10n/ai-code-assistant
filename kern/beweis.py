@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ast
 import difflib
+import json
 import os
 import random
 import re
@@ -294,6 +295,93 @@ _UNITTEST = re.compile(r"^(\S*python[\d.]*(?:\.exe)?|py) -m unittest$")
 _UT_ZEILE = re.compile(r"^(\w+) \(([\w.]+)\)(?:\n[^\n]*)? \.\.\. (?:[^\n]*\n)*?(ok|FAIL|ERROR|skipped|expected failure)", re.M)
 
 
+_BERICHT = ".beweis.xml"
+_LAEUFT_JS = re.compile(r"^(?:cross-env\s+)?(?:npx\s+)?(jest|vitest|mocha|node --test)\b[^&|;<>]*$")
+_LAEUFT_PHP = re.compile(r"^(?:php\s+)?(?:@php\s+)?[\w./\\-]*phpunit(?:\.bat|\.phar)?\b[^&|;<>]*$")
+
+
+def mit_bericht(befehl: str, root: Path) -> tuple[str, dict] | None:
+    """Testbefehl, der jeden Test einzeln in eine Datei schreibt: (Befehl, Umgebung). None: Das Werkzeug kann es nicht oder
+    ist unbekannt. Python hat seinen eigenen Weg (Laeufer)."""
+    def skript(datei: str) -> str:
+        try:
+            s = (json.loads((root / datei).read_text(encoding="utf-8")).get("scripts") or {}).get("test", "")
+        except (OSError, ValueError, AttributeError):
+            return ""
+        return " ".join((s[0] if isinstance(s, list) and len(s) == 1 else s if isinstance(s, str) else "").split())
+    node = {"NODE_OPTIONS": f"--test-reporter=junit --test-reporter-destination={_BERICHT}"}
+    if befehl.startswith("node --test") and not re.search(r"[&|;<>]|--test-reporter", befehl):
+        return befehl, node
+    if befehl == "npm test":
+        s = skript("package.json")
+        if not (m := _LAEUFT_JS.match(s)) or re.search(r"--(?:test-)?reporter|--watch|--json", s):
+            return None
+        if m[1] == "node --test":
+            return befehl, node
+        return befehl + {"jest": f" -- --json --outputFile={_BERICHT}", "vitest": f" -- --run --reporter=junit --outputFile={_BERICHT}",
+                         "mocha": f" -- --reporter xunit --reporter-option output={_BERICHT}"}[m[1]], {}
+    if _LAEUFT_PHP.match(befehl) and "--log-junit" not in befehl:
+        return f"{befehl} --log-junit {_BERICHT}", {}
+    if befehl == "composer test" and _LAEUFT_PHP.match(s := skript("composer.json")) and "--log-junit" not in s:
+        return f"composer test -- --log-junit {_BERICHT}", {}
+    teile = befehl.split(" && ")
+    if all(re.match(r"dotnet test\b[^&|;<>]*$", t) and "--logger" not in t for t in teile):
+        return " && ".join(f'{t} --logger "trx;LogFilePrefix=beweis" --results-directory .beweis_trx' for t in teile), {}
+    return None
+
+
+def _art(meldung: str) -> str:
+    return "fehlt" if _FEHLT.search(meldung[:2000]) else "rot"
+
+
+def bericht_lesen(root: Path) -> dict:
+    """Ergebnis von mit_bericht: Test → ok | rot | fehlt."""
+    out: dict[str, str] = {}
+    for trx in sorted((root / ".beweis_trx").glob("*.trx")):
+        try:
+            baum = ET.parse(trx)
+        except (OSError, ET.ParseError):
+            continue
+        for e in (e for e in baum.iter() if e.tag.endswith("}UnitTestResult")):
+            meldung = next((k.text or "" for k in e.iter() if k.tag.endswith("}Message")), "")
+            wie = {"Passed": "ok", "Failed": _art(meldung)}.get(e.get("outcome") or "")
+            if wie:
+                out[e.get("testName") or ""] = wie
+    try:
+        text = (root / _BERICHT).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return out
+    if text.lstrip().startswith("{"):                       # jest
+        try:
+            dateien = json.loads(text).get("testResults") or []
+        except (ValueError, AttributeError):
+            return out
+        for d in dateien:
+            for t in d.get("assertionResults") or []:
+                wie = {"passed": "ok", "failed": _art("\n".join(t.get("failureMessages") or []))}.get(t.get("status"))
+                if wie:
+                    out[t.get("fullName") or t.get("title") or ""] = wie
+        return out
+    try:
+        baum = ET.fromstring(text)
+    except ET.ParseError:
+        return out
+
+    def rein(n, weg: tuple):
+        for k in n:
+            if k.tag == "testsuite":                        # node schreibt „describe“ als Gruppe, die Klasse heißt immer „test“
+                rein(k, (*weg, k.get("name") or ""))
+            elif k.tag == "testcase":
+                gruppe = [k.get("classname")] if k.get("classname") not in (None, "", "test") else [w for w in weg if w]
+                if any(f.tag == "skipped" for f in k):
+                    continue
+                fehler = next((f for f in k if f.tag in ("failure", "error")), None)
+                out["::".join(x for x in [*gruppe, k.get("name")] if x)] = "ok" if fehler is None else _art(
+                    fehler.get("message") or (fehler.text or "").strip())
+    rein([baum] if baum.tag in ("testsuite", "testcase") else baum, ())
+    return out
+
+
 class Laeufer:
     def __init__(self, k: Kopie, stopp: Callable[[], bool]):
         self.k, self.v, self.stopp = k, k.v, stopp
@@ -302,6 +390,7 @@ class Laeufer:
         self.testdateien = geaendert                # nur diese laufen lassen; ohne geänderte Tests alle
         self.pytest = _PYTEST.match(self.v.befehl) if self.v.art == "tests" else None
         self.unittest = _UNITTEST.match(self.v.befehl) if self.v.art == "tests" else None
+        self.bericht = None if self.pytest or self.unittest or self.v.art != "tests" else mit_bericht(self.v.befehl, self.k.root)
 
     def lauf(self, schutz=None, zeit: float = ZEIT_LAUF, nur: list | None = None, kurz: bool = False) -> Lauf:
         dateien = self.testdateien if nur is None else nur
@@ -313,6 +402,10 @@ class Laeufer:
                       f"{' -x' if kurz else ''}{ziele}")
         elif self.unittest:
             befehl = f"{self.unittest[1]} -m unittest -v{' -f' if kurz else ''}{ziele}"
+        elif self.bericht:
+            befehl = self.bericht[0]
+            (self.k.root / _BERICHT).unlink(missing_ok=True)
+            shutil.rmtree(self.k.root / ".beweis_trx", ignore_errors=True)
         else:
             befehl = self.v.befehl
         code, text, dauer, zeit_um = self._starte(befehl, schutz, zeit)
@@ -323,6 +416,8 @@ class Laeufer:
             r.tests = _unittest(text)
         elif self.v.art == "selftest":
             r.tests = _selbsttest(text)
+        elif self.bericht and (einzeln := bericht_lesen(self.k.root)):
+            r.tests = einzeln
         else:
             schwach = "fehlt" if _FEHLT.search(text) else "rot"
             r.tests = {n: schwach for n in failing_tests(text, 100)}
@@ -330,6 +425,7 @@ class Laeufer:
 
     def _starte(self, befehl: str, schutz, zeit: float):
         env = dict(self.v.env or os.environ)
+        env.update(self.bericht[1] if self.bericht else {})
         env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8", NO_COLOR="1", CI="1", MPLBACKEND="Agg")
         if (self.k.root / "src").is_dir():
             # Mit „pip install -e“ eingerichtete Projekte lüden sonst den Code aus dem echten Ordner

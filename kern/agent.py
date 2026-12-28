@@ -16,7 +16,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, abapnamen, abapunit, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, kleinfehler, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
+from . import absicht, abapnamen, abapunit, altneu, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, guard, herkunft, hook_ereignisse, hooks, kleinfehler, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, programme, projektregeln, projekttexte, protokoll, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, sqlscript, stillstand, testschutz, ui5, verlauf, webansicht, wirkung, zeilenkommentar, zweig
 from .config import data_dir, is_free_dir
 from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
 from .outline import LANG
@@ -598,6 +598,10 @@ LINT_PROMPT = ("[AI Code Assistant ran {tools} on the files you changed. Your ch
                "task needs (e.g. add the missing parameter) – then give your final answer." + SCHLUSS + "]")
 LINT_UNBERUEHRT = ("[Your last answer is not accepted yet: you changed nothing after the last message, and the problems are still "
                    "there. Do not call the code correct while they are open. If you think a message is wrong, say so and why.]\n")
+VERHALTEN_PROMPT = ("[AI Code Assistant called the old and the new version of the functions you changed with the same inputs. Some results are "
+                    "different now:\n{anders}\nIf the user only wanted the code restructured, this is a mistake: fix it so that the old "
+                    "results come back. If the user asked for exactly this difference, or the input makes no sense for this function, change "
+                    "nothing and say so in one sentence.]")
 LINT_VORHER = ("[AI Code Assistant ran {tools} on the files you changed. Your change is clean, but these problems were in the file "
                "BEFORE your change and are still there:\n{issues}\nIf the user asked you to repair this code or to make it run, fix "
                "them now with edit_file. Otherwise leave them alone and only mention them. Then give your final answer." + SCHLUSS + "]")
@@ -4262,7 +4266,11 @@ class Agent:
             rn = None if (pr or kommentare) else codemod.parse_rename_request(text)
             mv = None if (pr or rn or kommentare) else codemod.parse_move_request(text)
             um = None if (pr or rn or mv or kommentare) else codemod.parse_umbau_request(text)
-            if pr or rn or mv or um:
+            if cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == "snapshot" and not chat_mode:
+                fast_done, fast_test = self._festhalten(tid, cmd["args"], test_cmd, by_tests, tool_stats)
+                if fast_test is not None:
+                    last_test = fast_test
+            elif pr or rn or mv or um:
                 fast_done, fast_test = (
                     self._fast_umbau(tid, *um, test_cmd, by_tests, tool_stats) if um else
                     self._fast_rename(tid, rn, test_cmd, by_tests, tool_stats) if rn else
@@ -4324,6 +4332,9 @@ class Agent:
             self._klein_neu, self._klein_notiz = False, ""
             self._excel_plan_gesagt = False
             excel_gefragt = False          # „/excel“: einmal nach fehlenden Regeln oder dem Vergleich gefragt
+            self._testdauer = 0.0
+            verglichen_bei = -1            # Alt gegen neu: Stand der Änderungen beim letzten Vergleich
+            verhalten_gefragt = False      # und ob das Modell schon einen Unterschied erklären musste
             namen_gefragt = False          # vor dem Abschluss einmal nach unbekannten Namen gefragt
             lint_offen = lint_vorher = False   # offene Meldungen, auf die das Modell noch antworten soll; alte Fehler schon genannt
             lint_at, lint_rounds = -1, 0   # Linter: zuletzt geprüfter Stand, Nachbesserungen wegen Linter-Fehlern
@@ -4907,6 +4918,19 @@ class Agent:
                             "Im Code steht noch ein Name, den es in der Bibliothek nicht gibt ({0}) – das Modell prüft das vor dem "
                             "Abschluss …", ", ".join(f.name for f in offen[:3]))})
                         continue
+                    if edits_done and verglichen_bei != edits_done and not report_mode and beweis.UMBAU.search(text):
+                        verglichen_bei = edits_done
+                        befunde = self._alt_gegen_neu()
+                        if befunde and not verhalten_gefragt and (anders := altneu.fuers_modell(befunde)):
+                            verhalten_gefragt = True
+                            self.history.append({"role": "assistant", "content": visible})
+                            self.history.append({"role": "user", "content": VERHALTEN_PROMPT.format(anders=self._fremd(anders))})
+                            self.emit({"type": "text_end", "turn": tid})
+                            self.emit({"type": "notice", "turn": tid, "text": altneu.bericht([b for b in befunde if b.anders])
+                                       + " " + sprache.t("Das Modell prüft, ob das gewollt ist …")})
+                            continue
+                        if befunde and (satz := altneu.bericht(befunde)):
+                            self.emit({"type": "notice", "turn": tid, "text": satz})
                     if (self._no_runner and self._runner_pfad is not None and edits_done
                             and not (selftest_asked or by_tests or chat_mode)):
                         # Das Testwerkzeug fehlte am Anfang, das Modell hat es aber gefunden oder eingerichtet: dann
@@ -5093,7 +5117,7 @@ class Agent:
                                    sprache.t("Keine Tests gefunden – AI Code Assistant prüft, ob das Projekt sich übersetzen lässt …")})
                         gruen_danach = False
                         r = (None if by_tests else self._cached_run(tid, test_cmd)) or \
-                            self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
+                            self._tests_fahren(tid, test_cmd, by_tests, tool_stats)
                         unverified = False
                         if not r.ok and by_tests and (miss := self._runner_missing(test_cmd, r.text)):
                             # Testwerkzeug fehlt: kein Testfehler – auf das eigene Prüfskript ausweichen
@@ -5828,6 +5852,90 @@ class Agent:
             return {}
         return optionen[antwort[0]][1] if antwort[0] in optionen else None
 
+    LANGE_TESTS = 20            # ab so vielen Sekunden laufen beim Nachbessern die betroffenen Tests zuerst
+    _testdauer = 0.0
+
+    def _tests_fahren(self, tid, test_cmd: str, by_tests: bool, tool_stats):
+        """Testbefehl ausführen. Dauerte er vorhin lange, laufen zuerst die Tests, die die Änderung erreichen: Sind sie noch rot,
+        spart das den ganzen Lauf. Grün gilt erst, wenn alle gelaufen sind."""
+        if by_tests and self._testdauer >= self.LANGE_TESTS and (teil := self._betroffener_befehl(test_cmd)):
+            self.emit({"type": "notice", "turn": tid, "text": sprache.t("Zuerst laufen die Tests, die zur Änderung gehören, danach alle …")})
+            r = self._run_step(tid, "run_command", {"command": teil}, tool_stats)
+            # „Nur Tests von vorher sind noch rot, alle anderen grün“ lässt sich erst nach dem ganzen Lauf sagen
+            if not r.ok and not sprache.beginnt(r.summary, "abgelehnt") and failing_tests(r.text) and not self._nur_altlasten(r.text):
+                r.text += "\n[Only the test files that reach your change were run. All tests run once these pass.]"
+                return r
+        t0 = time.perf_counter()
+        r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
+        self._testdauer = time.perf_counter() - t0 if by_tests else 0.0
+        return r
+
+    def _betroffener_befehl(self, test_cmd: str) -> str | None:
+        """Testbefehl nur mit den Testdateien, die die Änderung erreichen (pytest, unittest); None, wenn es kaum weniger wären."""
+        if not re.fullmatch(r"\S+ -m (?:pytest(?: -q)?|unittest)", test_cmd):
+            return None
+        betroffen: set[str] = set()
+        try:
+            for rel, alt in self.toolbox.changes.originals.items():
+                p = self.project.root / rel
+                if _is_test_file(rel) or alt is None or not p.is_file():
+                    betroffen |= {rel} if _is_test_file(rel) and p.is_file() else set()
+                    continue
+                namen = wirkung.geaenderte(rel, alt.decode("utf-8", "replace"), p.read_text(encoding="utf-8", errors="replace"))
+                betroffen |= {b.datei for b in wirkung.kette(self.project.deps(), rel, namen)}
+        except (OSError, ValueError, KeyError):
+            return None
+        def test(r):
+            return bool(re.search(r"(^|/)(test_[^/]*|[^/]*_test)\.py$", r))
+        ziele, alle = sorted(r for r in betroffen if test(r)), sum(map(test, self.project.files))
+        return f"{test_cmd} " + " ".join(f'"{z}"' for z in ziele) if ziele and len(ziele) * 3 <= alle else None
+
+    vergleich_schutz = None     # Ersatz für den Schreibschutz von Windows, nur für Tests
+
+    def _alt_gegen_neu(self) -> list:
+        """Alte und neue Fassung der geänderten Python-Funktionen mit gleichen Eingaben aufrufen (altneu.py). Leer, wenn das
+        hier nicht geht: Der Vergleich ist eine Zugabe und darf den Auftrag nie aufhalten."""
+        originale = {r: b for r, b in self.toolbox.changes.originals.items() if r.endswith(".py")}
+        if not originale or not self.settings.get("beweis", True) or not (self.vergleich_schutz or beweis._schutz_da()):
+            return []
+        try:
+            nachher = {r: t.replace("\r\n", "\n") for r, t in lint._py_sources(self.project.root).items()}
+            vorher = {r: t for r, t in nachher.items() if r not in originale}
+            vorher |= {r: b.decode("utf-8", "replace").replace("\r\n", "\n") for r, b in originale.items() if b is not None}
+            return altneu.vergleichen(vorher, nachher, lambda: self._stop, self.vergleich_schutz)
+        except beweis.Unpruefbar:
+            return []
+        except Exception as e:  # noqa: BLE001
+            from . import protokoll
+            protokoll.error("Vergleich alt gegen neu", e)
+            return []
+
+    def _festhalten(self, tid, was: str, test_cmd, by_tests, tool_stats):
+        """`/snapshot`: Die App schreibt die Tests selbst. Geht das nicht, übernimmt das Modell."""
+        name = was.strip().strip("`„“\"'").removesuffix("()")
+        grund = ""
+        try:
+            quellen = {r: t.replace("\r\n", "\n") for r, t in lint._py_sources(self.project.root).items()}
+            wo = [r for r, t in quellen.items() if name.isidentifier() and not _is_test_file(r)
+                  and re.search(rf"^def {re.escape(name)}\b", t, re.M)]
+            if len(wo) != 1:
+                return False, None
+            if not (self.vergleich_schutz or beweis._schutz_da()):
+                raise altneu.Unrein(sprache.t("den nötigen Schreibschutz gibt es nur unter Windows"))
+            ziel, inhalt, zahl = altneu.testdatei(quellen, wo[0], name, lambda: self._stop, self.vergleich_schutz)
+        except (altneu.Unrein, beweis.Unpruefbar) as e:
+            grund = str(e)
+        if grund:
+            self.emit({"type": "notice", "turn": tid, "text": sprache.t("Nicht ohne Modell möglich: {0}. Das Modell schreibt die Tests …", grund.rstrip("."))})
+            return False, None
+        stamm, nr = ziel[:-3], 2
+        while (self.project.root / ziel).exists():
+            ziel, nr = f"{stamm}_{nr}.py", nr + 1
+        return self._fast_tool(tid, "write_file", {"path": ziel, "content": inhalt},
+                               sprache.t("Heutiges Verhalten von {0} mit {1} Fällen festgehalten in {2}", name, zahl, ziel),
+                               sprache.t("Gut, ich schreibe keine Tests."),
+                               test_cmd if by_tests and test_cmd else f'python -m unittest "{ziel}"', True, tool_stats)
+
     def _fast_umbau(self, tid, tool: str, args: dict, test_cmd, by_tests, tool_stats):
         """Reiner Auftrag „Verschiebe die Funktion …“ oder „Lagere die Zeilen … aus“."""
         self.toolbox.rename_rest = ""
@@ -5847,7 +5955,9 @@ class Agent:
             self.history[-1]["content"] += f"\n\n[AI Code Assistant tried {tool} first: {r.text}]"
             return False, None
         self.project.refresh()
-        msg = sprache.t("{0}: {1} – direkt per Werkzeug, ohne Modell.", done, r.summary) if tool in ("move_symbol", "extract_function") else \
+        msg = sprache.t("{0}. Ob die Werte richtig sind, hat niemand geprüft: Sie zeigen nur, was der Code heute liefert.", done) \
+            if tool == "write_file" else \
+            sprache.t("{0}: {1} – direkt per Werkzeug, ohne Modell.", done, r.summary) if tool in ("move_symbol", "extract_function") else \
             sprache.t("{0}: {1} geändert – direkt per Werkzeug, ohne Modell.", done, r.summary)
         if tool == "move_symbol" and self.toolbox.rename_rest:
             msg += " " + self.toolbox.rename_rest

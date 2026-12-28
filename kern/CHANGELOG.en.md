@@ -2,6 +2,17 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.90 – December 28, 2026
+
+**New**
+- **Old against new:** After restructuring Python code, the app calls the old and the new version of the changed functions with the same inputs, including boundary values from the code. If a result differs, it shows an example and the model has to sort it out.
+- **Record behavior:** `/snapshot price` writes tests without a model that show what the function returns today. This helps before restructuring.
+- **Limits:** Both only work on Windows and only for functions that calculate and do not read, store or send anything. Equal results do not mean that the old behavior was right.
+
+**Improved**
+- The check of the tests now sees each test separately for JavaScript (Jest, Vitest, Mocha, Node), PHP (PHPUnit) and C# too.
+- If the Python tests take long, the tests that belong to the change run first while the model is fixing things. In the end all of them always run.
+
 ## 0.30.89 – December 28, 2026
 
 **New**

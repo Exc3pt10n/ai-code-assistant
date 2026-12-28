@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.90 – 28.12.2026
+
+**Neu**
+- **Alt gegen neu:** Nach einem Umbau in Python ruft die App die alte und die neue Fassung der geänderten Funktionen mit denselben Eingaben auf, mit Grenzwerten aus dem Code. Kommt etwas anderes heraus, nennt sie ein Beispiel und das Modell muss es klären.
+- **Verhalten festhalten:** `/snapshot preis` schreibt ohne Modell Tests, die zeigen, was die Funktion heute liefert. Das hilft vor einem Umbau.
+- **Grenzen:** Beides geht nur unter Windows und nur bei Funktionen, die rechnen und nichts lesen, speichern oder senden. Gleiche Ergebnisse heißen nicht, dass das alte Verhalten richtig war.
+
+**Verbessert**
+- Die Prüfung der Tests sieht jetzt auch bei JavaScript (Jest, Vitest, Mocha, Node), PHP (PHPUnit) und C# jeden Test einzeln.
+- Dauern die Python-Tests lange, laufen beim Nachbessern zuerst die Tests, die zur Änderung gehören. Am Ende laufen immer alle.
+
 ## 0.30.89 – 28.12.2026
 
 **Neu**
