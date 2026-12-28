@@ -13,7 +13,8 @@ def container(): return subprocess.run("docker ps -q", shell=True, capture_outpu
 @pruef("Linux einrichten über die App")
 def _():
     r = K.api("/api/linux/install", {}, fehler_ok=True); ende = time.time() + 900
-    while time.time() < ende and (K.api("/api/linux")["job"] or {}).get("running", True): time.sleep(3); K.api("/api/settings", {"linux": True}); d = K.api("/api/linux"); assert d["ready"], d; print(json.dumps(d, ensure_ascii=False)[:900]); return str(r)
+    while time.time() < ende and (K.api("/api/linux")["job"] or {}).get("running", True): time.sleep(3)
+    K.api("/api/settings", {"linux": True}); d = K.api("/api/linux"); assert d["ready"], d; print(json.dumps(d, ensure_ascii=False)[:900]); return str(r)
 for art, tool in (("iobroker", "iobroker_run"), ("wordpress", "wordpress_run")):
     if art not in NUR: continue
     def auf(art=art): K.api("/api/project", {"path": str(P[art])}); time.sleep(3)

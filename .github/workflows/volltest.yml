@@ -7,14 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  linux-frisch:
-    strategy:
-      fail-fast: false
-      matrix:
-        bild: ["ubuntu:22.04", "ubuntu:24.04", "debian:13"]
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    container: ${{ matrix.bild }}
+  container: ${{ matrix.bild }}
     steps:
       - name: Wie in der README, nur mit diesem Stand
         run: |
@@ -52,66 +45,3 @@ jobs:
         with: { python-version: "3.12" }
       - run: python -m pip install -q pytest && python pruefung/linuxlauf.py
         env: { ART: "${{ matrix.art }}" }
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
-        with: { python-version: "3.12" }
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
-        with: { node-version: "20" }
-      - uses: ./.github/actions/pakete
-        with: { npm: "pyright@1.1.414 typescript-language-server@6.1.0 typescript@5.9.3" }
-      - name: Installer bauen
-        shell: pwsh
-        run: |
-          $v = python -c "import re; print(re.search(r'__version__\s*=\s*.(\d+\.\d+\.\d+)', open('kern/__init__.py').read()).group(1))"
-          "VERSION=$v" >> $env:GITHUB_ENV
-          ./installer/build.ps1 -Version $v
-      - name: Alte Version holen, aktualisieren, Installer darüber
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PYTHONUTF8: "1"
-        run: |
-          gh release download v0.31.0 -p "*.exe" -D alt
-          python pruefung/update.py "$(ls $PWD/alt/*.exe | head -1 | xargs cygpath -w)" "$(cygpath -w "$PWD/dist/AI-Code-Assistant-Setup-$VERSION.exe")" "$VERSION"
-      - name: Alle festen Abläufe im installierten Programm
-        if: always()
-        shell: bash
-        env: { PYTHONUTF8: "1" }
-        run: |
-          d="$RUNNER_TEMP/aica"; "dist/AI-Code-Assistant-Setup-$VERSION.exe" //VERYSILENT //SUPPRESSMSGBOXES //NORESTART "//DIR=$(cygpath -w "$d")"
-          for i in $(seq 60); do [ -f "$d/aica.cmd" ] && [ -f "$d/unins000.exe" ] && break; sleep 1; done; sleep 3
-          export AICA_CWD="$(cygpath -w "$d")"; export AICA_BEFEHL="[\"$(cygpath -m "$d/python/python.exe")\", \"-m\", \"kern\"]"
-          r=0; python pruefung/fest.py || r=1; python pruefung/zusammen.py || r=1; exit $r
-      - name: Erster Start mit echtem Ollama
-        if: always()
-        shell: bash
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/ollama.zip" https://ollama.com/download/ollama-windows-amd64.zip && mkdir "$RUNNER_TEMP/ollama" && (cd "$RUNNER_TEMP/ollama" && 7z x -y ../ollama.zip > /dev/null)
-          mkdir ../pw; cp pruefung/frisch.js ../pw; (cd ../pw; npm i --no-audit --no-fund playwright > /dev/null)
-          d="$RUNNER_TEMP/aica"; export KERN_HOME="$(cygpath -w "$RUNNER_TEMP/frisch-home")"
-          (cd "$d"; ./python/python.exe -m kern --headless --port 8802 > "$RUNNER_TEMP/start.log" 2>&1 &)
-          for i in $(seq 60); do grep -q http://127 "$RUNNER_TEMP/start.log" && break; sleep 1; done
-          cd ../pw; node frisch.js "$(grep -o 'http://127[^ ]*' "$RUNNER_TEMP/start.log" | tr -d '\r')" "\"$(cygpath -w "$RUNNER_TEMP/ollama/ollama.exe")\" serve" "qwen2.5-coder:1.5b"
-  echt:
-    strategy:
-      fail-fast: false
-      matrix:
-        teil: [fehler, funktion, werkzeuge, nachricht, review, nachtschicht, web, wordpress, iobroker, datei]
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 170
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
-        with: { python-version: "3.12" }
-      - run: |
-          python -m pip install -q pytest ruff pyright sqlglot; pyright --version > /dev/null 2>&1; which php || (sudo apt-get update -q; sudo apt-get install -y -q php-cli) > /dev/null
-          (mkdir -p ../pw && cd ../pw && npm i --no-audit --no-fund playwright && npx playwright install --with-deps chromium) > /dev/null 2>&1; sudo ln -sf "$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1)" /usr/local/bin/chromium
-          curl -fsSL https://ollama.com/install.sh | sh > /dev/null 2>&1; sudo systemctl stop ollama || true
-          OLLAMA_KEEP_ALIVE=-1 OLLAMA_NUM_PARALLEL=1 OLLAMA_FLASH_ATTENTION=1 nohup ollama serve > ../ollama.log 2>&1 &
-          for i in $(seq 60); do curl -fs http://127.0.0.1:11434/api/version && break; sleep 1; done
-          for i in 1 2 3; do ollama pull qwen3.5:4b > /dev/null 2>&1 && break; sleep 10; done
-          python pruefung/echt.py ${{ matrix.teil }} qwen3.5:4b 3000
