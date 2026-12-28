@@ -77,3 +77,39 @@ def test_free_chat_does_not_report_missing_files(tmp_path):
     be = FakeBackend(["In main.js ruft checkWallboxPower() in Zeile 2484 die Funktion auf."])
     ag, events = run_agent(p, tmp_path, be, text="Wie funktioniert der Adapter?", work_mode="chat")
     assert not any("diese Datei gibt es nicht" in e.get("text", "") for e in events if e["type"] == "notice")
+
+
+def test_github_answers_come_without_ballast():
+    # Gesehen 28.12.2026: Links, Kennungen und Rechtelisten füllten über die Hälfte einer Unterhaltung
+    import json
+
+    from kern import web
+    person = {"login": "dana", "id": 1, "node_id": "x", "avatar_url": "https://a", "url": "https://u", "type": "User"}
+    lauf = {"id": 7, "node_id": "n", "name": "lint", "status": "completed", "conclusion": "failure",
+            "url": "https://api.github.com/x", "html_url": "https://github.com/x",
+            "output": {"title": None, "annotations_count": 2, "annotations_url": "https://api.github.com/a"},
+            "app": {"slug": "github-actions", "client_id": "I", "owner": person, "permissions": {"actions": "write"}}}
+    text = web._github_json(json.dumps({"total_count": 1, "check_runs": [lauf], "user": person, "body": "siehe _url"}))
+    assert text.startswith(web.GH_HINWEIS)
+    assert json.loads(text[len(web.GH_HINWEIS):]) == {
+        "total_count": 1, "user": "dana", "body": "siehe _url",
+        "check_runs": [{"id": 7, "name": "lint", "status": "completed", "conclusion": "failure", "html_url": "https://github.com/x",
+                        "output": {"title": None, "annotations_count": 2}, "app": "github-actions"}]}
+    assert web._github_json("kein json") == "kein json"
+
+
+def test_blank_lines_are_not_reported_as_repeated():
+    from kern.compact import collapse_repeats
+    assert collapse_repeats(["a", "", "", "", "b"]) == ["a", "", "b"]
+    assert "2×" in "\n".join(collapse_repeats(["x", "x", "x"]))
+
+
+def test_two_chained_inline_scripts_stay_two_commands():
+    # Gesehen 28.12.2026 unter Windows: Der zweite Befehl landete als Text im ersten
+    from kern.tools import inline_script
+    for cmd in ('node -e "console.log(1)" & node -e "console.log(2)"', 'python -c "a = 1 > 0" && python -c "print(2)"',
+                'node -e "a(1)" & npm test & node -e "b(2)"'):
+        assert inline_script(cmd, windows=True) is None, cmd
+    ganz = 'python -c "print(\\"a\\" if 1 & 1 else \\"b\\")"'
+    assert inline_script(ganz, windows=True) == ["python", "-c", 'print("a" if 1 & 1 else "b")']
+    assert inline_script('python -c "\nprint("x")\n"') == ["python", "-c", '\nprint("x")\n']

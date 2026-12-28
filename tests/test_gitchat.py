@@ -191,6 +191,7 @@ def _agent(repo, tmp_path, script, text, **kw):
     p.refresh()
     be = FakeBackend(script)
     ag = Agent(p, be, settings(tmp_path, permission_mode="alles", **kw), events.append)
+    ag.toolbox.ask = lambda kind, data: "ja"          # „git push“ fragt immer nach
     ag.run_turn(text)
     return events
 
@@ -264,3 +265,89 @@ def test_commit_plan_skips_artifacts_unless_named(repo):
     assert keep == [] and any("x.pyc" in s for s in skipped) and any(".env" in s for s in skipped)
     keep, _ = gitchat.commit_plan(repo, ["__pycache__/x.pyc"], gh.SECRET_PATTERNS)
     assert keep == ["__pycache__/x.pyc"]
+
+
+# ---------- Gesehen 28.12.2026: Commit erst nach der letzten Antwort, Hochladen im selben Auftrag unmöglich ----------
+_EDIT = ("edit_file", {"path": "rechnung.py", "old_text": "return b / 1.19", "new_text": "return round(b / 1.19, 2)"})
+
+
+def _mit_ziel(repo, tmp_path, soll=100):
+    (repo / "test_rechnung.py").write_text("from rechnung import netto\n\ndef test_netto():\n"
+                                            f"    assert netto(119) == {soll}\n", encoding="utf-8")
+    g(repo, "add", "-A")
+    g(repo, "commit", "-q", "-m", "Test")
+    g(repo, "checkout", "-q", "-b", "fix/netto")
+    ziel = tmp_path / "ziel.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(ziel)], check=True)
+    g(repo, "remote", "add", "origin", str(ziel))
+    return ziel
+
+
+def _ziel_log(ziel, zweig="fix/netto"):
+    return subprocess.run(["git", "-C", str(ziel), "log", "--format=%s", zweig], capture_output=True, text=True).stdout.split("\n")
+
+
+def test_push_in_the_same_task_commits_first(repo, tmp_path):
+    ziel = _mit_ziel(repo, tmp_path)
+    script = [_EDIT, ("git_commit", {"message": "Netto auf Cent runden"}),
+              ("run_command", {"command": "git push origin fix/netto"}), "Committet und hochgeladen."]
+    ev = _agent(repo, tmp_path, script, "Runde netto auf Cent, committe und lade es hoch.")
+    assert _ziel_log(ziel)[0] == "Netto auf Cent runden"
+    folge = [e.get("tool") or "verified" for e in ev if e["type"] in ("step_start", "verified")]
+    assert folge.index("verified") < len(folge) - 1 - folge[::-1].index("git_commit"), folge
+    assert folge.count("git_commit") == 2, folge                     # zurückgestellt und ausgeführt, am Ende nicht noch einmal
+    assert folge.count("verified") == 1, folge                       # die Tests laufen am Ende nicht doppelt
+
+
+def test_push_with_red_tests_uploads_nothing(repo, tmp_path):
+    ziel = _mit_ziel(repo, tmp_path, soll=99)
+    script = [_EDIT, ("git_commit", {"message": "Netto runden"}),
+              ("run_command", {"command": "git push origin fix/netto"})] + ["Die Tests sind rot."] * 8
+    ev = _agent(repo, tmp_path, script, "Runde netto auf Cent, committe und lade es hoch.", max_steps=8)
+    assert _ziel_log(ziel) == [""]
+    assert g(repo, "log", "-1", "--format=%s").strip() == "Test"
+    assert any(e["type"] == "step_end" and "Prüfung ist rot" in (e.get("summary") or "") for e in ev)
+
+
+def test_branch_switch_keeps_the_commit_on_its_branch(repo, tmp_path):
+    _mit_ziel(repo, tmp_path)
+    script = [_EDIT, ("git_commit", {"message": "Netto auf Cent runden"}),
+              ("run_command", {"command": "git checkout -b andere"}), "Fertig."]
+    _agent(repo, tmp_path, script, "Runde netto auf Cent, committe und lege danach den Zweig andere an.")
+    assert g(repo, "log", "-1", "--format=%s", "fix/netto").strip() == "Netto auf Cent runden"
+    assert g(repo, "branch", "--show-current").strip() == "andere"
+
+
+def test_two_commits_with_different_files_are_both_made(repo, tmp_path):
+    _mit_ziel(repo, tmp_path)
+    script = [_EDIT, ("git_commit", {"message": "Netto auf Cent runden", "files": ["rechnung.py"]}),
+              ("write_file", {"path": "steuer.py", "content": "SATZ = 19\n"}),
+              ("git_commit", {"message": "Steuersatz ergänzen", "files": ["steuer.py"]}), "Fertig."]
+    _agent(repo, tmp_path, script, "Runde netto auf Cent, lege steuer.py mit SATZ an und committe beides getrennt.")
+    assert g(repo, "log", "-2", "--format=%s").split("\n")[:2] == ["Steuersatz ergänzen", "Netto auf Cent runden"]
+
+
+def test_own_git_commit_leaves_no_failed_step_at_the_end(repo, tmp_path):
+    _mit_ziel(repo, tmp_path)
+    script = [_EDIT, ("git_commit", {"message": "Netto runden"}),
+              ("run_command", {"command": 'git commit -a -m "Netto selbst committet"'}), "Fertig."]
+    ev = _agent(repo, tmp_path, script, "Runde netto auf Cent und committe die Änderung.")
+    assert g(repo, "log", "-1", "--format=%s").strip() == "Netto selbst committet"
+    assert not any(e["type"] == "step_end" and "nichts zu committen" in (e.get("summary") or "") for e in ev)
+
+
+def test_which_commands_need_the_commit_first(repo, tmp_path):
+    from kern.agent import Agent
+    from test_core import FakeBackend
+    p = Project(str(repo))
+    p.refresh()
+    ag = Agent(p, FakeBackend([]), settings(tmp_path), lambda e: None)
+    ag._pending_commit = {"message": "x", "files": ["rechnung.py"]}
+
+    def art(cmd):
+        return ag._braucht_commit({"name": "run_command", "arguments": {"command": cmd}})
+    assert art("git push") == art("git -C . push origin x") == art("gh pr create --fill") == "hoch"
+    assert art("git checkout main && git checkout -b neu") == art("git switch main") == art("git checkout main") == "zweig"
+    for cmd in ("git checkout rechnung.py", "git checkout -- rechnung.py", "git status", "npm test", "git stash",
+                "git commit -a -m x && git push", "git log --oneline"):
+        assert art(cmd) == "", cmd

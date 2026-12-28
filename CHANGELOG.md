@@ -2,6 +2,18 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.92 – 28.12.2026
+
+**Verbessert**
+- **Ändern, committen und hochladen in einem Auftrag:** Bisher kam der Commit erst nach der letzten Antwort des Modells. Hochladen oder einen Pull-Request öffnen ging darum erst im nächsten Auftrag. Jetzt prüft die App die Änderung vor dem Hochladen, committet sie und macht weiter. Sind die Tests rot, wird nichts hochgeladen.
+- **Weniger Ballast von GitHub:** Liest das Modell Issues, Pull-Requests oder Prüfungen über die GitHub-Schnittstelle, lässt die App Links, Kennungen und Rechtelisten weg. Das spart Gedächtnis und Cloud-Guthaben.
+
+**Behoben**
+- Wechselte das Modell vor dem Commit den Zweig, landete der Commit im falschen Zweig. Er kommt jetzt vorher.
+- Zwei Commits in einem Auftrag: Der erste ging verloren, wenn der zweite andere Dateien betraf.
+- Unter Windows liefen zwei verkettete Befehle wie `node -e "…" & node -e "…"` als einer und scheiterten.
+- In Ausgaben stand bei doppelten Leerzeilen „vorherige Zeile 1× wiederholt“.
+
 ## 0.30.90 – 28.12.2026
 
 **Neu**

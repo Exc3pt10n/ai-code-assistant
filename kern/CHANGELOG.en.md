@@ -2,6 +2,18 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.92 – December 28, 2026
+
+**Improved**
+- **Change, commit and upload in one task:** Until now the commit only came after the model's last answer, so uploading or opening a pull request had to wait for the next task. Now the app checks the change before the upload, commits it and carries on. If the tests fail, nothing is uploaded.
+- **Less ballast from GitHub:** When the model reads issues, pull requests or checks through the GitHub interface, the app leaves out links, ids and permission lists. That saves memory and cloud credit.
+
+**Fixed**
+- If the model switched branches before the commit, the commit ended up on the wrong branch. It now comes first.
+- Two commits in one task: the first one was lost if the second one was about other files.
+- On Windows, two chained commands such as `node -e "…" & node -e "…"` ran as one and failed.
+- For double blank lines, outputs said “previous line repeated 1×”.
+
 ## 0.30.90 – December 28, 2026
 
 **New**
