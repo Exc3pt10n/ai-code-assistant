@@ -691,6 +691,7 @@
  "Kein Projekt geöffnet.": "No project open.",
  "Ordner konnte nicht geöffnet werden: {0}": "The folder could not be opened: {0}",
  "Nicht zurückgesetzt: ": "Not reset: ",
+ "Dazu ist kein Zwischenstand mehr da. Bitte noch einmal anklicken.": "There is no interim state for this any more. Please click again.",
  "Bitte warten, bis AI Code Assistant fertig ist.": "Please wait until AI Code Assistant has finished.",
  "Dieses Zurücksetzen lässt sich nicht mehr aufheben.": "This reset can no longer be undone.",
  "Diesen Sicherungspunkt gibt es in dieser Unterhaltung nicht.": "This restore point does not exist in this conversation.",

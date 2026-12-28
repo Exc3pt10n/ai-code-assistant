@@ -1396,6 +1396,15 @@ class App:
         self.save_session()
         return {"files": files}
 
+    def zwischen_diff(self, turn: str, path: str) -> dict:
+        """Was der laufende Auftrag an einer Datei bisher geändert hat. Nur Dateien, die er selbst angefasst hat."""
+        a = self.agent
+        cs = a.toolbox.changes if a and a.turn_id == turn else None
+        if cs is None or path not in cs.originals:
+            raise ValueError(sprache.t("Dazu ist kein Zwischenstand mehr da. Bitte noch einmal anklicken."))
+        files = ChangeSet(originals={path: cs.originals[path]}).summary(self.project)
+        return files[0] if files else {"path": path, "created": False, "deleted": False, "added": 0, "removed": 0, "diff": ""}
+
     def undo_zurueck(self, turn: str) -> dict:
         """„Doch wiederherstellen“ nach „Rückgängig“."""
         if self.beschaeftigt():
@@ -2484,6 +2493,8 @@ def make_handler(app: App):
                     if app.beschaeftigt():
                         raise ValueError(sprache.t("Bitte warten, bis AI Code Assistant fertig ist."))
                     return self._json({"ok": True, **app.undo(str(b.get("turn")), b.get("gesehen"))})
+                elif p == "/api/changes/diff":
+                    return self._json({"ok": True, "file": app.zwischen_diff(str(b.get("turn")), str(b.get("path")))})
                 elif p == "/api/undo/zurueck":
                     return self._json({"ok": True, **app.undo_zurueck(str(b.get("turn")))})
                 elif p == "/api/reject_hunk":

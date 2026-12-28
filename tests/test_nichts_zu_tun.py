@@ -132,12 +132,12 @@ def test_result_and_plan_after_a_follow_up_task():
     js = (Path(__file__).resolve().parent.parent / "kern" / "ui" / "app.js").read_text(encoding="utf-8")
     texte = js[js.index("const CHECK_TEXT = {"):]
     code = ("const T = (s) => s, esc = (s) => s, ic = (s) => `<${s}>`, renderEnv = () => {};\n"
-            "let envLive = [], envTest = null, envTodos = [], envTodosAlt = false; const envChanges = new Map(), envProgs = new Map();\n"
+            "let envLive = [], envTest = null, envTodos = [], envTodosAlt = false; let envTurn = null; const envTurns = new Map(), envTexte = new Map(), envProgs = new Map(), secOpen = () => false;\n"
             + texte[:texte.index("};") + 2] + "\n" + js[js.index("function envTestHtml"):js.index("const meter =")]
             + js[js.index("function planHtml"):js.index("function bgItems")]
             + "const f = [{path: 'a', added: 1, removed: 0}], aus = [];\n"
               "const spiele = (...e) => { e.forEach(envOnEvent); aus.push([envTestHtml(envTest), planHtml()]); };\n"
-              "spiele({type: 'turn_start'}, {type: 'todos', items: [{status: 'done', text: 'Prüfen'}]}, {type: 'changes_live', files: f},"
+              "spiele({type: 'turn_start'}, {type: 'todos', items: [{status: 'pending', text: 'Prüfen'}]}, {type: 'changes_live', files: f},"
               " {type: 'testlauf', ok: true, summary: 'Exit 0'}, {type: 'changes', files: f}, {type: 'turn_end'});\n"
               "spiele({type: 'turn_start'}, {type: 'changes_live', files: []}, {type: 'turn_end'});\n"      # nur hochgeladen
               "spiele({type: 'turn_start'}, {type: 'changes', files: f}, {type: 'turn_end'});\n"
@@ -149,3 +149,28 @@ def test_result_and_plan_after_a_follow_up_task():
     assert frueher not in "".join(gleich) and frueher not in "".join(neu)
     assert danach[0].count(frueher) == 1 and "geändert" not in danach[0] and frueher in danach[1]
     assert "danach wurden Dateien geändert" in geaendert[0]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node nicht installiert")
+def test_side_panel_separates_the_current_task_from_earlier_ones():
+    """Sebastian am 28.12.2026: „Bei längeren Chats wird das sehr unübersichtlich“, 17 Dateien aus mehreren Aufträgen in einer Liste."""
+    js = (Path(__file__).resolve().parent.parent / "kern" / "ui" / "app.js").read_text(encoding="utf-8")
+    code = ("const renderEnv = () => {}, document = {getElementById: () => null};\n"
+            "let envLive = [], envTest = null, envTodos = [], envTodosAlt = false, envTurn = null; const envTurns = new Map(), envTexte = new Map(), envProgs = new Map();\n"
+            + js[js.index("function envSumme"):js.index("const meter =")]
+            + "const f = (path, added) => ({path, added, removed: 1}), aus = [];\n"
+              "const auftrag = (turn, ...files) => [{type: 'turn_start', turn}, {type: 'changes', turn, files}, {type: 'turn_end', turn}].forEach(envOnEvent);\n"
+              "const stand = () => aus.push([[...(envTurns.get(envTurn) || new Map())], [...envFrueher()]].map((l) => l.map(([p, x]) => [p, x.added, x.undone])));\n"
+              "auftrag('1', f('a', 1), f('b', 2)); stand(); auftrag('2', f('a', 10), f('c', 3)); stand();\n"
+              "envOnEvent({type: 'turn_start', turn: 'k', command: {name: 'compact'}}); stand();\n"
+              "envOnEvent({type: 'turn_start', turn: '3'}); stand();\n"
+              "envOnEvent({type: 'undone', turn: '2', files: ['a', 'c']}); stand();\n"
+              "envOnEvent({type: 'undone_zurueck', turn: '2', files: ['a', 'c']}); envOnEvent({type: 'undone', turn: '1', files: ['a']}); stand();\n"
+              "console.log(JSON.stringify(aus));")
+    erst, zweit, gekuerzt, dritt, zurueck, erster_zurueck = json.loads(
+        subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    assert erst == [[["a", 1, False], ["b", 2, False]], []]
+    assert zweit == gekuerzt == [[["a", 10, False], ["c", 3, False]], [["a", 1, False], ["b", 2, False]]]
+    assert dritt == [[], [["a", 11, False], ["b", 2, False], ["c", 3, False]]]
+    assert zurueck == [[], [["a", 1, False], ["b", 2, False], ["c", 3, True]]]
+    assert erster_zurueck[1] == [["a", 11, True], ["b", 2, False], ["c", 3, False]]      # auch, was später an a geschah

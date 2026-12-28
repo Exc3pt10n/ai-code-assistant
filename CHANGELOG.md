@@ -4,6 +4,10 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 
 ## 0.31.1 – 28.12.2026
 
+**Verbessert**
+- **Umgebung bei langen Chats:** „Änderungen“ zeigt nur noch die Dateien des laufenden oder letzten Auftrags. Was davor geändert wurde, steht zusammengezählt in der Zeile „Frühere Aufträge“ und lässt sich aufklappen. Der Plan steht jetzt über den Änderungen, ein erledigter Plan aus einem früheren Auftrag ist eingeklappt. Hast du die Bereiche selbst angeordnet, bleibt deine Reihenfolge.
+- **Änderung ansehen:** Ein Klick auf eine Datei unter „Änderungen“ zeigt, was sich darin geändert hat, auch während der Auftrag noch läuft. Bei früheren Aufträgen hat jeder Auftrag seinen eigenen Abschnitt.
+
 **Behoben**
 - **Umgebung, Zeile „Git“:** Bei schmaler Leiste stand hinter dem Zweig ein einzelner Punkt, und „sauber“ klebte am Hinweis „Nicht der Hauptzweig“. Der Stand steht jetzt in einer eigenen Zeile.
 - **Testergebnis und Plan nach einem Folgeauftrag:** Ein Ergebnis aus einem früheren Auftrag hieß immer „seither nicht neu geprüft“, auch wenn sich nichts geändert hatte, etwa nach reinem Hochladen. Jetzt sagt die App nur dann etwas dazu, wenn AICA danach Dateien geändert hat. Auch der Plan nennt, dass er aus einem früheren Auftrag stammt.
