@@ -2,6 +2,16 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.98 – December 28, 2026
+
+**Improved**
+- **Fewer questions with “Everything without asking”:** Searching the internet and reading web pages now runs immediately in this mode. If you turned internet access off, it stays off.
+- **Uploads you asked for:** If your task mentions the upload or a pull request (“Commit and push”, “Create a PR”), the app does not ask again in this mode. If new commits look like they contain credentials, or the upload goes to a different target, it still asks. Force pushes, deleting, merging and commenting ask as before.
+- **Clearer description:** The selection at the input field now says what runs immediately and what the app still asks about.
+
+**Fixed**
+- **Unnecessary questions:** Searching for text such as “git push”, or a commit message that only mentions it, no longer triggers a question. The same goes, in review tasks, for Git commands that only read and for temporary files that the same command creates and deletes again.
+
 ## 0.30.97 – December 28, 2026
 
 **New**

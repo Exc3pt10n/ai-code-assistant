@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.98 – 28.12.2026
+
+**Verbessert**
+- **Weniger Rückfragen bei „Alles ohne Nachfrage“:** Suchen im Internet und Webseiten lesen läuft in diesem Modus jetzt sofort. Hast du den Internetzugriff ausgeschaltet, bleibt er aus.
+- **Hochladen auf deinen Wunsch:** Nennt dein Auftrag das Hochladen oder einen Pull-Request („Committe und pushe“, „Erstelle einen PR“), fragt die App in diesem Modus nicht noch einmal. Sehen neue Commits nach Zugangsdaten aus oder geht es an ein anderes Ziel, fragt sie weiter. Force-Push, Löschen, Mergen und Kommentieren fragen wie bisher.
+- **Klarere Beschreibung:** Die Auswahl am Eingabefeld sagt jetzt, was sofort läuft und wovor die App weiter fragt.
+
+**Behoben**
+- **Unnötige Rückfragen:** Eine Suche nach Text wie „git push“ oder eine Commit-Nachricht, die so etwas nur erwähnt, löst keine Rückfrage mehr aus. Dasselbe gilt in Prüfaufträgen für Git-Befehle, die nur lesen, und für Zwischendateien, die derselbe Befehl anlegt und wieder löscht.
+
 ## 0.30.97 – 28.12.2026
 
 **Neu**
