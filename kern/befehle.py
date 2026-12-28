@@ -75,20 +75,22 @@ BUILTIN: dict[str, dict] = {
                  "wer es aufruft und worauf man beim Ändern achten muss. Lies dafür den Code. Ändere keine Dateien."),
     },
     "excel": {
-        "beschreibung": "Geschäftsregeln aus einer Excel-Datei auslesen – jede mit ihren Zellen",
+        "beschreibung": "Geschäftsregeln aus Formeln und Makros einer Excel-Datei auslesen – jede mit Fundstelle",
         "argumente": "<Datei> [als Python, C#, ABAP …]",
         "modus": "antwort",
         "text": ("Lies die Geschäftsregeln aus der Excel-Datei{ziel} aus. Lies sie mit read_excel vollständig, alle Teile. Zellen "
                  "einer Preis- oder Staffeltabelle liest du mit cells. Schreibe dann eine nummerierte Liste der Regeln in "
                  "einfachen Worten für jemanden aus dem Fachbereich. Fasse Formeln zusammen, die gemeinsam eine Regel bilden. "
                  "Zu jeder Regel gehören: was berechnet oder entschieden wird, die Bedingungen und Grenzwerte mit ihren echten "
-                 "Zahlen und die Zellen, in denen sie steht, in der Form Blatt!F5:F200. Danach zwei kurze Abschnitte: "
+                 "Zahlen und die Zellen, in denen sie steht, in der Form Blatt!F5:F200. Regeln aus Makros gehören dazu, mit dem Namen in der "
+                 "Form Modul1.Rabatt und dem Auslöser. Danach zwei kurze Abschnitte: "
                  "„Auffälligkeiten“ (Zellen, die aus der Reihe fallen, fest eingetippte Werte) und „Offene Fragen“ (was die Datei "
                  "nicht sagt, zum Beispiel warum eine Regel gilt). Erfinde keine Gründe und keine Regeln. Ändere keine Dateien."),
         "code": ("Setze die Geschäftsregeln aus der Excel-Datei{ziel} in Code um. Lies die Datei zuerst mit read_excel vollständig, "
                  "alle Teile. Schreibe je Regel eine kleine Funktion mit den Eingaben als Parametern und nenne im Kommentar die "
                  "Zellen, aus denen die Regel stammt. Sätze und Grenzwerte sind Parameter oder benannte Konstanten. Vergleiche "
                  "danach jede Funktion mit check_excel mit den Werten aus der Datei und bessere nach, bis sie übereinstimmen. "
+                 "Regeln aus Makros überträgst du auch. Verglichen werden können davon nur Funktionen, die in Zellen verwendet werden. "
                  "Lässt sich die Sprache hier nicht ausführen, sag das und nenne den Code ungeprüft. Fasse am "
                  "Ende zusammen, welche Regeln verglichen wurden und welche nicht."),
     },

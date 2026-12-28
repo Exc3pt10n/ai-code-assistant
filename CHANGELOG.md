@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.83 – 28.12.2026
+
+**Neu**
+- **Regeln aus Excel-Makros:** `/excel` liest jetzt auch die Makros (VBA) einer .xlsm-Datei und erklärt die Regeln darin. Dabei steht, wer ein Makro startet (Formel, Schaltfläche, Ereignis) und welche Zellen es liest und schreibt. Am Ende zählt die App nach, ob ein Makro mit Rechnungen oder Entscheidungen fehlt.
+- **Makros werden nie ausgeführt,** nur als Text gelesen. Kennwörter in Verbindungen und beim Blattschutz bekommt das Modell nicht zu sehen, soweit die App sie erkennt.
+- **Als Code:** `/excel … als Python` überträgt auch die Regeln aus Makros. Mit Excel vergleichen lassen sich davon nur eigene Funktionen, die in Zellen verwendet werden. Für alle anderen speichert die Datei keine Ergebnisse, die App nennt sie am Ende.
+- **Grenzen:** .xls, .xlsb und Excel-4-Makros werden nicht gelesen.
+
 ## 0.30.82 – 28.12.2026
 
 **Behoben**
