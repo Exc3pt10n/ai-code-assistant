@@ -16,7 +16,7 @@ K = Klient(B, P, EINST, befehl=BEF, port=int(os.environ.get("AICA_PORT", "8790")
 lies = lambda rel, p=P: (p / rel).read_text("utf-8")
 tests = lambda p=P: subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"], cwd=p, capture_output=True, text=True, encoding="utf-8", errors="replace")
 def zurueck(p=P):
-    git(p, "checkout", "-q", "."); git(p, "clean", "-fdq")
+    git(p, "checkout", "-q", "."); git(p, "clean", "-fdq"); time.sleep(1.1)      # sonst gilt bei gleicher Länge das alte __pycache__
 def ohne_modell(r):
     assert "ohne Modell" in r["text"] or "without the model" in r["text"] or "without a model" in r["text"], r["text"][:500] + str(r["hinweise"])
 def gruen(p=P):
@@ -108,8 +108,10 @@ zurueck()
 
 @pruef("Alt gegen neu meldet geändertes Verhalten")
 def _():
+    K.api("/api/settings", {"beweis": True})
     r = K.auftrag("Vereinfache die Funktion kisten, das Verhalten bleibt gleich: " + folge(["read_file", {"path": "laden/preise.py"}], ["edit_file", {"path": "laden/preise.py", "old_text": "    return math.ceil(menge / groesse)", "new_text": "    return menge // groesse + 1"}]), zeit=150)
     h = [x for x in r["hinweise"] if "alt" in x.lower() or "bisher" in x.lower() or "Verhalten" in x]
+    K.api("/api/settings", {"beweis": False})
     if WIN: assert h, r["hinweise"]
     return str(r["hinweise"])[:900]
 zurueck()
@@ -120,7 +122,8 @@ def _():
     K.api("/api/project", {"path": str(Q)}); time.sleep(2)
     r = K.auftrag("Benenne `laden` in `holen` um", antworten=lambda e: json.dumps([(e["questions"][0]["options"][0].get("label") if isinstance(e["questions"][0]["options"][0], dict) else e["questions"][0]["options"][0])]) if e["kind"] == "question" else "ja")
     assert r["fragen"], r["text"]; t = lies("a.py", Q)
-    assert t.count("holen") == 2 and t.count("laden") == 2, t
+    alle = "Alle" in str(r["fragen"][0]["questions"][0]["options"][0])      # ohne Sprachserver geht nur „alle“ oder gar nicht
+    assert (t.count("holen"), t.count("laden")) == ((4, 0) if alle else (2, 2)), t
     subprocess.run([sys.executable, "a.py"], cwd=Q, check=True, capture_output=True)
     return json.dumps(r["fragen"][0], ensure_ascii=False)[:500]
 
@@ -226,7 +229,7 @@ def _():
 
 @pruef("Fehlerbericht als ZIP ohne Zugangsdaten")
 def _():
-    r = K.api("/api/diagnose", {}); p = Path(r.get("path") or r.get("file")); z = zipfile.ZipFile(p); namen = z.namelist(); p.unlink(); return namen[:12]
+    r = K.api("/api/diagnose", {}); p = Path(r.get("path") or r.get("file")); z = zipfile.ZipFile(p); namen = z.namelist(); z.close(); p.unlink(); return namen[:12]
 
 @pruef("Ohne Oberfläche: aica -p")
 def _():

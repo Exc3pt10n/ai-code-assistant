@@ -11,10 +11,10 @@ URL = schein.start(); P = projekt(B / "laden", LADEN)
 def setup(exe): 
     r = subprocess.run([exe, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/DIR={DIR}"]); assert r.returncode == 0, r.returncode
 setup(ALT)
-K = Klient(B, P, {"model": "qwen3.5:9b", "ollama_url": URL, "auto_update": False, "permission_mode": "alles", "language": "de", "github_token": "x-probe-kein-schluessel-123"}, befehl=[str(PY), "-m", "kern"], cwd=DIR)
+K = Klient(B, P, {"model": "qwen3.5:9b", "ollama_url": URL, "auto_update": False, "permission_mode": "alles", "language": "de"}, befehl=[str(PY), "-m", "kern"], cwd=DIR)
 @pruef("Alte Version läuft, Unterhaltung und Einstellungen anlegen")
 def _():
-    K.api("/api/settings", {"ui_zoom": 110, "command_timeout": 77, "github_token": ""}); K.auftrag("Sag hallo Alt"); return K.api("/api/state")["version"]
+    K.api("/api/settings", {"ui_zoom": 110, "command_timeout": 77}); K.auftrag("Sag hallo Alt"); return K.api("/api/state")["version"]
 @pruef("Update aus der App (veröffentlichte Version)")
 def _():
     vor = K.api("/api/state")["version"]; K.api("/api/update/check", {}); ende = time.time() + 180; u = {}
@@ -31,6 +31,12 @@ K.stoppen(); time.sleep(2)
 @pruef("Neuer Installer darüber")
 def _():
     setup(NEU); K.starten(); v = heil(); assert v == VERSION, v; r = K.auftrag("Benenne `rabatt` in `nachlass` um"); assert "ohne Modell" in r["text"], r["text"]; return v
+@pruef("Update-Prüfung mit abgelaufenem Schlüssel")
+def _():
+    K.api("/api/settings", {"github_token": "x-probe-abgelaufen"}, fehler_ok=True); K.stoppen(); d = json.loads((K.home / "settings.json").read_text("utf-8")); d["github_token"] = "x-probe-abgelaufen"; (K.home / "settings.json").write_text(json.dumps(d), "utf-8"); K.starten()
+    K.api("/api/update/check", {}); ende = time.time() + 40; u = {}
+    while time.time() < ende and u.get("status") not in ("current", "error", "no_access"): time.sleep(1); u = K.api("/api/state").get("update") or {}
+    assert u.get("status") == "current", u
 K.stoppen(); time.sleep(2)
 @pruef("Fenster geht auf")
 def _():
