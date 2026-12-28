@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.80 – 27.12.2026
+## 0.30.80 – 28.12.2026
 
 **Neu**
 - **Andere Unterhaltungen lesen, während ein Auftrag läuft:** Klick sie links einfach an. Der Auftrag läuft weiter. Eine Leiste oben sagt, wo gearbeitet wird und ob dort eine Antwort von dir fehlt, und bringt dich zurück.
@@ -13,6 +13,13 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 
 **Behoben**
 - Wartende Aufträge einer angehaltenen Warteschlange verschwanden ohne Hinweis, wenn du eine andere Unterhaltung geöffnet hast. Jetzt bleiben sie.
+
+## 0.30.79 – 28.12.2026
+
+**Verbessert**
+- **Klarere Meldungen beim Vergleich mit Excel:** Passt der Aufruf nicht zum Code, etwa weil eine Eingabe fehlt, sagt die App das dem Modell jetzt genau und nennt die passenden Zellen. Vorher hieß es nur, alle Zellen weichen ab. Gibt es zu viele Eingaben, soll das Modell sie weglassen, statt den Code umzubauen. Bricht der Code ab, steht die Zeile mit dem Fehler dabei.
+- **Kein zusätzlicher Selbsttest nach dem Vergleich:** Ist der Code aus `/excel … als Python` mit Excel verglichen, schreibt das Modell keinen eigenen Test mehr. In einem Versuch dauerte der über eine Stunde. Fehlt ein Ergebnis oder stimmt es noch nicht, fragt die App einmal nach und nennt es dir am Ende. Nach einer Korrektur wiederholt sie frühere Vergleiche selbst.
+- **Runden wie Excel:** Weicht ein Ergebnis nur beim Runden ab, erklärt die App dem Modell, wie Excel rundet und wie es das nachbaut.
 
 ## 0.30.78 – 27.12.2026
 

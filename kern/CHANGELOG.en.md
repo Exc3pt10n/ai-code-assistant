@@ -2,7 +2,7 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.80 – December 27, 2026
+## 0.30.80 – December 28, 2026
 
 **New**
 - **Read other chats while a task is running:** Just click them on the left. The task keeps running. A bar at the top says where work is going on and whether it needs an answer from you, and takes you back.
@@ -13,6 +13,13 @@ Newest version first. The “What's new” window in the app shows the sections 
 
 **Fixed**
 - Waiting tasks of a paused queue disappeared without notice when you opened another chat. Now they stay.
+
+## 0.30.79 – December 28, 2026
+
+**Improved**
+- **Clearer messages when comparing with Excel:** If the call does not fit the code, for example because an input is missing, the app now tells the model exactly that and names the right cells. Before, it only said that all cells differ. If there are too many inputs, the model is told to leave them out instead of rewriting the code. If the code stops with an error, the line with the error is shown.
+- **No extra self-test after the comparison:** Once the code from `/excel … as Python` has been compared with Excel, the model no longer writes its own test. In one trial that took more than an hour. If a result is missing or does not match yet, the app asks once and names it for you at the end. After a fix, it repeats earlier comparisons itself.
+- **Rounding like Excel:** If a result only differs in rounding, the app tells the model how Excel rounds and how to reproduce it.
 
 ## 0.30.78 – December 27, 2026
 

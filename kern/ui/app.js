@@ -3972,6 +3972,7 @@ const CHECK_TEXT = {
   build: { ok: T("Projekt lässt sich fehlerfrei übersetzen"), bad: T("Projekt lässt sich nicht übersetzen"), name: T("Übersetzen") },
   manual: { ok: "", bad: "", name: T("selbst ausprobieren") },
   static: { ok: "", bad: "", name: T("statisch geprüft") },
+  excel: { ok: T("Alle verglichenen Werte stimmen mit Excel überein"), bad: T("Werte weichen noch von Excel ab"), name: T("Vergleich mit Excel") },
   selftest: { ok: T("Selbsttest bestanden"), bad: T("Selbsttest schlägt fehl"), name: T("Selbsttest") },
 };
 

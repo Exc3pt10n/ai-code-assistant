@@ -1645,7 +1645,37 @@ class Agent:
         if self._excel_ungeprueft():
             return ("[The code in its current state has not been compared with the Excel file. Do it now with check_excel for each "
                     "function. If this language cannot run here, say clearly that the code is unchecked.]")
-        return ""
+        falsch, offen = self._excel_lage()
+        teile = []
+        if falsch:
+            teile.append(f"These results still differ from Excel: {', '.join(falsch[:8])}. That is an error in the code: fix it and compare again.")
+        plan = "\n".join(filter(None, (excel.fahrplan(m, g) for m, g in offen)))
+        if plan:
+            teile.append(f"These results have not been compared with Excel yet:\n{plan}\nCompare them with check_excel, add a function if one is missing.")
+        return f"[{chr(10).join(teile)}]" if teile else ""
+
+    def _excel_lage(self) -> tuple[list[str], list[tuple]]:
+        """(Ergebnisse, die nicht stimmen; je Datei die Formelgruppen, die noch kein Vergleich abdeckt)"""
+        v = self.toolbox.excel_vergleiche
+        offen = [(m, g) for name, m in self.toolbox.excel_gelesen.items()
+                 if (g := excel.unverglichen(m, [e["ziel"] for (n, _), e in v.items() if n == m.name]))]
+        return [ort for (_, ort), e in v.items() if e["lage"] == "falsch"], offen
+
+    def _excel_auffrischen(self, tid: str, tool_stats: dict) -> None:
+        """Nach einer Korrektur am Code gelten frühere Vergleiche nicht mehr: Die App wiederholt sie selbst, ohne Modellaufruf."""
+        stand = self.toolbox.excel_stand()
+        for e in [e for e in self.toolbox.excel_vergleiche.values() if e["lage"] == "ok" and e["stand"] != stand][:12]:
+            e["lage"] = "alt"                        # scheitert schon der Aufruf, zählt der alte Vergleich nicht mehr
+            self._run_step(tid, "check_excel", dict(e["aufruf"]), tool_stats)
+
+    def _excel_pruefergebnis(self, tid: str) -> None:
+        """Ergebnis für die Karte am Ende. Grün nur, wenn jede Formelgruppe verglichen ist und stimmt."""
+        falsch, offen = self._excel_lage()
+        v = self.toolbox.excel_vergleiche.values()
+        if falsch:
+            self._verified(tid, "excel", False, ", ".join(falsch[:4]))
+        elif not offen and v and all(e["lage"] == "ok" for e in v):
+            self._verified(tid, "excel", True)
 
     def _excel_bilanz(self, tid: str) -> None:
         if self._command["modus"] == "antwort":
@@ -1654,7 +1684,10 @@ class Agent:
         elif self._excel_ungeprueft():
             texte = [sprache.t("Der Code ist in seinem jetzigen Stand nicht mit den Werten aus Excel verglichen.")]
         else:
-            return
+            falsch, offen = self._excel_lage()
+            orte = [g.ort(2) for _, gr in offen for g in gr]
+            texte = ([sprache.t("Diese Ergebnisse weichen noch von Excel ab: {0}.", ", ".join(falsch[:8]))] if falsch else []) + (
+                [sprache.t("Nicht mit Excel verglichen: {0}.", "; ".join(orte[:8]) + (" …" if len(orte) > 8 else ""))] if orte else [])
         for t in texte:
             self.emit({"type": "notice", "turn": tid, "text": t})
 
@@ -3908,7 +3941,7 @@ class Agent:
         self.toolbox.read_ranges = {}
         self.toolbox.deps_shown = set()          # „Used by“ je Auftrag einmal je Datei
         self.toolbox.read_log = []
-        self.toolbox.excel_gelesen, self.toolbox.excel_vergleich = {}, None
+        self.toolbox.excel_gelesen, self.toolbox.excel_vergleich, self.toolbox.excel_vergleiche = {}, None, {}
         atts = [m for m in (attachments.meta(a) for a in (attachment_ids or [])) if m]
         shown = text
         self._compact_failed = False
@@ -4754,6 +4787,8 @@ class Agent:
                                 "{0}: In der Datei stehen noch Fehler von vorher – z. B. {1}. Das Modell prüft, ob sie zum Auftrag gehören …",
                                 alte[0].tool, alte[0].text()[:120])})
                             continue
+                    if self._excel_auftrag() and self._command["modus"] != "antwort":
+                        self._excel_auffrischen(tid, tool_stats)
                     if self._excel_auftrag() and not excel_gefragt and (offen := self._excel_nachhaken(tid, visible)):
                         excel_gefragt = True
                         self.history.append({"role": "assistant", "content": visible})
@@ -4762,6 +4797,8 @@ class Agent:
                         self.emit({"type": "notice", "turn": tid, "text":
                                    sprache.t("AI Code Assistant hat die Antwort mit der Excel-Datei verglichen, es fehlt noch etwas. Das Modell ergänzt es …")
                                    if self._command["modus"] == "antwort" else
+                                   sprache.t("Der Vergleich mit Excel ist noch nicht vollständig oder stimmt noch nicht. Das Modell arbeitet daran …")
+                                   if not self._excel_ungeprueft() else
                                    sprache.t("Der Code ist noch nicht mit den Werten aus Excel verglichen. Das Modell holt das nach …")})
                         continue
                     if edits_done and not namen_gefragt and not report_mode and (offen := self._unbekannte_namen(nur_neue=False)):
@@ -4807,6 +4844,12 @@ class Agent:
                                    sprache.t("Das Modell hat einen eigenen Test geschrieben und bestanden ({0}) – ein zusätzlicher "
                                      "Selbsttest entfällt.", eigener)})
                         self._verified(tid, "selftest", True, eigener)
+                    if self._excel_auftrag() and self._command["modus"] != "antwort" and not (selftest_asked or by_tests) \
+                            and self.toolbox.excel_vergleiche and not self._excel_ungeprueft():
+                        # Die Werte aus Excel sind die bessere Prüfung. Gesehen 28.12.2026: Der Vergleich war nach 19 Minuten
+                        # fertig, der Selbsttest danach kostete 90 und wurde nie grün.
+                        st_lang, selftest_asked, st_manual, reviewed = None, True, True, True
+                        self._excel_pruefergebnis(tid)
                     hit = self._interactive_change() if st_lang else None
                     if hit:
                         # Fenster/Eingabe: ein Prüfskript sagt darüber nichts – nicht warten lassen
@@ -5626,7 +5669,7 @@ class Agent:
                 local = "abap"                      # ABAP-Unit lokal nachgebildet, ohne SAP-System (A2)
         if kind == "tests":
             self._tests_stand = self._files_state(nur_code=True)
-        if not (prev and prev["check"] in ("selftest", "manual") and kind == "build" and ok):
+        if not (prev and prev["check"] in ("selftest", "manual", "excel") and kind == "build" and ok):
             self._last_check = {"check": kind, "ok": bool(ok), **({"local": local} if local else {})}
         self.emit({"type": "verified", "turn": tid, "ok": bool(ok), "kind": kind, "summary": summary,
                    **({"local": local} if local else {})})
