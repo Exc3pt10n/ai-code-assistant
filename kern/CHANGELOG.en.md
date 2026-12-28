@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.39.0 – December 28, 2026
+
+**New**
+- **WordPress as a plugin:** AICA recognises plugins, themes and whole websites with WordPress and brings three things there. Nothing changes in other projects. You can switch it off under Settings › Plugins. Looking up functions and hooks works as before and does not depend on it.
+  - **Try it in a real WordPress:** Say for example "Test the plugin in WordPress". AICA activates the current state of your files in the Linux for testing, even without a commit, runs the official Plugin Check of WordPress.org, opens pages and shows PHP errors and a picture. The clean-up routine for uninstalling is checked too. Your project stays unchanged. The app asks before it downloads anything. You need the Linux for testing (Settings › Workflow). The database is SQLite instead of MySQL.
+  - **Check after every change:** Unescaped output and SQL queries, forms and Ajax calls without a nonce and REST routes without a permission check are reported at once. So are different versions in the plugin header and `readme.txt`, wrong text domains and missing block files.
+  - **Rules for the model:** depending on the project for plugins, themes, child themes, blocks or whole websites.
+
 ## 0.35.0 – December 28, 2026
 
 **New**

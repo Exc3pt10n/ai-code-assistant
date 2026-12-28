@@ -220,7 +220,7 @@ def _seite(app: App, a) -> tuple[str, dict | None]:
     if not app.daten.pop("seite_ok", False) and not app.seite_erlaubt(sprache.t("Einstellungsseite von {0}", a.instanz), bereich):
         return "No screenshot: the user did not allow opening the page.", None
     try:
-        with lauf.Tunnel(app.linux()) as t:
+        with app.tunnel(lauf.PORT) as t:
             return "", webansicht.view(lauf.seite(a, t.port), app.root, None, False, app.gestoppt, exe,
                                        steps=webbedienung.steps_from([{"do": "wait", "target": a.instanz}, {"do": "wait", "target": "2s"}]))
     except webansicht.ViewError as e:

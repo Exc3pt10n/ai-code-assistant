@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .schnittstelle import App, Lage, Nachschlagewerk, Plugin, Pruefung, Werkzeug, lies_datei
 
-ORDNER = ("iobroker", "sap")
+ORDNER = ("iobroker", "sap", "wordpress")
 
 
 @lru_cache(maxsize=1)

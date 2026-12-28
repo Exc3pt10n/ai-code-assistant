@@ -244,6 +244,11 @@ class App:
         code, abgelaufen, aus = self.linux().befehl(skript, sekunden, netz, self._k.should_stop)
         return (124 if abgelaufen else code), self.verdecken(aus)
 
+    def tunnel(self, port: int):
+        """Kontext: Solange er offen ist, erreicht der Browser der App unter 127.0.0.1 und `.port` den Server auf diesem Port im Linux."""
+        from ..tunnel import Tunnel
+        return Tunnel(self.linux(), port)
+
     # Browser
     def seite_erlaubt(self, was: str, bereich: str) -> bool:
         """Darf die App diese Seite öffnen? „Immer“ gilt für den Bereich bis zum Neustart."""

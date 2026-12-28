@@ -4,21 +4,16 @@ Ablauf: Paket bauen wie für npm, ioBroker samt Admin und Paket installieren (nu
 Netz frisch einrichten und starten, die Einstellungsseite fotografieren, Protokoll und Datenpunkte lesen.
 
 Im Linux gibt es keinen Browser, und es hat kein Netz. Darum holt der Browser des Nutzers (webansicht.py, dort abgeschottet) die
-Seite durch einen Tunnel: Die App nimmt auf 127.0.0.1 Verbindungen an und reicht jede über „exec“ in den Container weiter. Der
-Container selbst bekommt dafür keinen Zugang nach außen."""
+Seite durch einen Tunnel (tunnel.py)."""
 from __future__ import annotations
 
 import hashlib
 import json
 import re
 import shlex
-import socket
-import subprocess
-import threading
 from pathlib import Path
 
-from ... import linux, sprache
-from ...project import NO_WINDOW
+from ... import sprache
 from ..schnittstelle import funktion
 from .dateien import _json, _lies
 
@@ -280,91 +275,7 @@ def bericht(a: Adapter, r: dict, code: int | None, hinweis: str) -> tuple[bool, 
     return gut, "\n\n".join(teile), kurz
 
 
-# ---------------------------------------------------------------- Tunnel zum Admin im Container
-_WEITER = ('const s=require("net").connect(%d,"127.0.0.1");process.stdin.on("error",()=>{}).pipe(s);s.pipe(process.stdout);'
-           's.on("error",()=>process.exit(1));s.on("close",()=>process.exit(0));process.stdout.on("error",()=>process.exit(0))' % PORT)
-
-
-class Tunnel:
-    """127.0.0.1:port → Admin im Container ohne Netz. Offen nur, solange das Foto entsteht."""
-
-    def __init__(self, l: linux.Linux):
-        self.befehl = [l.programm, "exec", "-i", "-u", "1000:1000", l.name, "node", "-e", _WEITER]
-        self.offen: list[tuple[socket.socket, subprocess.Popen]] = []
-        self.zu, self._schloss = False, threading.Lock()
-        self.server = socket.create_server(("127.0.0.1", 0))
-        self.port = self.server.getsockname()[1]
-        threading.Thread(target=self._annehmen, daemon=True).start()
-
-    def __enter__(self):
-        return self
-
-    def _annehmen(self) -> None:
-        while True:
-            try:
-                c, _ = self.server.accept()
-            except OSError:
-                return
-            with self._schloss:
-                if self.zu:
-                    c.close()
-                    return
-                try:
-                    p = subprocess.Popen(self.befehl, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                         bufsize=0, creationflags=NO_WINDOW)
-                except OSError:
-                    c.close()
-                    continue
-                self.offen.append((c, p))
-            threading.Thread(target=self._hin, args=(c, p), daemon=True).start()
-            threading.Thread(target=self._her, args=(c, p), daemon=True).start()
-
-    @staticmethod
-    def _hin(c: socket.socket, p: subprocess.Popen) -> None:
-        try:
-            while daten := c.recv(65536):
-                blick = memoryview(daten)
-                while blick:                            # ohne Puffer schreibt write() womöglich nur einen Teil
-                    blick = blick[p.stdin.write(blick):]
-        except (OSError, ValueError):
-            pass
-        try:
-            p.stdin.close()
-        except OSError:
-            pass
-
-    @staticmethod
-    def _her(c: socket.socket, p: subprocess.Popen) -> None:
-        try:
-            while daten := p.stdout.read(65536):
-                c.sendall(daten)
-        except (OSError, ValueError):
-            pass
-        try:
-            c.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
-        c.close()
-        p.wait()
-
-    def __exit__(self, *_) -> None:
-        with self._schloss:
-            self.zu = True
-            offen, self.offen = self.offen, []
-        try:
-            self.server.shutdown(socket.SHUT_RDWR)      # Linux: Sonst nimmt das wartende accept() noch eine Verbindung an
-        except OSError:                                 # Windows kennt das hier nicht, dort genügt close()
-            pass
-        self.server.close()
-        for c, p in offen:
-            try:
-                c.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-            p.kill()
-            p.wait()
-
-
+# ---------------------------------------------------------------- Einstellungsseite
 def seite_kuerzen(a: Adapter, res: dict) -> str:
     """Aus dem Ergebnis von webansicht.view fällt weg, was nur zum Admin gehört. → Hinweis, falls die Seite nicht erschien"""
     schritte, _ = res.pop("steps", None) or {}, res.pop("new_text", None)
