@@ -1,8 +1,8 @@
-# AI Code Assistant – a local coding assistant
+# Manual
 
-[Deutsch](README.md) · **English**
+[← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-What has changed: [CHANGELOG.en.md](kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](ROADMAP.md)
+What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 AI Code Assistant is a chat assistant for your software projects, similar to Claude Code or Codex. The difference: it runs **entirely on your own computer**. You write what you want. AI Code Assistant searches the project, reads the code, changes files, runs tests and shows you at the end what was changed. You can undo every change with one click.
 
@@ -90,8 +90,8 @@ only your user account can open that folder. macOS has not been tested yet.
 - **Scheduled tasks:** daily, on weekdays or every few hours while the app is running. Either read only or in a separate copy; changes end up on their own branch and the app uploads nothing. Scripts of the project can still access the network and, except on Windows, other folders. Skills from the project only run if you approved them before.
 - **Night shift:** a scheduled task on its own branch runs regularly or once during the coming night with a fixed end. If you like, it starts afresh up to three times when an attempt stops early, its tests fail, it changes nothing or its tests also pass without the change. You apply or discard the result with one click. The app cannot tell whether a finished solution is correct, so please look at it first.
 - **Without the interface:** `aica.cmd -p "task" --project PATH` for scripts, with the result as text or with `--format json`. The default is read only; `--write` allows changes, `--commands` allows commands. There are also `--model`, `--timeout`, `--max-steps` and `--log-dir` for metrics and history. On Windows, commands run with write protection; `--no-protection` turns it off. Exit code 0 means done, everything else is explained in `--help` and in the result.
-- **Protection against accidents (experimental, Windows only, off by default):** the model's commands cannot change or delete anything outside the project folder. Reading and the internet stay open, so this is no protection against targeted attacks. Limits and measurements (in German): [docs/ABSCHOTTUNG.md](docs/ABSCHOTTUNG.md).
-- **Linux for testing (optional):** the model tries out programs and tests in an isolated Linux instead of directly on your PC. It only sees a copy of the project there and only gets internet access if you allow it each time. Set it up with one click in the settings; Windows needs WSL for this, an existing Docker works too. Limits (in German): [docs/LINUX.md](docs/LINUX.md).
+- **Protection against accidents (experimental, Windows only, off by default):** the model's commands cannot change or delete anything outside the project folder. Reading and the internet stay open, so this is no protection against targeted attacks. Limits and measurements (in German): [docs/ABSCHOTTUNG.md](ABSCHOTTUNG.md).
+- **Linux for testing (optional):** the model tries out programs and tests in an isolated Linux instead of directly on your PC. It only sees a copy of the project there and only gets internet access if you allow it each time. Set it up with one click in the settings; Windows needs WSL for this, an existing Docker works too. Limits (in German): [docs/LINUX.md](LINUX.md).
 - **Step in while it works:** just keep writing. **Enter** (“Pass on now”) gives the model your hint before its next step, **“Afterwards”** makes it a separate task that follows.
 - **Steps:** below every answer you see what AI Code Assistant did (searched, read, changed, ran). Click a step for details.
 - **Changes:** at the end a card lists all changed files. There you can **view** or **undo** them.
@@ -309,7 +309,7 @@ decide who gets it.
 
 ## For developers
 
-The code, its comments and the internal documents are in German. The German [README](README.md) describes the individual files.
+The code, its comments and the internal documents are in German. The German [manual](ANLEITUNG.md) describes the individual files.
 The package is still called `kern` for compatibility (automatic updates of existing installations).
 
 - Tests: `python -m pytest -q tests`
@@ -329,6 +329,6 @@ Copyright (C) 2026 Sebastian Jansen. From version 0.30.85, AI Code Assistant is 
   [issue](https://github.com/Exc3pt10n/ai-code-assistant/issues) (public).
 - **Code the app writes in your projects** is not covered by this license.
 
-Details and additional permissions are in [kern/lizenzen/AICA.md](kern/lizenzen/AICA.md), the full license text in
-[LICENSE](LICENSE), third-party components in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Everything released under
+Details and additional permissions are in [kern/lizenzen/AICA.md](../kern/lizenzen/AICA.md), the full license text in
+[LICENSE](../LICENSE), third-party components in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md). Everything released under
 the Apache License 2.0 up to 0.30.84 stays under that license. If you want to contribute code, please open an issue first.
