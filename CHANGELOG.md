@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.31.0 – 28.12.2026
+
+**Neu**
+- **Pull-Requests prüfen:** `/review 674` oder „Prüfe PR 674“ prüft genau diesen Pull-Request auf GitHub, auch einen fremden. Dein Ordner und dein Zweig bleiben dabei, wie sie sind. `/security 674` sucht darin nach Sicherheitslücken. Der Bericht nennt auch rote Prüfungen und Konflikte.
+- **Funde veröffentlichen:** „Poste die Funde auf GitHub“ setzt die bestätigten Funde als Kommentare an die Zeilen. Vorher siehst du den ganzen Text und bestätigst ihn. Zugestimmt oder abgelehnt wird der Pull-Request dabei nie.
+
 ## 0.30.99 – 28.12.2026
 
 **Neu**

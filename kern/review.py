@@ -15,7 +15,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
-from . import checkpoint, gitchat, hook_ereignisse, lint, sprache
+from . import checkpoint, gitchat, hook_ereignisse, lint, prpruefung, sprache
 from .backends import BackendError, Cancelled, ToolsUnsupported, geduldig_chat, viel_platz
 from .github import SECRET_PATTERNS, GitHubError, default_branch
 
@@ -115,6 +115,7 @@ class Umfang:
     basis: str = ""                                  # womit der Arbeitsordner verglichen wird (HEAD, Commit)
     hinweise: list[str] = field(default_factory=list)
     ausgelassen: list[str] = field(default_factory=list)
+    pr: dict | None = None                           # Pull-Request auf GitHub (prpruefung.py)
 
 
 @dataclass
@@ -862,6 +863,8 @@ class Pruefung:
     def laufen(self) -> str:
         u, text = self._schritt(sprache.t("Umfang bestimmen"), self._umfang)
         titel = sprache.t("Sicherheitsprüfung") if self.sicherheit else "Code-Review"
+        if not u.abschnitte and u.pr:
+            return f"## {titel}: {u.titel}\n\n{prpruefung.kopf(u.pr)}\n\n" + sprache.t("Darin gibt es keinen Code zu prüfen.") + self._ausgelassen(u, [])
         if not u.abschnitte:
             return (sprache.t("## {0}\n\nEs gibt nichts zu prüfen: keine offenen Änderungen und keine passenden "
                       "Dateien.\n\nNenne eine Datei, einen Ordner oder einen Zweig, z. B. `/{1} all` für das "
@@ -914,7 +917,8 @@ class Pruefung:
         return self._bericht(titel, u, self._ohne_doppelte(funde), gesehen, [a.pfad for t in rest for a in t])
 
     def _umfang(self):
-        u, text = umfang(self.a.project, self.args, self.sicherheit)
+        self.a.pr_funde = None
+        u, text = prpruefung.umfang(self.a, self.args) or umfang(self.a.project, self.args, self.sicherheit)
         n = len({a.pfad for a in u.abschnitte})
         return (u, text), f"{u.titel}: {n} Datei{'' if n == 1 else 'en'}", "\n".join(dict.fromkeys(
             a.pfad for a in u.abschnitte))
@@ -956,6 +960,9 @@ class Pruefung:
         weg = [f for f in funde if f.stand == "verworfen"]
         n = max(len(dict.fromkeys(a.pfad for a in gesehen)), 0 if rest else self.dateien)
         t = [f"## {titel}: {u.titel}"]
+        if u.pr:
+            t.append(prpruefung.kopf(u.pr))
+            self.a.pr_funde = {"pr": u.pr, "funde": gut, "modell": self.a.settings["model"]}
         if gut:
             je = ", ".join(f"{sum(f.schwere == s for f in gut)} {sprache.t(s)}" for s in RANG if any(f.schwere == s for f in gut))
             t.append(sprache.t("**{0} {1}** ({2}) – in einem zweiten Durchgang am Code nachgeprüft.", len(gut), 'Fund' if len(gut) == 1 else 'Funde', je))
@@ -1007,8 +1014,10 @@ class Pruefung:
             t.append(fuss)
         t.append(sprache.t("Angesehen: {0} {1}, {2} Modellaufrufe. Es wurde nichts geändert. ", n, 'Datei' if n == 1 else 'Dateien', self.aufrufe)
                  + (sprache.t("Ein Modell übersieht Lücken – „keine Funde“ heißt nicht, dass der Code sicher ist.")
-                    if self.sicherheit else sprache.t("Zum Beheben z. B. schreiben: „Behebe Fund 1“.") if gut or offen else
+                    if self.sicherheit else "" if u.pr else sprache.t("Zum Beheben z. B. schreiben: „Behebe Fund 1“.") if gut or offen else
                     sprache.t("Zum Beheben z. B. schreiben: „Behebe die Meldungen der Prüfprogramme“.") if self.gemeldet else ""))
+        if u.pr:
+            t.append(prpruefung.fuss(u.pr, gut + offen))
         return "\n\n".join(x.strip() for x in t if x.strip())
 
 
@@ -1035,7 +1044,7 @@ def auftrag(agent, tid: str, shown: str, cmd: dict, fest=None) -> None:
             raise BackendError(sprache.t("Kein Modell ausgewählt."))
         bericht = fest() if fest else Pruefung(agent, tid, cmd, calls, tools).laufen()
         agent.history.append({"role": "user", "_turn": tid, "content": shown + (
-                              "\n[AI Code Assistant answered this itself, without you. Its report follows. Nothing was changed.]"
+                              "\n[AI Code Assistant answered this itself, without you. Its report follows. No file was changed.]"
                               if fest else
                               "\n[AI Code Assistant did this review itself, step by step. Its report follows. "
                               "Findings under „Nicht nachgeprüft“ are unconfirmed. Nothing was changed.]")})
