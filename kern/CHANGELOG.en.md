@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.35.0 – December 28, 2026
+
+**New**
+- **SAP as a plugin:** the checks and rules for SQLScript (also in AMDP methods) and UI5 are now the plugin "SAP" under Settings › Plugins and can be turned off there. Turned on, they work as before. ABAP follows in the next version and until then keeps running regardless of the switch.
+
 ## 0.34.0 – December 28, 2026
 
 **New**

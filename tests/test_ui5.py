@@ -13,8 +13,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import compare, lint, nachschlagen as n, ui5, werkzeuge  # noqa: E402
+from kern import compare, lint, nachschlagen as n, plugins, werkzeuge  # noqa: E402
 from kern.agent import Agent  # noqa: E402
+from kern.plugins.sap import ui5  # noqa: E402
 from kern.project import Project  # noqa: E402
 from test_core import FakeBackend, settings  # noqa: E402
 
@@ -313,8 +314,9 @@ def test_linter_of_the_project_needs_trust(app, monkeypatch):
         {"ruleId": "no-globals", "severity": 2, "line": 1, "message": "neu"}, {"ruleId": "no-globals", "severity": 2, "line": 9, "message": "alt"},
         {"ruleId": "x", "severity": 1, "line": 1, "message": "Warnung"}]}]))
     aend = {"webapp/C.controller.js": (None, "a\n")}
-    assert lint.lint_ui5(app, aend, {"webapp/C.controller.js": {1}}) is None
-    name, funde = lint.lint_ui5(app, aend, {"webapp/C.controller.js": {1}}, trust_project=True)
+    zeilen = {"webapp/C.controller.js": {1}}
+    assert plugins.pruefer(app, aend, zeilen, False) == [] and plugins.pruefer(app, aend, zeilen, True, {"sap"}) == []
+    (name, funde), = plugins.pruefer(app, aend, zeilen, True)
     assert name == "ui5lint" and [f.msg for f in funde] == ["neu"]
 
 
