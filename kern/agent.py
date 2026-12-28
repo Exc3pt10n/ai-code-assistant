@@ -1915,7 +1915,7 @@ class Agent:
                     else "GitHub: not connected (the user can connect it in the settings).")
                    + ("\nGit: use git_status, git_diff and git_log to look at changes; git_commit, git_branch and "
                       "create_pull_request only when the user asks for a commit, branch or pull request (the user "
-                      "confirms each)." if (self.project.root / ".git").exists() else "")
+                      "confirms each). github_action comments on, closes or merges issues and pull requests, also only on request." if (self.project.root / ".git").exists() else "")
                    + ("\nBig project: for broad questions (where is X used, which files are affected, how does Y "
                       "work) call delegate_task – a helper with fresh memory searches and returns a short report, "
                       "so your memory stays free for the change." if self.native_tools
@@ -5342,7 +5342,7 @@ class Agent:
                             if r.ok and guard.GIT_ERLEDIGT.search(str(c["arguments"].get("command", ""))):
                                 acted = True             # gepusht, gemergt …: Der Auftrag ist umgesetzt, auch ohne Edit
                         if r.ok and c["name"] in ("github_create_repo", "github_clone", "git_commit", "git_branch",
-                                                  "create_pull_request"):
+                                                  "create_pull_request", "github_action"):
                             acted = True
                         if r.ok and c["name"] in ("edit_file", "write_file") \
                                 and (is_selftest_name(str(c["arguments"].get("path", "")))

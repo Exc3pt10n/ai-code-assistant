@@ -554,6 +554,64 @@ class GitHub:
         if (text := neu(alt)) != alt:
             self._req("PATCH", f"/repos/{full_name}/pulls/{number}", {"body": text})
 
+    # ---------- Kommentieren, schließen, mergen (jeder Schritt mit Rückfrage, siehe Toolbox.t_github_action) ----------
+    def vorgang(self, full_name: str, number: int) -> dict:
+        """Issue oder Pull-Request → {pr, number, title, state, merged, url}."""
+        if not re.fullmatch(r"[\w-][\w.-]*/[\w-][\w.-]*", full_name or ""):
+            raise GitHubError(sprache.t("Repository bitte als besitzer/name angeben."))
+        d, _ = self._req("GET", f"/repos/{full_name}/issues/{int(number)}")
+        pr = d.get("pull_request")
+        return {"pr": pr is not None, "number": d["number"], "title": d.get("title") or "", "state": d.get("state") or "",
+                "merged": bool((pr or {}).get("merged_at")), "url": d.get("html_url") or ""}
+
+    def pr_stand(self, full_name: str, number: int) -> dict:
+        """Was man vor dem Mergen wissen muss: Zweige, Stand (sha), Konflikte, Entwurf, Prüfungen, Art des Merges."""
+        p, _ = self._req("GET", f"/repos/{full_name}/pulls/{int(number)}")
+        repo, sha = p["base"].get("repo") or {}, p["head"]["sha"]
+        art = next((a for a, feld in (("merge", "allow_merge_commit"), ("squash", "allow_squash_merge"), ("rebase", "allow_rebase_merge"))
+                    if repo.get(feld)), "merge")
+        rot, offen, gruen = [], [], 0
+        try:
+            runs, seite = [], 1
+            while seite <= 5:
+                d, _ = self._req("GET", f"/repos/{full_name}/commits/{sha}/check-runs?per_page=100&page={seite}")
+                runs += d.get("check_runs") or []
+                if len(runs) >= (d.get("total_count") or 0) or not d.get("check_runs"):
+                    break
+                seite += 1
+            for r in runs:
+                if r.get("status") != "completed":
+                    offen.append(r["name"])
+                elif r.get("conclusion") in ("success", "neutral", "skipped"):
+                    gruen += 1
+                else:
+                    rot.append(r["name"])
+            s, _ = self._req("GET", f"/repos/{full_name}/commits/{sha}/status")
+            for x in s.get("statuses") or []:
+                if x.get("state") == "success":
+                    gruen += 1
+                else:
+                    (offen if x.get("state") == "pending" else rot).append(x.get("context") or "?")
+            bekannt = True
+        except GitHubError:
+            bekannt = False                             # ohne Recht auf die Prüfungen: sagen statt verschweigen
+        return {"sha": sha, "head": p["head"]["ref"], "base": p["base"]["ref"], "draft": bool(p.get("draft")),
+                "konflikt": p.get("mergeable") is False, "art": art, "rot": rot, "offen": offen, "gruen": gruen,
+                "bekannt": bekannt, "commits": p.get("commits") or 0}
+
+    def kommentieren(self, full_name: str, number: int, text: str) -> str:
+        d, _ = self._req("POST", f"/repos/{full_name}/issues/{int(number)}/comments", {"body": text})
+        return d.get("html_url") or ""
+
+    def schliessen(self, full_name: str, number: int, grund: str = "") -> None:
+        self._req("PATCH", f"/repos/{full_name}/issues/{int(number)}",
+                  {"state": "closed", **({"state_reason": grund} if grund else {})})
+
+    def mergen(self, full_name: str, number: int, sha: str, art: str) -> str:
+        """Genau den Stand mergen, den der Nutzer bestätigt hat: Kam inzwischen etwas dazu, lehnt GitHub ab."""
+        d, _ = self._req("PUT", f"/repos/{full_name}/pulls/{int(number)}/merge", {"sha": sha, "merge_method": art})
+        return str(d.get("sha") or "")[:7]
+
     def _new_branch_name(self, root: Path, message: str) -> str:
         from . import zweigname
         da = set(self._git(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes/origin"], root).split())

@@ -3511,6 +3511,24 @@ function handle(ev) {
           ${ev.body ? T`<div class="explain">Beschreibung:</div>${klarBox(ev.body)}` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Hochladen und öffnen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "github_action") {
+        const m = ev.action === "merge", art = ev.pr ? T("Pull-Request") : "Issue";
+        const heikel = m && ((ev.rot || []).length || (ev.offen || []).length || !ev.bekannt);
+        c.dataset.what = `#${ev.number}`;
+        if (heikel) c.classList.add("risky");
+        const kopf = m ? T`Pull-Request #${ev.number} mergen?` : ev.action === "close" ? T`${art} #${ev.number} schließen?` : T`${art} #${ev.number} kommentieren?`;
+        const pruef = !m ? "" : !ev.bekannt ? T("Die Prüfungen ließen sich nicht abrufen.")
+          : (ev.rot || []).length ? T`Rote Prüfungen: ${ev.rot.map(klar).join(", ")}`
+          : (ev.offen || []).length ? T`Noch nicht fertige Prüfungen: ${ev.offen.map(klar).join(", ")}`
+          : ev.gruen ? T`Alle ${ev.gruen} Prüfungen sind grün.` : T("Für diesen Stand gibt es keine Prüfungen.");
+        c.innerHTML = T`<div class="card-title">${ic(m ? "upload" : "info")} ${kopf}</div>
+          <div style="margin-top:6px"><b>${klar(ev.title)}</b></div>
+          <div class="explain">In <b>${klar(ev.repo)}</b>, mit deinem GitHub-Konto. ${m ? "" : T("Auf GitHub sehen das alle, die das Repository sehen.")}</div>
+          ${m ? T`<div class="explain">Zweig <code>${klar(ev.head)}</code> → <code>${klar(ev.base)}</code>, Stand <code>${klar(ev.sha)}</code>, Art: ${klar(ev.art)}. Das lässt sich nicht einfach zurücknehmen und kann eine Veröffentlichung auslösen.</div>
+          <div class="explain${heikel ? " warn" : ""}">${heikel ? ic("alert") : ""} ${pruef}</div>` : ""}
+          ${ev.text ? klarBox(ev.text) : ""}
+          <div class="card-actions"><button class="btn ${heikel ? "" : "primary"}" data-a="ja">${m ? (heikel ? T("Trotzdem mergen") : T("Mergen")) : ev.action === "close" ? T("Schließen") : T("Kommentar senden")}</button>
+          <button class="btn ${heikel ? "primary" : "danger"}" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "github_secrets") {
         c.classList.add("risky");
         c.innerHTML = T`<div class="card-title">${ic("shield")} Mögliche Zugangsdaten gefunden – öffentliches Repo <b>${klar(ev.name)}</b></div>
