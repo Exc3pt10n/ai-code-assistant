@@ -841,7 +841,7 @@ function openModal(html) {
 function closeModal() {
   if ($("modal").hidden) return;
   $("modal").hidden = true;
-  $("modalCard").classList.remove("wide", "shot");
+  $("modalCard").classList.remove("wide", "shot", "mehrere");
   if (toast._warnung) $("toast").hidden = true;         // „Noch nicht gespeichert“ gilt nicht mehr
   toast._warnung = false;
   // Aus einem Menü geöffnet: Der Eintrag ist weg, sein Knopf nicht
@@ -3033,7 +3033,7 @@ function workOpen(t) {
 function workReopen(t) {
   // Ist der letzte Block direkt darüber, geht es darin weiter (statt eines neuen Blocks pro Rückfrage)
   const w = t.work;
-  if (!w || !w.done || w.box !== t.el.lastElementChild) return null;
+  if (!w || !w.done || w.box !== galerie.letzter(t)) return null;
   w.done = false;
   w.box.classList.add("running");
   w.box.querySelector(".work-icon").innerHTML = "";
@@ -3412,18 +3412,10 @@ function handle(ev) {
       break;
     }
     case "page_view": {
-      // H4: Foto der angesehenen Webseite – im Chat klein, per Klick groß
+      // H4: Foto der angesehenen Webseite – im Chat klein, mehrere als Galerie, per Klick groß (galerie.js)
       const t = turnCtx(ev.turn);
       workClose(t);
-      const c = el("div", "card page-view");
-      c.innerHTML = T`<div class="card-title">${ic("globe")}<span class="pv-title">${esc(ev.title || ev.url)}</span></div>
-        <button type="button" class="pv-shot" title="Groß anzeigen"><img src="${esc(attUrl(ev.attachment))}" alt="Bildschirmfoto von ${esc(ev.url)}"></button>
-        <div class="explain"><code>${esc(ev.url)}</code> · ${esc(String(ev.width))} Pixel breit · ${esc(ev.summary || "")}</div>`;
-      const b = c.querySelector(".pv-shot"), img = b.querySelector("img");
-      img.onload = () => scrollDown();
-      img.onerror = () => { b.replaceWith(el("div", "explain", T("Das Foto ist nicht mehr gespeichert."))); };
-      b.onclick = () => bildGross(ev.title || ev.url, img.src, img.alt);
-      t.el.appendChild(c);
+      galerie.seite(t, ev);
       setThinking(t, true);
       scrollDown();
       break;
@@ -4916,36 +4908,10 @@ function attChip(a, removable) {
     ${removable ? T`<button class="att-x" aria-label="Anhang entfernen" title="Entfernen">×</button>` : ""}</div>`;
 }
 
-// Bild groß im Dialog: ganz sichtbar, sehr hohe auf Fensterbreite zum Scrollen; größere per Klick oder Knopf in Originalgröße
-function bildGross(titel, src, alt) {
-  openModal(T`<h2>${esc(titel)}</h2><div class="shot-box"><img src="${esc(src)}" alt="${esc(alt)}"></div>
-    <div class="modal-actions"><button class="btn" id="pvZoom" hidden>Originalgröße</button><button class="btn primary" id="pvClose">Schließen</button></div>`);
-  const card = $("modalCard"), box = card.querySelector(".shot-box"), img = box.querySelector("img"), zoom = $("pvZoom");
-  card.classList.add("shot");
-  const pruefen = () => {
-    box.classList.toggle("ganz", img.clientHeight < 1.5 * box.clientHeight);
-    zoom.hidden = !img.naturalWidth || img.naturalWidth <= img.clientWidth + 1; box.classList.toggle("zoombar", !zoom.hidden);
-  };
-  img.onload = pruefen;
-  if (img.complete) pruefen();
-  const umschalten = (x, y) => {
-    const voll = box.classList.toggle("voll");
-    zoom.textContent = voll ? T("An Fenster anpassen") : T("Originalgröße");
-    if (voll) {      // die angeklickte Stelle in die Mitte holen
-      box.scrollLeft = x * img.clientWidth - box.clientWidth / 2;
-      box.scrollTop = y * img.clientHeight - box.clientHeight / 2;
-    }
-  };
-  zoom.onclick = () => umschalten(0, 0);
-  img.onclick = (e) => { if (!zoom.hidden) umschalten(e.offsetX / img.clientWidth, e.offsetY / img.clientHeight); };
-  $("pvClose").onclick = closeModal;
-  $("pvClose").focus({ preventScroll: true });
-}
-
 function attKlick(row) {
   row.querySelectorAll(".att-shot").forEach((b) => b.onclick = () => {
-    const name = b.closest(".att-chip").title;
-    bildGross(name, b.querySelector("img").src, name);
+    const alle = [...row.querySelectorAll(".att-shot")];      // erst jetzt: nicht ladbare Bilder sind schon ersetzt
+    bildGross(alle.map((x) => { const name = x.closest(".att-chip").title; return { titel: name, alt: name, src: x.querySelector("img").src }; }), alle.indexOf(b));
   });
 }
 

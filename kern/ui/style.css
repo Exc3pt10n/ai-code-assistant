@@ -178,7 +178,7 @@ pre.klartext { margin: 8px 0 4px; max-height: 320px; overflow: auto; padding: 8p
 .form-row { display: grid; grid-template-columns: 200px 1fr; gap: 10px; align-items: center; margin: 10px 0; font-size: 14px; }
 .form-row input, .form-row select { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
 .form-help { grid-column: 2; font-size: 12px; color: var(--muted); margin-top: -6px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .browser-path { display: flex; gap: 6px; margin-bottom: 10px; }
 .browser-path input { flex: 1; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font-family: var(--mono); font-size: 13px; }
 .dir-list { border: 1px solid var(--border); border-radius: 10px; max-height: calc(46 * var(--vh)); overflow: auto; }
@@ -1329,7 +1329,16 @@ button.env-klick:focus-visible { outline: 2px solid var(--accent); outline-offse
 .pv-shot { display: block; max-width: 100%; margin: 10px 0 6px; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: #fff; cursor: zoom-in; }
 .pv-shot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pv-shot img { display: block; max-width: 100%; max-height: 320px; }
-.page-view .explain code { word-break: break-all; }
+.page-view .explain code, .shot-info code { word-break: break-all; }
+.pv-zahl { flex: none; margin-left: auto; color: var(--muted); font-weight: 400; font-size: 13px; }
+.pv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px 10px; margin-top: 10px; }
+.pv-tile { display: block; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: zoom-in; }
+.pv-tile img { display: block; box-sizing: border-box; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; margin-bottom: 5px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.pv-tile:hover img { border-color: var(--accent); }
+.pv-tile:focus-visible { outline: none; }
+.pv-tile:focus-visible img { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pv-tile span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-info { color: var(--muted); font-size: 12px; }
 .modal-card.shot { width: fit-content; max-width: 100%; max-height: calc(94 * var(--vh)); display: flex; flex-direction: column; }
 .modal-card.shot > :not(.shot-box) { flex: none; }
 .modal-card.shot h2 { overflow-wrap: anywhere; }
@@ -1338,6 +1347,19 @@ button.env-klick:focus-visible { outline: 2px solid var(--accent); outline-offse
 .shot-box.zoombar img { cursor: zoom-in; }
 .shot-box.ganz img { max-height: calc(94 * var(--vh) - 154px); }
 .shot-box.voll img { max-width: none; max-height: none; cursor: zoom-out; }
+/* Beim Blättern bleibt der Dialog gleich groß, damit die Knöpfe nicht unter der Maus wegspringen */
+.modal-box:has(.modal-card.mehrere) { width: min(1320px, 100%); }
+.modal-card.shot.mehrere { width: 100%; height: calc(94 * var(--vh)); }
+.modal-card.mehrere h2, .mehrere .shot-info { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal-card.shot .shot-info { margin: -8px 0 10px; }
+.mehrere .shot-box { flex: 1; }
+.mehrere .shot-box img { margin: 0 auto; }
+.mehrere .shot-box.ganz img { max-height: 100%; }
+.mehrere .shot-box.voll img { max-height: none; }
+.shot-nav { display: flex; align-items: center; gap: 8px; margin-right: auto; white-space: nowrap; }
+#pvPos { min-width: 62px; text-align: center; font-variant-numeric: tabular-nums; }
+#pvPrev .ic { transform: rotate(90deg); }
+#pvNext .ic { transform: rotate(-90deg); }
 /* I2: geplante Aufträge */
 .gp-dot { margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
 .gp-dot[hidden], .gp-when [hidden], .gp-days[hidden] { display: none; }

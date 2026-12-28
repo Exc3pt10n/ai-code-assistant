@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.31.3 – December 28, 2026
+
+**Improved**
+- **Several screenshots as a gallery:** When AICA looks at several pages in one task, the screenshots are now together in one card instead of one below the other. Each picture shows its address, width and result.
+- **Browse the large picture:** Use the buttons or the left and right arrow keys to go through all screenshots of the task. This also works for several pictures you attached yourself.
+
 ## 0.31.1 – December 28, 2026
 
 **Improved**

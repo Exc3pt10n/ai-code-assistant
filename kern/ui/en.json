@@ -775,6 +775,7 @@
  "Bildschirmfoto von {0}": "Screenshot of {0}",
  "<code>{0}</code> · {1} Pixel breit · {2}": "<code>{0}</code> · {1} pixels wide · {2}",
  "Das Foto ist nicht mehr gespeichert.": "The picture is no longer stored.",
+ "{0} Screenshots": "{0} screenshots",
  "{0} AI Code Assistant möchte ein neues GitHub-Repository anlegen": "{0} AI Code Assistant wants to create a new GitHub repository",
  "und den Ordner <code>{0}</code> dorthin hochladen.": "and upload the folder <code>{0}</code> to it.",
  "Anlegen und hochladen": "Create and upload",
