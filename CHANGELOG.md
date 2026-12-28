@@ -2,11 +2,22 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.30.99 – 28.12.2026
+## 0.30.97 – 28.12.2026
 
 **Neu**
 - **Kosten je Chat:** Arbeitest du mit einem Cloud-Modell von Ollama, steht neben dem Guthaben, was dieser Chat bisher gekostet hat. Einzelheiten zeigt ein Klick darauf oder rechts der Bereich „Umgebung“: Anfragen, gelesene und geschriebene Token. Was ein einzelner Auftrag gekostet hat, steht im Hinweis zur Zeitangabe unter der Antwort.
 - **Grenzen:** Ollama nennt keine Kosten je Anfrage. Der Betrag ist deshalb aus den Token und Ollamas Preisliste geschätzt. Bestehende Chats zählen erst ab dieser Version mit. Bei Tarifen mit Sitzungs- und Wochengrenze erscheinen nur Token, weil dort nicht in Dollar abgerechnet wird.
+
+## 0.30.96 – 28.12.2026
+
+**Behoben**
+- **Screenshots vergrößern:** Ein Klick auf einen Screenshot öffnet ihn jetzt groß, im Chat und schon vor dem Absenden am Eingabefeld. Passt das Bild nicht ganz ins Fenster, zeigt ein zweiter Klick die Originalgröße, sehr hohe Bilder lassen sich scrollen. Das gilt auch für Fotos angesehener Webseiten.
+
+## 0.30.95 – 28.12.2026
+
+**Neu**
+- **Pull-Requests als Link:** Nennt AI Code Assistant einen Pull-Request, etwa „PR 12“, „PRs #12 und #13“ oder eine Nummer in einer Tabelle mit der Spalte „PR“, öffnet ein Klick ihn auf GitHub. Das gilt auch für ältere Unterhaltungen und für Meldungen der App.
+- **Das richtige Repository:** Es zählt das Repository des Projekts oder das, um das es im Auftrag geht. Kommen mehrere in Frage, bleibt die Nummer normaler Text.
 
 ## 0.30.94 – 28.12.2026
 

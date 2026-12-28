@@ -2,11 +2,22 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.30.99 – December 28, 2026
+## 0.30.97 – December 28, 2026
 
 **New**
 - **Cost per chat:** When you work with an Ollama cloud model, the cost of this chat so far is shown next to your credit. Click it or open “Environment” on the right for details: requests, tokens read and written. The cost of a single task is in the tooltip of the time shown below the answer.
 - **Limits:** Ollama does not report a cost per request, so the amount is estimated from the tokens and Ollama's price list. Existing chats are only counted from this version on. Plans with session and weekly limits show tokens only, because they are not billed in dollars.
+
+## 0.30.96 – December 28, 2026
+
+**Fixed**
+- **Enlarge screenshots:** Clicking a screenshot now opens it large, in the chat and already at the input field before you send it. If the image is too large for the window, a second click shows the original size, and very tall images can be scrolled. This also works for pictures of viewed web pages.
+
+## 0.30.95 – December 28, 2026
+
+**New**
+- **Pull requests as links:** When AI Code Assistant mentions a pull request, such as “PR 12”, “PRs #12 and #13” or a number in a table with a “PR” column, a click opens it on GitHub. This also works in older chats and in messages from the app.
+- **The right repository:** The project's repository counts, or the one the task is about. If more than one is possible, the number stays plain text.
 
 ## 0.30.94 – December 28, 2026
 

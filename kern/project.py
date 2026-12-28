@@ -672,6 +672,9 @@ def git_info(root: Path) -> dict | None:
                 info["remote"] = _strip_credentials(url)
                 m = re.search(r"github\.com[:/]+([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
                 info["github"] = m.group(1) if m else None
+                if m:                                              # Fork: Pull-Requests liegen meist im Original
+                    up = gitsicher.run(["remote", "get-url", "upstream"], root, text=True, timeout=5)
+                    info["upstream"] = up.returncode == 0 and up.stdout.strip() not in ("", url)
                 push = gitsicher.push_anzeige(Path(root), br)      # lädt es woandershin hoch, als es abruft?
                 info["push"] = push["ziele"] if push["anders"] else []
                 ab = gitsicher.run(["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], root, text=True, timeout=5)

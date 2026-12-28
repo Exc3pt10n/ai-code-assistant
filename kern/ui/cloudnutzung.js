@@ -33,7 +33,7 @@ const cloudNutzung = (() => {
         if (k.ohne_cache) h.push(T("Dein Ollama meldet nicht, was es sich gemerkt hat. Der echte Betrag ist deshalb meist niedriger."));
       }
     }
-    if (k.kosten_teil) h.push(T("Was vor Version 0.30.99 angefallen ist, wurde nicht mitgezählt."));
+    if (k.kosten_teil) h.push(T("Was vor Version 0.30.97 angefallen ist, wurde nicht mitgezählt."));
     return h;
   }
 

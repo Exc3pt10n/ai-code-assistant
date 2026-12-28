@@ -1,4 +1,4 @@
-"""0.30.99: Kosten je Unterhaltung bei Modellen der Ollama-Cloud."""
+"""0.30.97: Kosten je Unterhaltung bei Modellen der Ollama-Cloud."""
 import datetime
 import json
 
