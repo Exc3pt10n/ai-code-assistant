@@ -6,7 +6,11 @@ Je Datei wird einmal herausgezogen (und nach Inhalts-Hash gecacht wie die Übers
 * eigene Deklarationen und Namensraum/Paket.
 
 Daraus entsteht ein Rückwärts-Index „Datei → direkt abhängige Stellen“. Python und JavaScript/TypeScript werden
-gründlich ausgewertet (Python über `ast`), C#, Java/Kotlin und Go über einfache Import-Muster.
+gründlich ausgewertet (Python über `ast`), C#, Java/Kotlin und Go über einfache Import-Muster. PHP, SQL und ABAP kennen
+Namen, die im ganzen Projekt gelten: Dort zählt die Verwendung des Namens. Tabellen findet der Index auch in den
+SQL-Texten anderer Sprachen.
+Je Name steht außerdem dabei, in welcher eigenen Funktion oder Klasse er benutzt wird („von“). Daraus baut wirkung.py
+ganze Ketten.
 Die Rückwärts-Kanten werden nur neu berechnet, wenn sich das Projekt geändert hat (Project.version); gelesen
 werden dabei nur Dateien, deren Inhalt noch nicht im Cache ist.
 """
@@ -22,11 +26,16 @@ from pathlib import Path
 
 LANGS = {".py": "py", ".pyi": "py",
          ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js", ".ts": "js", ".tsx": "js", ".mts": "js", ".cts": "js",
-         ".cs": "cs", ".java": "java", ".kt": "java", ".kts": "java", ".go": "go"}
+         ".cs": "cs", ".java": "java", ".kt": "java", ".kts": "java", ".go": "go",
+         ".php": "php", ".abap": "abap", ".asddls": "abap",
+         ".sql": "sql", ".hdbprocedure": "sql", ".hdbfunction": "sql", ".hdbtablefunction": "sql", ".hdbview": "sql",
+         ".hdbtable": "sql"}
+GLOBAL = ("php", "sql", "abap")         # Sprachen, in denen ein Name ohne Import im ganzen Projekt gilt
 JS_EXTS = ("", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts",
            "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs")
 MAX_REFS = 400          # Bezüge je Datei (C#/Java: großgeschriebene Namen) – mehr bringt nichts
-CACHE_VERSION = 1
+MAX_VON = 40            # Funktionen je Name
+CACHE_VERSION = 2
 
 
 def lang_of(rel: str) -> str | None:
@@ -38,13 +47,84 @@ def lang_of(rel: str) -> str | None:
 _RANK = {"calls": 0, "subclasses": 0, "creates": 0, "uses": 1}
 
 
-def _add_ref(refs: dict, key: str, line: int, kind: str):
+def _add_ref(refs: dict, key: str, line: int, kind: str, hoechstens: int = MAX_REFS):
     cur = refs.get(key)
     if cur is None:
-        if len(refs) < MAX_REFS:
+        if len(refs) < hoechstens:
             refs[key] = [line, kind]
     elif (_RANK[kind], line) < (_RANK[cur[1]], cur[0]):
         refs[key] = [line, kind]
+
+
+def _add_von(von: dict, key: str, block: str):
+    liste = von.setdefault(key, [])
+    if block not in liste and len(liste) < MAX_VON:
+        liste.append(block)
+
+
+# Anfang einer Deklaration auf oberster Ebene, je Sprache. Der Block reicht bis zur nächsten oder bis zur schließenden
+# Klammer in derselben Einrückung.
+_BLOCK_RE = {
+    "py": re.compile(r"^(?:async\s+)?(?:def|class)\s+(\w+)"),          # nur für Tabellen in Zeichenketten, sonst `ast`
+    "js": re.compile(r"^(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?"
+                     r"(?:function\b\*?|class|const|let|var|interface|type|enum)\s+([A-Za-z_$][\w$]*)"),
+    "php": re.compile(r"^[ \t]*(?:(?:abstract|final|readonly)\s+)*(?:class|interface|trait|enum|function)\s+&?(\w+)", re.I),
+    "go": re.compile(r"^(?:func\s+(?:\([^()]*\)\s*)?|type\s+|var\s+|const\s+)(\w+)"),
+    "java": re.compile(r"^[ \t]*(?:[a-z]+\s+)*(?:class|interface|struct|enum|record|object)\s+([A-Z]\w*)"),
+    "sql": re.compile(r"^[ \t]*(?:CREATE\s+(?:OR\s+(?:REPLACE|ALTER)\s+)?)?(?:(?:COLUMN|ROW|TEMP|TEMPORARY|GLOBAL\s+TEMPORARY|"
+                      r"MATERIALIZED|UNIQUE)\s+)?(?:PROCEDURE|PROC|FUNCTION|VIEW|TABLE|TRIGGER)\s+(?:IF\s+NOT\s+EXISTS\s+)?"
+                      r"([\w\".\[\]`:]+)", re.I),
+}
+_BLOCK_RE["cs"] = _BLOCK_RE["java"]
+
+
+def bloecke(lang: str, code: str) -> list[tuple[int, int, str]]:
+    """[(erste Zeile, letzte Zeile, Name)] der Deklarationen auf oberster Ebene; Methoden gehören zu ihrer Klasse."""
+    pat = _BLOCK_RE.get(lang)
+    if not pat:
+        return []
+    zeilen, out, offen = code.split("\n"), [], None        # offen: (Zeile, Einrückung, Name)
+    for i, z in enumerate(zeilen, 1):
+        if len(z) > 2000 or not z.strip():
+            continue
+        ein = len(z) - len(z.lstrip())
+        if offen and ein <= offen[1] and i > offen[0] and z.lstrip()[:1] in "})" and lang != "sql":
+            out.append((offen[0], i, offen[2]))
+            offen = None
+            continue
+        m = pat.match(z)
+        if m and (offen is None or ein <= offen[1]):
+            if offen:
+                out.append((offen[0], i - 1, offen[2]))
+            name = m.group(1)
+            offen = (i, ein, sql_name(name) if lang == "sql" else name)
+            if lang != "sql" and (z.rstrip().endswith((";", "}")) and z.count("{") == z.count("}")):
+                out.append((i, i, offen[2]))
+                offen = None
+    if offen:
+        out.append((offen[0], len(zeilen), offen[2]))
+    return out
+
+
+def _von(code: str, namen, bl: list[tuple[int, int, str]], ueberspringen=frozenset(), gross_klein: bool = True) -> dict:
+    """Name → eigene Funktionen und Klassen, in denen er vorkommt („“ = außerhalb davon)."""
+    von: dict[str, list[str]] = {}
+    suche = {n if gross_klein else n.lower(): n for n in namen}
+    if not suche:
+        return von
+    anfang = [b[0] for b in bl]
+    for i, z in enumerate(code.split("\n"), 1):
+        if i in ueberspringen or len(z) > 2000:
+            continue
+        for wort in set(re.findall(r"[A-Za-z_$][\w$]*", z)):
+            n = suche.get(wort if gross_klein else wort.lower())
+            if n is None:
+                continue
+            k = bisect_left(anfang, i + 1) - 1
+            block = bl[k][2] if k >= 0 and i <= bl[k][1] else ""
+            if block.lower() != n.lower():
+                _add_von(von, n, block)
+    return von
 
 
 # ---------------------------------------------------------------- Python
@@ -104,6 +184,11 @@ def _py(text: str) -> dict:
             for local, orig in names:
                 if orig != "*":
                     bound[local] = "from"
+    spaet = set()                        # Importe, die beim Laden der Datei noch nicht laufen
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) or \
+                isinstance(node, ast.If) and "TYPE_CHECKING" in ast.dump(node.test):
+            spaet |= {n.lineno for n in ast.walk(node) if isinstance(n, (ast.Import, ast.ImportFrom))}
     dec = []
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -112,6 +197,18 @@ def _py(text: str) -> dict:
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             dec += [t.id for t in targets if isinstance(t, ast.Name)]
     refs: dict = {}
+    von: dict[str, list[str]] = {}
+    for oben in tree.body:
+        if isinstance(oben, (ast.Import, ast.ImportFrom)):
+            continue
+        ziele = oben.targets if isinstance(oben, ast.Assign) else [oben.target] if isinstance(oben, ast.AnnAssign) else []
+        block = getattr(oben, "name", "") or next((z.id for z in ziele if isinstance(z, ast.Name)), "")
+        for node in ast.walk(oben):
+            if isinstance(node, ast.Attribute) and (ch := _chain(node)) and ch[0] in bound:
+                _add_von(von, ".".join(ch[:2]), block)
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id != block:
+                if node.id in bound or node.id in dec:
+                    _add_von(von, node.id, block)
     if bound:
         def key(ch: list[str]) -> str:
             return ch[0] if bound[ch[0]] == "from" else ".".join(ch[:4])
@@ -144,7 +241,7 @@ def _py(text: str) -> dict:
                     add(ch, node.lineno, "uses")
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and bound.get(node.id) == "from":
                 _add_ref(refs, node.id, node.lineno, "uses")
-    return {"imp": imp, "ref": refs, "dec": dec, "ns": ""}
+    return {"imp": imp, "ref": refs, "dec": dec, "ns": "", "von": von, "spaet": sorted(spaet), **_sql_im_code(text, "py")}
 
 
 # ---------------------------------------------------------------- JavaScript / TypeScript
@@ -224,7 +321,11 @@ def _js(text: str) -> dict:
                     "calls" if call else "uses")
             k = f"{local}.{attr}" if bound[local] == "*mod" and attr else local
             _add_ref(refs, k, ln, kind)
-    return {"imp": imp, "ref": refs, "dec": dec, "ns": ""}
+    code = _strip_comments(text)
+    bl = bloecke("js", code)
+    spaet = [m.start() for m in re.finditer(r"^[ \t]*import\s+type\b|^[ \t]+[^\n]*\brequire\(", text, re.M)]
+    return {"imp": imp, "ref": refs, "dec": dec, "ns": "", "von": _von(code, set(bound) | {b[2] for b in bl}, bl, import_lines),
+            "spaet": sorted({line_of(p) for p in spaet}), **_sql_im_code(text, "js")}
 
 
 # ---------------------------------------------------------------- C#, Java/Kotlin (einfache Muster)
@@ -279,8 +380,9 @@ def _java(text: str) -> dict:
             pkg, _, name = spec.rpartition(".")
             imp.append([ln, pkg, 0, [[name, name]]])
     dec = list(dict.fromkeys(_TYPE_DECL_RE.findall(code)))
-    return {"imp": imp, "ref": _caps_refs(code, set(dec), import_lines), "dec": dec,
-            "ns": ns.group(1) if ns else ""}
+    refs = _caps_refs(code, set(dec), import_lines)
+    return {"imp": imp, "ref": refs, "dec": dec, "ns": ns.group(1) if ns else "",
+            "von": _von(code, set(refs) | set(dec), bloecke("java", code), import_lines), **_sql_im_code(text, "java")}
 
 
 def _cs(text: str) -> dict:
@@ -292,8 +394,9 @@ def _cs(text: str) -> dict:
         import_lines.add(ln)
         imp.append([ln, m.group(1), 0, [["*", "*"]]])
     dec = list(dict.fromkeys(_TYPE_DECL_RE.findall(code)))
-    return {"imp": imp, "ref": _caps_refs(code, set(dec), import_lines), "dec": dec,
-            "ns": ns.group(1) if ns else ""}
+    refs = _caps_refs(code, set(dec), import_lines)
+    return {"imp": imp, "ref": refs, "dec": dec, "ns": ns.group(1) if ns else "",
+            "von": _von(code, set(refs) | set(dec), bloecke("cs", code), import_lines), **_sql_im_code(text, "cs")}
 
 
 # ---------------------------------------------------------------- Go
@@ -321,7 +424,177 @@ def _go(text: str) -> dict:
             _add_ref(refs, f"{local}.{m.group(1)}", line_of(m.start()), kind)
     dec = re.findall(r"^func\s+(?:\([^()]*\)\s*)?([A-Z]\w*)", code, re.M)
     dec += re.findall(r"^(?:type|var|const)\s+([A-Z]\w*)", code, re.M)
-    return {"imp": imp, "ref": refs, "dec": list(dict.fromkeys(dec)), "ns": pkg.group(1) if pkg else ""}
+    von = _von(code, {n for _ln, _p, a in specs for n in [a or _p.rstrip("/").rsplit("/", 1)[-1]]} | set(dec), bloecke("go", code))
+    return {"imp": imp, "ref": refs, "dec": list(dict.fromkeys(dec)), "ns": pkg.group(1) if pkg else "", "von": von,
+            **_sql_im_code(text, "go")}
+
+
+# ---------------------------------------------------------------- PHP
+_PHP_IMP_RE = re.compile(r"""\b(?:include|require)(?:_once)?\b([^;'"\n]*)['"]([^'"\n]+\.(?:php|inc))['"]""")
+_PHP_USE_RE = re.compile(r"^use\s+(function\s+|const\s+)?([\w\\]+)(?:\s+as\s+(\w+))?\s*;", re.M)
+_PHP_USE_VIELE_RE = re.compile(r"^use\s+([\w\\]+)\\\{([^{}]*)\}\s*;", re.M)
+_PHP_WORT_RE = re.compile(r"(?<![\w$\\>:])\\?([A-Za-z_]\w*(?:\\\w+)*)\s*(\(|::)?")
+_PHP_TEXT_RE = re.compile(r"""(['"])\\?([A-Za-z_][\w\\]*)(?:::\w+)?\1""")
+_PHP_KEIN_NAME = set("if while for foreach switch match return echo print and or xor not isset empty unset list array include include_once "
+                     "require require_once exit die function fn catch elseif else do as new use namespace class interface trait enum extends "
+                     "implements instanceof static self parent public private protected abstract final const global throw try finally yield "
+                     "case default break continue true false null int string bool float void mixed iterable object callable never".split())
+
+
+def _php(text: str) -> dict:
+    code = _strip_php(text, texte=False)
+    mit_texten = _strip_php(text, texte=True)
+    line_of = _zeilen(code)
+    ns = re.search(r"^[ \t]*namespace\s+([\w\\]+)", code, re.M)
+    imp, import_lines = [], set()
+    for m in _PHP_USE_RE.finditer(code):
+        import_lines.add(ln := line_of(m.start()))
+        paket, _, name = m.group(2).lstrip("\\").rpartition("\\")
+        imp.append([ln, paket, 0, [[m.group(3) or name, name]]])
+    for m in _PHP_USE_VIELE_RE.finditer(code):
+        import_lines.add(ln := line_of(m.start()))
+        for teil in m.group(2).split(","):
+            voll, _, als = teil.strip().partition(" as ")
+            paket, _, name = f"{m.group(1)}\\{voll.strip()}".lstrip("\\").rpartition("\\")
+            if name:
+                imp.append([ln, paket, 0, [[als.strip() or name, name]]])
+    dateien = [[line_of(m.start()), m.group(2), 0, []] for m in _PHP_IMP_RE.finditer(mit_texten)]
+    bl = bloecke("php", code)
+    dec = list(dict.fromkeys(b[2] for b in bl))
+    refs: dict = {}
+    for i, z in enumerate(code.split("\n"), 1):
+        if i in import_lines or len(z) > 2000:
+            continue
+        for m in _PHP_WORT_RE.finditer(z):
+            name = m.group(1).rsplit("\\", 1)[-1]
+            davor = z[:m.start()].rstrip()
+            if name.lower() in _PHP_KEIN_NAME or re.search(r"\b(?:function|class|interface|trait|enum|const|namespace)\s*&?$", davor):
+                continue
+            kind = ("creates" if davor.endswith("new") else
+                    "subclasses" if re.search(r"\b(?:extends|implements)\b[\w\\, ]*$", davor) else
+                    "calls" if m.group(2) else "uses")
+            _add_ref(refs, name, i, kind, 4 * MAX_REFS)
+    texte = {}
+    for m in _PHP_TEXT_RE.finditer(mit_texten):              # add_action('init', 'mein_start')
+        name = m.group(2).rsplit("\\", 1)[-1]
+        texte.setdefault(name, line_of(m.start()))
+    for name, ln in texte.items():
+        if "_" in name or name[:1].isupper():
+            _add_ref(refs, name, ln, "uses", 4 * MAX_REFS)
+    return {"imp": imp, "datei": dateien, "ref": refs, "dec": dec, "ns": ns.group(1) if ns else "",
+            "von": _von(mit_texten, set(refs) | set(dec), bl, import_lines, gross_klein=False), **_sql_im_code(text, "php")}
+
+
+def _strip_php(text: str, texte: bool) -> str:
+    """Kommentare leeren (texte=False: auch Zeichenketten). `#[…]` ist ein Attribut, kein Kommentar."""
+    kette = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
+    pat = re.compile(kette + r"|//[^\n]*|#(?!\[)[^\n]*|/\*.*?\*/", re.S)
+    ende = text.rfind("*/")
+    kopf = text if ende >= 0 else text.replace("/*", "  ")
+
+    def ersatz(m: re.Match) -> str:
+        t = m.group(0)
+        if t[0] in "\"'":
+            return t if texte else t[0] + re.sub(r"[^\n]", " ", t[1:-1]) + t[-1]
+        return re.sub(r"[^\n]", " ", t)
+    return pat.sub(ersatz, kopf)
+
+
+# ---------------------------------------------------------------- SQL, auch in den Texten anderer Sprachen
+_SQL_NAME = r"[\"`\[]?[A-Za-z_#][\w$#]*[\"`\]]?(?:\.[\"`\[]?[A-Za-z_#][\w$#]*[\"`\]]?){0,2}"
+_SQL_REF_RE = re.compile(r"\b(FROM|JOIN|INTO|UPDATE|CALL|EXEC|EXECUTE|REFERENCES|TABLE|ON)\s+(" + _SQL_NAME + ")", re.I)
+_SQL_KOMMA_RE = re.compile(r"\s*(?:AS\s+)?(?:\w+\s*)?,\s*(" + _SQL_NAME + ")", re.I)
+_SQL_RUF_RE = re.compile(r"(?<![\w.])((?:\w+\.)?\w+)\s*\(")
+_SQL_VERB_RE = re.compile(r"\b(?:select|insert\s+into|update|delete\s+from|merge\s+into|call|exec|create\s+(?:table|view)|alter\s+table|"
+                          r"join)\b", re.I)
+_SQL_ART = {"CALL": "calls", "EXEC": "calls", "EXECUTE": "calls"}
+_TEXT_RE = re.compile(r'''"""(?:[^"]|"(?!""))*"""|\'\'\'(?:[^\']|\'(?!\'\'))*\'\'\'|`[^`]*`|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'''')
+
+
+def sql_name(roh: str) -> str:
+    """dbo.[Kunden] → Kunden: Schema und Anführungszeichen weg."""
+    return re.split(r"[.:]", roh.strip())[-1].strip("\"`[]")
+
+
+def _sql_refs(code: str, line_of, versatz: int, refs: dict, orte: list | None = None):
+    """orte: nimmt jede Fundstelle auf, (Name, Zeile); refs behält nur die erste."""
+    def merken(name: str, zeile: int, art: str):
+        _add_ref(refs, name, zeile, art)
+        if orte is not None:
+            orte.append((name, zeile))
+    for m in _SQL_REF_RE.finditer(code):
+        wort = m.group(1).upper()
+        davor = code[max(0, m.start() - 40):m.start()].upper()
+        if wort == "TABLE" and re.search(r"\bCREATE\s+(?:\w+\s+){0,2}$", davor) or wort == "ON" and "TRIGGER" not in davor and "INDEX" not in davor:
+            continue
+        merken(sql_name(m.group(2)), line_of(versatz + m.start()), _SQL_ART.get(wort, "uses"))
+        ende = m.end()
+        while wort == "FROM" and (k := _SQL_KOMMA_RE.match(code, ende)):
+            merken(sql_name(k.group(1)), line_of(versatz + k.start(1)), "uses")
+            ende = k.end()
+
+
+def _sql(text: str) -> dict:
+    code = _leeren(r"--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'", r"--[^\n]*|'(?:''|[^'])*'", text)
+    bl, line_of, refs = bloecke("sql", code), _zeilen(code), {}
+    dec = list(dict.fromkeys(b[2] for b in bl))
+    _sql_refs(code, line_of, 0, refs)
+    for m in _SQL_RUF_RE.finditer(code):
+        name = sql_name(m.group(1))
+        if name not in dec:
+            _add_ref(refs, name, line_of(m.start()), "calls")
+    return {"imp": [], "ref": refs, "dec": dec, "ns": "", "von": _von(code, set(refs) | set(dec), bl, gross_klein=False)}
+
+
+def _sql_im_code(text: str, lang: str) -> dict:
+    """Tabellen und Prozeduren in den Zeichenketten einer anderen Sprache. Ob es sie gibt, entscheidet erst der Index."""
+    if not _SQL_VERB_RE.search(text):
+        return {}
+    refs, dec, orte, line_of = {}, [], [], _zeilen(text)
+    for m in _TEXT_RE.finditer(text):
+        t = m.group(0)
+        if len(t) < 12 or not (_SQL_VERB_RE.search(t) or re.search(r"\b(?:FROM|JOIN|INTO)\s", t)):
+            continue
+        _sql_refs(t, line_of, m.start(), refs, orte)
+        dec += [b[2] for b in bloecke("sql", re.sub(r"^([\"'`]+)", lambda k: " " * len(k.group(1)), t))]
+    if not refs and not dec:
+        return {}
+    von: dict[str, list[str]] = {}
+    bl = bloecke(lang, text)
+    anfang = [b[0] for b in bl]
+    for name, zeile in orte:
+        k = bisect_left(anfang, zeile + 1) - 1
+        _add_von(von, name, bl[k][2] if k >= 0 and zeile <= bl[k][1] else "")
+    return {"sql": refs, "sqldec": list(dict.fromkeys(dec)), "sqlvon": von}
+
+
+# ---------------------------------------------------------------- ABAP
+_ABAP_NAME = r"/?[A-Za-z_][\w/]*"
+_ABAP_DEC_RE = re.compile(r"^[ \t]*(?:CLASS\s+(" + _ABAP_NAME + r")\s+DEFINITION(?!\s+(?:LOAD|DEFERRED|LOCAL))|INTERFACE\s+(" + _ABAP_NAME +
+                          r")(?!\s+(?:LOAD|DEFERRED))|FUNCTION\s+(" + _ABAP_NAME + r")|(?:REPORT|PROGRAM)\s+(" + _ABAP_NAME + r")|(?:DEFINE\s+)(?:ROOT\s+)?"
+                          r"(?:VIEW\s+(?:ENTITY\s+)?|TABLE\s+FUNCTION\s+|ABSTRACT\s+ENTITY\s+)(" + _ABAP_NAME + "))", re.M | re.I)
+_ABAP_REF = [
+    ("calls", re.compile(r"\bCALL\s+FUNCTION\s+'(" + _ABAP_NAME + ")'", re.I)),
+    ("calls", re.compile(r"\b(?:SUBMIT|INCLUDE)\s+(" + _ABAP_NAME + r")(?=[\s.])(?!\s+(?:TYPE|STRUCTURE)\b)", re.I)),
+    ("calls", re.compile(r"(?<![\w/-])(" + _ABAP_NAME + ")=>")),
+    ("creates", re.compile(r"\bNEW\s+(" + _ABAP_NAME + r")\(", re.I)),
+    ("creates", re.compile(r"\bCREATE\s+OBJECT\s+\S+\s+TYPE\s+(" + _ABAP_NAME + ")", re.I)),
+    ("subclasses", re.compile(r"\b(?:INHERITING\s+FROM|INTERFACES:?)\s+(" + _ABAP_NAME + ")", re.I)),
+    ("uses", re.compile(r"\b(?:TYPE\s+(?:REF\s+TO\s+|(?:STANDARD\s+|SORTED\s+|HASHED\s+)?TABLE\s+OF\s+(?:REF\s+TO\s+)?)?|LIKE\s+|"
+                         r"RAISING\s+|CATCH\s+|EXCEPTION\s+TYPE\s+|FROM\s+|JOIN\s+|INTO\s+|UPDATE\s+|MODIFY\s+|ASSOCIATION\s+(?:\[[^\]]*\]\s+)?TO\s+|"
+                         r"COMPOSITION\s+(?:\[[^\]]*\]\s+)?OF\s+)(" + _ABAP_NAME + ")", re.I)),
+]
+
+
+def _abap(text: str) -> dict:
+    code = re.sub(r"^\*[^\n]*|\"[^\n]*|//[^\n]*", lambda m: " " * len(m.group(0)), text, flags=re.M)
+    line_of, refs = _zeilen(code), {}
+    dec = list(dict.fromkeys(next(g for g in m.groups() if g).lower() for m in _ABAP_DEC_RE.finditer(code)))
+    for kind, pat in _ABAP_REF:
+        for m in pat.finditer(code):
+            if m.group(1).lower() not in dec:
+                _add_ref(refs, m.group(1).lower(), line_of(m.start()), kind)
+    return {"imp": [], "ref": refs, "dec": dec, "ns": "", "von": {n: dec[:1] or [""] for n in refs}}
 
 
 def _strip_comments_go(text: str) -> str:
@@ -329,7 +602,7 @@ def _strip_comments_go(text: str) -> str:
     return _leeren(r"//[^\n]*|/\*.*?\*/", r"//[^\n]*", text)
 
 
-_EXTRACT = {"py": _py, "js": _js, "java": _java, "cs": _cs, "go": _go}
+_EXTRACT = {"py": _py, "js": _js, "java": _java, "cs": _cs, "go": _go, "php": _php, "sql": _sql, "abap": _abap}
 
 
 def extract(rel: str, text: str) -> dict | None:
@@ -496,12 +769,46 @@ class DepIndex:
                                 if f.endswith(".go") and (f.rsplit("/", 1)[0] if "/" in f else "") == dir_:
                                     edge(f, rel, line, names)
                             break
+        self._link_global(edge, fileset)
         self.rev, self.ns_files, self.ns_users = rev, ns_files, ns_users
+
+    def _link_global(self, edge, fileset: set[str]):
+        """Kanten für PHP, SQL und ABAP: Wer benutzt einen Namen, den genau eine andere Datei anlegt?"""
+        wo: dict[tuple, dict[str, str]] = {}               # (Sprache, name klein) → {Datei: Name wie angelegt}
+        for rel, d in self.ex.items():
+            if d["lang"] in GLOBAL:
+                for n in d["dec"]:
+                    wo.setdefault((d["lang"], n.lower()), {})[rel] = n
+            for n in d.get("sqldec", ()):
+                wo.setdefault(("sql", n.lower()), {}).setdefault(rel, n)
+        if not wo:
+            return
+        for rel, d in self.ex.items():
+            lang, ordner = d["lang"], rel.rsplit("/", 1)[0] if "/" in rel else ""
+            for line, pfad, _lv, _n in d.get("datei", ()):
+                ziel = os.path.normpath(os.path.join(ordner, pfad.lstrip("/"))).replace("\\", "/")
+                treffer = [f for f in (ziel, pfad.lstrip("/")) if f in fileset] or \
+                    [f for f in fileset if f.endswith("/" + pfad.lstrip("./"))]
+                if treffer and (len(treffer) == 1 or treffer[0] == ziel):
+                    edge(treffer[0], rel, line, [])
+            woher = {local.lower(): (spec, orig) for _ln, spec, _lv, names in d["imp"] for local, orig in names} if lang == "php" else {}
+            for art, refs in ((lang, d["ref"] if lang in GLOBAL else {}), ("sql", d.get("sql") or {})):
+                for name, (line, _kind) in refs.items():
+                    paket, orig = woher.get(name.lower(), (None, name)) if art == "php" else (None, name)
+                    ziele = wo.get((art, orig.lower())) or {}
+                    if rel in ziele:
+                        continue
+                    if art == "php" and len(ziele) > 1 or paket is not None:
+                        ziele = {f: n for f, n in ziele.items() if self.ex[f]["ns"] == (d["ns"] if paket is None else paket)}
+                    if len(ziele) == 1 or art == "sql" and len(ziele) <= 3:      # Tabellen stehen oft im Schema und in Migrationen
+                        for f, n in ziele.items():
+                            edge(f, rel, line, [[name, n]])
 
     # ---------- Abfrage ----------
     def _describe(self, importer: str, line: int, names, target_dec: set[str], only: set[str] | None):
         """(Zeile, Beschreibung) der wichtigsten Verwendung in einer abhängigen Datei, oder None bei only-Filter."""
-        refs = self.ex.get(importer, {}).get("ref", {})
+        d = self.ex.get(importer, {})
+        refs = {**(d.get("sql") or {}), **d.get("ref", {})}
         found = []
         for local, orig in names:
             if orig == "*mod":
@@ -566,14 +873,27 @@ class DepIndex:
         return sorted(((f, ln, txt) for f, (ln, txt) in out.items()),
                       key=lambda x: (_is_test(x[0]), x[0]))
 
+    def benutzer(self, importer: str, rel: str, name: str) -> list[str]:
+        """Eigene Funktionen und Klassen von `importer`, die `name` aus `rel` benutzen („“ = außerhalb davon)."""
+        d = self.ex.get(importer) or {}
+        von, out = {**(d.get("sqlvon") or {}), **(d.get("von") or {})}, []
+        lokal = {(f"{lo}.{name}" if orig == "*mod" else lo) for f, _ln, names in self.rev.get(rel, ()) if f == importer
+                 for lo, orig in names if orig in ("*mod", "default") or orig.lower() == name.lower()} or {name}
+        for n in lokal:
+            treffer = von.get(n)
+            if treffer is None and "." in n:                   # nur Python führt modul.name getrennt, und nur zwei Teile
+                treffer = von.get(".".join(n.split(".")[:2]) if d.get("lang") == "py" else n.split(".")[0])
+            out += [b for b in treffer or () if b not in out]
+        return out or [""]
+
     def declared(self, rel: str) -> list[str]:
         self.build()
         return list((self.ex.get(rel) or {}).get("dec") or [])
 
 
 def _better(a: tuple[int, str], b: tuple[int, str]) -> bool:
-    ka = 1 if a[1].startswith("imports") else _RANK.get(a[1].split()[0], 1)
-    kb = 1 if b[1].startswith("imports") else _RANK.get(b[1].split()[0], 1)
+    ka = 2 if a[1].startswith("imports") else _RANK.get(a[1].split()[0], 1)
+    kb = 2 if b[1].startswith("imports") else _RANK.get(b[1].split()[0], 1)
     return ka < kb
 
 

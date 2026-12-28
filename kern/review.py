@@ -1017,8 +1017,9 @@ def passt(cmd: dict | None) -> bool:
     return bool(cmd and cmd.get("quelle") == "eingebaut" and cmd["name"] in NAMEN)
 
 
-def auftrag(agent, tid: str, shown: str, cmd: dict) -> None:
-    """Ganzer Auftrag `/review` oder `/security`: Ablauf, Verlauf, Messung und Abschluss wie bei run_turn."""
+def auftrag(agent, tid: str, shown: str, cmd: dict, fest=None) -> None:
+    """Ganzer Auftrag `/review` oder `/security`: Ablauf, Verlauf, Messung und Abschluss wie bei run_turn.
+    fest: liefert stattdessen einen fertigen Bericht ohne Modell (`/impact`)."""
     t_start, calls, tools, error, cp = time.perf_counter(), [], [], None, None
     agent.emit({"type": "turn_start", "turn": tid, "text": shown,
                 "command": {"name": cmd["name"], "quelle": cmd["quelle"]}})
@@ -1030,12 +1031,14 @@ def auftrag(agent, tid: str, shown: str, cmd: dict) -> None:
         if cp:
             agent.emit({"type": "savepoint", "turn": tid, "start": cp})        # G4: „Ab hier neu“
         agent.project.refresh()
-        if not agent.settings["model"]:
+        if not fest and not agent.settings["model"]:
             raise BackendError(sprache.t("Kein Modell ausgewählt."))
-        bericht = Pruefung(agent, tid, cmd, calls, tools).laufen()
-        agent.history.append({"role": "user", "_turn": tid, "content":
-                              shown + "\n[AI Code Assistant did this review itself, step by step. Its report follows. "
-                              "Findings under „Nicht nachgeprüft“ are unconfirmed. Nothing was changed.]"})
+        bericht = fest() if fest else Pruefung(agent, tid, cmd, calls, tools).laufen()
+        agent.history.append({"role": "user", "_turn": tid, "content": shown + (
+                              "\n[AI Code Assistant answered this itself from its project index. Its report follows. Nothing was changed.]"
+                              if fest else
+                              "\n[AI Code Assistant did this review itself, step by step. Its report follows. "
+                              "Findings under „Nicht nachgeprüft“ are unconfirmed. Nothing was changed.]")})
         agent._say(tid, bericht)
         agent._task_text = ""                                 # fertig: „weiter“ startet nicht dieselbe Prüfung neu
     except Cancelled:

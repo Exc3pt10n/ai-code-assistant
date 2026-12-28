@@ -75,6 +75,7 @@ Automatische Prüfungen, die das Modell nicht sieht, bewerten das Ergebnis.
 |---|---|
 | 🐙 **Git und GitHub** | Eigener Zweig je Aufgabe, Pull-Requests anlegen und beobachten |
 | 🔍 **Prüfen** | `/review` für Änderungen, `/security` für Sicherheitslücken |
+| 🔗 **Auswirkungen** | `/impact getUser` zeigt ohne Modell, was an einer Funktion hängt |
 | 🌙 **Geplante Aufträge** | Regelmäßig oder nachts, auf einem eigenen Zweig |
 | 🖼️ **Bilder und Dateien** | Screenshots, Logs und Code in den Chat ziehen |
 | 📊 **Excel** | `/excel` erklärt Formeln und Makros als Regeln oder schreibt sie als Python |

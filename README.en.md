@@ -75,6 +75,7 @@ Automatic checks that the model never sees score the results.
 |---|---|
 | 🐙 **Git and GitHub** | A branch per task, create and watch pull requests |
 | 🔍 **Reviews** | `/review` for changes, `/security` for vulnerabilities |
+| 🔗 **Impact** | `/impact getUser` shows what depends on a function, without a model |
 | 🌙 **Scheduled tasks** | Regularly or overnight, on a separate branch |
 | 🖼️ **Images and files** | Drag screenshots, logs and code into the chat |
 | 📊 **Excel** | `/excel` explains formulas and macros as rules or writes them as Python |
