@@ -37,7 +37,7 @@ SYSTEM_PROMPT = """You are AI Code Assistant, a fast local coding assistant work
 
 Rules:
 - Answer in the user's language (usually {sprache}). Be brief: every word you write costs the user time.
-- Work autonomously with the tools: locate code with find_symbol or search, read only what you need (use line ranges for big files), make small precise edits with edit_file, create files with write_file, rename a symbol everywhere with rename_symbol, move or rename a file (imports included) with move_file, rename a Python parameter incl. call sites with rename_parameter. If your edits made a file worse, undo them all at once with restore_file.
+- Work autonomously with the tools: locate code with find_symbol or search, read only what you need (use line ranges for big files), make small precise edits with edit_file, create files with write_file, rename a symbol everywhere with rename_symbol, move or rename a file (imports included) with move_file, rename a Python parameter incl. call sites with rename_parameter, move a function or class to another file with move_symbol, split a long function with extract_function. If your edits made a file worse, undo them all at once with restore_file.
 - Change existing files with edit_file, one small step at a time, never with a script that rewrites them. Line endings (CRLF) are kept automatically.
 - Put code into files with the tools, not into the chat. Never write instructions such as "create a new file", "paste the code", "save the file" or "run it": you do that yourself.
 - After changing code, verify it when possible (run the tests or a build with run_command).
@@ -4025,7 +4025,7 @@ class Agent:
         self.toolbox.changes = type(self.toolbox.changes)()
         self.toolbox.read_ranges = {}
         self.toolbox.deps_shown = set()          # „Used by“ je Auftrag einmal je Datei
-        self.toolbox.halb_umbenannt = {}
+        self.toolbox.halb_umbenannt, self.toolbox.halb_verschoben = {}, {}
         self.toolbox.klein_abgelehnt = set()
         self.toolbox.wirkung_gesagt = set()
         self.toolbox.read_log = []
@@ -4260,8 +4260,10 @@ class Agent:
             pr = None if kommentare else codemod.parse_param_request(text)
             rn = None if (pr or kommentare) else codemod.parse_rename_request(text)
             mv = None if (pr or rn or kommentare) else codemod.parse_move_request(text)
-            if pr or rn or mv:
+            um = None if (pr or rn or mv or kommentare) else codemod.parse_umbau_request(text)
+            if pr or rn or mv or um:
                 fast_done, fast_test = (
+                    self._fast_umbau(tid, *um, test_cmd, by_tests, tool_stats) if um else
                     self._fast_rename(tid, rn, test_cmd, by_tests, tool_stats) if rn else
                     self._fast_move(tid, mv, test_cmd, by_tests, tool_stats) if mv else
                     self._fast_tool(tid, "rename_parameter", {"function": pr[0], "old_name": pr[1], "new_name": pr[2]},
@@ -5218,7 +5220,7 @@ class Agent:
                     if self._stop:
                         raise Cancelled()
                     self.toolbox.neu_gelesen = None
-                    state = "" if c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "restore_file") else f"#{edits_done}"
+                    state = "" if c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function", "restore_file") else f"#{edits_done}"
                     if c["name"] in PROGRAM_TOOLS or c["name"] == "view_page":     # Programm-Ausgabe ändert sich: kein „Wiederholung“
                         state += "@" + ",".join(f"{p.id}:{p.seq}:{p.code}" for p in self.toolbox.programs.programs.values())
                     sig = c["name"] + json.dumps(c["arguments"], sort_keys=True) + state
@@ -5309,7 +5311,7 @@ class Agent:
                                 and not is_selftest_name(str(c["arguments"].get("path", ""))):
                             already_there = True
                         if r.ok and not sprache.beginnt(r.summary, "Datei ist schon so") and \
-                                c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "restore_file"):
+                                c["name"] in ("edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function", "restore_file"):
                             edits_done += 1
                             report_mode = report_mode and chat_mode    # der Nutzer hat zugestimmt: doch ein Auftrag, also auch prüfen
                             geaendert_at = _step
@@ -5825,6 +5827,15 @@ class Agent:
             return {}
         return optionen[antwort[0]][1] if antwort[0] in optionen else None
 
+    def _fast_umbau(self, tid, tool: str, args: dict, test_cmd, by_tests, tool_stats):
+        """Reiner Auftrag „Verschiebe die Funktion …“ oder „Lagere die Zeilen … aus“."""
+        self.toolbox.rename_rest = ""
+        if tool == "move_symbol":
+            fertig, nein = sprache.t("„{0}“ verschoben", args["name"]), sprache.t("Gut, ich verschiebe „{0}“ nicht.", args["name"])
+        else:
+            fertig, nein = sprache.t("Zeilen {0} bis {1} ausgelagert", args["start_line"], args["end_line"]), sprache.t("Gut, ich lagere nichts aus.")
+        return self._fast_tool(tid, tool, args, fertig, nein, test_cmd, by_tests, tool_stats)
+
     def _fast_tool(self, tid, tool, args, done, declined, test_cmd, by_tests, tool_stats):
         """Fester Ablauf ohne Modell: Werkzeug ausführen, selbst prüfen, Ergebnis sagen."""
         r = self._run_step(tid, tool, args, tool_stats)
@@ -5835,7 +5846,10 @@ class Agent:
             self.history[-1]["content"] += f"\n\n[AI Code Assistant tried {tool} first: {r.text}]"
             return False, None
         self.project.refresh()
-        msg = sprache.t("{0}: {1} geändert – direkt per Werkzeug, ohne Modell.", done, r.summary)
+        msg = sprache.t("{0}: {1} – direkt per Werkzeug, ohne Modell.", done, r.summary) if tool in ("move_symbol", "extract_function") else \
+            sprache.t("{0}: {1} geändert – direkt per Werkzeug, ohne Modell.", done, r.summary)
+        if tool == "move_symbol" and self.toolbox.rename_rest:
+            msg += " " + self.toolbox.rename_rest
         result = None
         if test_cmd:
             self.emit({"type": "notice", "turn": tid, "text":

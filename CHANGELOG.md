@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.30.89 – 28.12.2026
+
+**Neu**
+- **Code verschieben ohne Modell:** „Verschiebe die Funktion `preis` aus `a.py` nach `b.py`“ bringt eine Funktion, Klasse oder Konstante in eine andere Datei und passt alle Importe an (Python und TypeScript).
+- **Code auslagern ohne Modell:** „Lagere die Zeilen 10-20 in `a.py` in die Funktion `rabatt` aus“ macht daraus eine eigene Funktion. Parameter und Rückgabewerte findet die App selbst.
+- **Halb fertige Umzüge:** Verschiebt das Modell in Python eine Funktion von Hand, nennt ihm die App die Dateien, die noch am alten Ort suchen, und kann den Rest in einem Schritt erledigen.
+- **Im Zweifel passiert nichts:** Könnte sich das Verhalten ändern, etwa durch Importe im Kreis, bleibt alles, wie es ist, und die App nennt den Grund. Für TypeScript ist der Sprachserver nötig („Werkzeuge einrichten“).
+
 ## 0.30.88 – 28.12.2026
 
 **Neu**
