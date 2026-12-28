@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.31.1 – 28.12.2026
+
+**Behoben**
+- **Umgebung, Zeile „Git“:** Bei schmaler Leiste stand hinter dem Zweig ein einzelner Punkt, und „sauber“ klebte am Hinweis „Nicht der Hauptzweig“. Der Stand steht jetzt in einer eigenen Zeile.
+- **Testergebnis und Plan nach einem Folgeauftrag:** Ein Ergebnis aus einem früheren Auftrag hieß immer „seither nicht neu geprüft“, auch wenn sich nichts geändert hatte, etwa nach reinem Hochladen. Jetzt sagt die App nur dann etwas dazu, wenn AICA danach Dateien geändert hat. Auch der Plan nennt, dass er aus einem früheren Auftrag stammt.
+
 ## 0.31.0 – 28.12.2026
 
 **Neu**

@@ -124,3 +124,28 @@ def test_side_panel_names_the_check_and_its_age():
     assert 'class="env-test alt"' in alt and "Exit 1 · aus einem früheren Auftrag" in alt
     assert 'class="env-test bad"' in bau and "nicht übersetzen" in bau and "Tests" not in bau
     assert 'class="env-test ok"' in gut and "Tests bestanden" in gut
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node nicht installiert")
+def test_result_and_plan_after_a_follow_up_task():
+    """Gesehen 28.12.2026: Nach dem Hochladen stand „seither nicht neu geprüft“ neben dem Plan mit abgehakten Tests."""
+    js = (Path(__file__).resolve().parent.parent / "kern" / "ui" / "app.js").read_text(encoding="utf-8")
+    texte = js[js.index("const CHECK_TEXT = {"):]
+    code = ("const T = (s) => s, esc = (s) => s, ic = (s) => `<${s}>`, renderEnv = () => {};\n"
+            "let envLive = [], envTest = null, envTodos = [], envTodosAlt = false; const envChanges = new Map(), envProgs = new Map();\n"
+            + texte[:texte.index("};") + 2] + "\n" + js[js.index("function envTestHtml"):js.index("const meter =")]
+            + js[js.index("function planHtml"):js.index("function bgItems")]
+            + "const f = [{path: 'a', added: 1, removed: 0}], aus = [];\n"
+              "const spiele = (...e) => { e.forEach(envOnEvent); aus.push([envTestHtml(envTest), planHtml()]); };\n"
+              "spiele({type: 'turn_start'}, {type: 'todos', items: [{status: 'done', text: 'Prüfen'}]}, {type: 'changes_live', files: f},"
+              " {type: 'testlauf', ok: true, summary: 'Exit 0'}, {type: 'changes', files: f}, {type: 'turn_end'});\n"
+              "spiele({type: 'turn_start'}, {type: 'changes_live', files: []}, {type: 'turn_end'});\n"      # nur hochgeladen
+              "spiele({type: 'turn_start'}, {type: 'changes', files: f}, {type: 'turn_end'});\n"
+              "spiele({type: 'testlauf', ok: true}, {type: 'todos', items: [{status: 'done', text: 'Neu'}]});\n"
+              "console.log(JSON.stringify(aus));")
+    gleich, danach, geaendert, neu = json.loads(
+        subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    frueher = "aus einem früheren Auftrag"
+    assert frueher not in "".join(gleich) and frueher not in "".join(neu)
+    assert danach[0].count(frueher) == 1 and "geändert" not in danach[0] and frueher in danach[1]
+    assert "danach wurden Dateien geändert" in geaendert[0]

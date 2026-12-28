@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.31.1 – December 28, 2026
+
+**Fixed**
+- **Environment, “Git” row:** In a narrow panel a single dot was left behind the branch, and “clean” was glued to the note “Not the main branch”. The state now has its own line.
+- **Test result and plan after a follow-up task:** A result from an earlier task always said “not checked again since”, even if nothing had changed, for example after just uploading. The app now only adds a note if AICA changed files afterwards. The plan also says when it is from an earlier task.
+
 ## 0.31.0 – December 28, 2026
 
 **New**

@@ -5464,6 +5464,7 @@ let envTest = null;             // letztes Testergebnis {ok, summary}
 let sysData = null, sysTimer = 0;
 let envEdit = false;            // „Umgebung anpassen“ offen?
 let envTodos = [];              // Plan des Modells (update_todos)
+let envTodosAlt = false;        // … aus einem früheren Auftrag
 const envProgs = new Map();     // laufende Programme im Hintergrund
 // Bereiche auf- und zuklappen; gemerkt wird nur, was vom Standard abweicht
 const SEC_KEY = "aca.envsec", SEC_DEFAULT = { plan: true, bg: true, files: true, chat: true, proj: true, more: false, model: true, sys: true };
@@ -5555,16 +5556,18 @@ function renderEnvEdit() {
 }
 const sysEnabled = () => !envEdit && secOpen("sys") && (envLay.u.includes("sys") || (extOpen() && envLay.e.includes("sys")));
 
-function envReset() { envChanges.clear(); envLive = []; envTest = null; envTodos = []; envProgs.clear(); renderEnv(); }
+function envReset() { envChanges.clear(); envLive = []; envTest = null; envTodos = []; envTodosAlt = false; envProgs.clear(); renderEnv(); }
 
-// Letztes Prüfergebnis, nach Art benannt. Aus einem früheren Auftrag: grau und mit Hinweis, es muss nicht mehr stimmen
+// Letztes Prüfergebnis, nach Art benannt. Aus einem früheren Auftrag: grau und mit Hinweis, es muss nicht mehr stimmen.
+// „Danach geändert“ steht nur da, wenn die App es weiß: Nach reinem Hochladen gilt das Ergebnis weiter
 function envTestHtml(e) {
   const what = CHECK_TEXT[e.kind || "tests"] || CHECK_TEXT.tests;
-  const small = [e.summary && esc(e.summary), e.alt && (e.alt === "zurueck" ? T("galt vor dem Zurücknehmen") : T("aus einem früheren Auftrag, seither nicht neu geprüft"))].filter(Boolean).join(" · ");
+  const small = [e.summary && esc(e.summary), e.alt && (e.alt === "zurueck" ? T("galt vor dem Zurücknehmen") : e.geaendert ? T("aus einem früheren Auftrag, danach wurden Dateien geändert") : T("aus einem früheren Auftrag"))].filter(Boolean).join(" · ");
   return `<div class="env-test ${e.alt ? "alt" : e.ok ? "ok" : "bad"}">${ic(e.ok ? "check" : "x")} ${e.ok ? what.ok : what.bad}${small ? `<small>${small}</small>` : ""}</div>`;
 }
 
 function envOnEvent(ev) {
+  if ((ev.type === "changes_live" || ev.type === "changes") && (ev.files || []).length && envTest && envTest.alt) envTest.geaendert = true;
   if (ev.type === "changes_live") {
     envLive = ev.files || [];           // Zwischenstand des laufenden Auftrags; „changes“ am Ende ersetzt ihn
   } else if (ev.type === "changes") {
@@ -5591,10 +5594,14 @@ function envOnEvent(ev) {
     envTest = { ok: ev.ok, summary: ev.summary, kind: ev.kind };
   } else if (ev.type === "todos") {
     envTodos = ev.items || [];
+    envTodosAlt = false;
   } else if (ev.type === "program") {
     if (ev.running) envProgs.set(ev.id, ev); else envProgs.delete(ev.id);
   } else if (ev.type === "queue" || ev.type === "pull" || ev.type === "turn_start" || ev.type === "turn_end") {
-    if (ev.type === "turn_start" && envTest) envTest.alt = true;          // gilt für den Auftrag davor
+    if (ev.type === "turn_start") {                                       // beides gilt für den Auftrag davor
+      if (envTest) envTest.alt = envTest.alt || "frueher";
+      envTodosAlt = true;
+    }
     if (ev.type === "turn_end") { envProgs.clear(); envLive = []; }      // gestartete Programme enden mit dem Auftrag
     // nur neu zeichnen (erst nach der Verarbeitung dieses Ereignisses)
     return void setTimeout(renderEnv);
@@ -5643,7 +5650,7 @@ function envSection(id, title, info, body, emptyTip = "") {
 
 function planHtml() {
   const mark = { done: ic("check"), in_progress: "▶", pending: "○" };
-  return envTodos.length ? `<ul class="todo-list">${envTodos.map((i) => `<li class="${esc(i.status)}"><span class="todo-mark">${mark[i.status] || "○"}</span>${esc(i.text)}</li>`).join("")}</ul>` : "";
+  return envTodos.length ? `<ul class="todo-list">${envTodos.map((i) => `<li class="${esc(i.status)}"><span class="todo-mark">${mark[i.status] || "○"}</span>${esc(i.text)}</li>`).join("")}</ul>${envTodosAlt ? `<div class="env-help">${T("aus einem früheren Auftrag")}</div>` : ""}` : "";
 }
 
 function bgItems() {
@@ -5672,7 +5679,7 @@ function renderEnv(force) {
     proj = `<div class="env-name">${ic("folder")} ${esc(p.name)}</div>
       <div class="env-path" title="${esc(p.path)}"><bdi dir="ltr">${esc(p.path)}</bdi></div>
       <div class="env-grid">
-        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? T("wird geprüft …") : g ? T`<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${envLive.length ? T` · <span class="warn">wird gerade geändert</span>` : g.changed ? T` · <span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : T(" · sauber")}${g.default_branch && g.branch && g.branch !== g.default_branch ? T`<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : p.git_karte && !p.git_karte.unterordner ? T`ausgeschaltet<div class="env-help">Die Git-Einstellungen des Ordners sind nicht freigegeben. <a href="#" id="envGitHint">Ansehen</a></div>` : T`kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
+        <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? T("wird geprüft …") : g ? T`<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${`<div>${envLive.length ? T`<span class="warn">wird gerade geändert</span>` : g.changed ? T`<span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : T("sauber")}</div>`}${g.default_branch && g.branch && g.branch !== g.default_branch ? T`<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : p.git_karte && !p.git_karte.unterordner ? T`ausgeschaltet<div class="env-help">Die Git-Einstellungen des Ordners sind nicht freigegeben. <a href="#" id="envGitHint">Ansehen</a></div>` : T`kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
       </div>${envGhActions()}
       <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? T("Weniger") : T("Dateien, Tests, Regeln …")}</button>
