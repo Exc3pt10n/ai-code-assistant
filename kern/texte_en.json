@@ -468,6 +468,7 @@
  "führt einen verschlüsselt angegebenen Befehl aus": "runs a command given in encoded form",
  "löscht Dateien außerhalb des Projektordners": "deletes files outside the project folder",
  "löscht Dateien per Skript": "deletes files by script",
+ "lässt git ein anderes Programm starten": "makes git start another program",
  "gibt einem Container Zugriff auf Ordner außerhalb des Projekts": "gives a container access to folders outside the project",
  "löscht den ganzen Projektinhalt": "deletes the entire project content",
  "löscht ganze Ordner": "deletes whole folders",

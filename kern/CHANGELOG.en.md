@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.30.81 – 2026-12-28
+
+**Improved**
+- **Command protection:** Even with "Everything without asking", the app now asks when a command only becomes readable while it runs, when git is told to start another program, or when a web address contains the content of a file or a secret.
+
 ## 0.30.77 – 2026-12-27
 
 **Improved**
