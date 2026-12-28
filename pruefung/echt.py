@@ -1,0 +1,90 @@
+"""Abläufe mit echtem Modell: python pruefung/echt.py TEIL MODELL ZEIT_JE_AUFTRAG"""
+import json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent)); sys.stdout.reconfigure(encoding="utf-8")
+from klient import Klient, git, projekt, pruef, schluss, Fehler
+from dateien import LADEN
+TEIL, MODELL, ZEIT = sys.argv[1], sys.argv[2], float(sys.argv[3])
+B = Path(tempfile.mkdtemp()).resolve()
+P = projekt(B / "laden", LADEN)
+EINST = {"model": MODELL, "ollama_url": "http://127.0.0.1:11434", "auto_update": False, "work_mode": "code", "permission_mode": "alles",
+         "language": "de", "num_ctx": 16384, "ctx_auto": False, "task_branch": False}
+if os.environ.get("GH_LESEN"):
+    EINST["github_token"] = os.environ["GH_LESEN"]
+K = Klient(B, P, EINST)
+lies = lambda rel: (P / rel).read_text("utf-8")
+def gruen():
+    t = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=P, capture_output=True, text=True); assert t.returncode == 0, t.stdout[-900:]
+def zeig(r):
+    print("   DAUER", r["sek"], "ZEITLIMIT" if r["zeitlimit"] else "", "FEHLER " + str(r["ende"].get("error")) if r["ende"].get("error") else "")
+    for s in r["schritte"]: print("   SCHRITT", s)
+    for h in r["hinweise"]: print("   HINWEIS", h[:400])
+    for f in r["fragen"]: print("   FRAGE", json.dumps({k: v for k, v in f.items() if k not in ("turn", "id", "type")}, ensure_ascii=False)[:500])
+    print("   ANTWORT", r["text"][:2500]); print("   GIT", git(P, "status", "--short"), git(P, "diff")[:2500], flush=True)
+    return r
+def auftrag(t, **k):
+    print(">>", t, flush=True); return zeig(K.auftrag(t, zeit=ZEIT, **k))
+
+if TEIL == "fehler":
+    (P / "laden/preise.py").write_text(lies("laden/preise.py").replace(">= 100", "> 100"), "utf-8"); git(P, "commit", "-qam", "Fehler")
+    @pruef("Fehler beheben, bis die Tests grün sind")
+    def _(): auftrag("Der Test test_rabatt schlägt fehl. Finde die Ursache und behebe sie."); gruen(); assert ">= 100" in lies("laden/preise.py")
+    @pruef("Nachfrage ändert nichts")
+    def _():
+        d = git(P, "diff"); r = auftrag("Warum war das falsch? Erkläre es kurz."); assert git(P, "diff") == d and r["text"].strip()
+    @pruef("Auf Wunsch committen, Zeile mit Modell")
+    def _():
+        auftrag("Bitte committe die Änderung."); m = git(P, "log", "-1", "--format=%B"); assert MODELL in m and "> 100" not in git(P, "show", "HEAD:laden/preise.py").replace(">= 100", ""), m
+if TEIL == "funktion":
+    @pruef("Neue Funktion in zwei Dateien mit Test")
+    def _():
+        auftrag("Ergänze in laden/preise.py eine Funktion versand(netto), die 4.90 liefert und ab 50 Euro netto 0. Benutze sie in laden/lager.py in einer neuen Funktion versand_text(netto), die „frei“ oder den Betrag als Text liefert. Schreibe Tests dazu."); gruen()
+        o = subprocess.run([sys.executable, "-c", "from laden.preise import versand; from laden.lager import versand_text; assert versand(49.99)==4.9 and versand(50)==0; assert 'frei' in versand_text(60).lower(); print(versand_text(10))"], cwd=P, capture_output=True, text=True); assert o.returncode == 0, o.stderr[-500:]
+if TEIL == "werkzeuge":
+    @pruef("Umbenennen, frei formuliert")
+    def _():
+        r = auftrag("Die Funktion rabatt in laden/preise.py soll künftig nachlass heißen. Stelle das im ganzen Projekt um, aber lass rabatt_text und die Texte in Ruhe."); gruen()
+        assert "def nachlass(" in lies("laden/preise.py") and "rabatt_text" in lies("laden/lager.py") and "mit rabatt" in lies("laden/lager.py"); return "Werkzeug: " + str("rename_symbol" in [s[0] for s in r["schritte"]])
+    git(P, "commit", "-qam", "um"); git(P, "clean", "-fdq")
+    @pruef("Verschieben, frei formuliert")
+    def _():
+        r = auftrag("Die Funktion kisten passt besser zu laden/lager.py. Zieh sie bitte dorthin um und pass alles an, was sie benutzt."); gruen()
+        assert "def kisten" in lies("laden/lager.py") and "def kisten" not in lies("laden/preise.py"); return "Werkzeug: " + str("move_symbol" in [s[0] for s in r["schritte"]])
+if TEIL == "nachricht":
+    @pruef("Nachricht schicken und dort bearbeiten")
+    def _():
+        auftrag("Welche Funktionen gibt es in laden/lager.py?"); ziel = K.api("/api/state")["session_id"]; titel = next(s["title"] for s in K.api("/api/state")["sessions"] if s["id"] == ziel)
+        K.api("/api/session/rename", {"id": ziel, "title": "Lagertexte"}); K.api("/api/new_chat", {})
+        r = auftrag("Schick der Unterhaltung Lagertexte diese Nachricht: rabatt_text soll statt „ohne“ künftig „ohne rabatt“ liefern."); K.api("/api/session/open", {"id": ziel})
+        n = K.api("/api/state")["nachrichten"]; assert n, "keine Nachricht angekommen"; print("   POST", n); assert git(P, "status", "--short") == "", "schon geändert"
+        auftrag("Bearbeite die Nachricht aus der anderen Unterhaltung."); assert "ohne rabatt" in lies("laden/lager.py"); gruen()
+if TEIL == "review":
+    (P / "laden/preise.py").write_text(lies("laden/preise.py").replace("return math.ceil(menge / groesse)", "return menge // groesse"), "utf-8")
+    @pruef("/review findet den eingebauten Fehler und ändert nichts")
+    def _():
+        d = git(P, "diff"); n = len(K.ev); r = auftrag("/review"); assert git(P, "diff") == d; alles = r["text"] + json.dumps(r["ev"], ensure_ascii=False); print("   EREIGNISSE", sorted({e["type"] for e in r["ev"]})); assert "kisten" in alles or "ceil" in alles or "aufrund" in alles.lower()
+if TEIL == "nachtschicht":
+    @pruef("Geplanter Auftrag auf eigenem Zweig")
+    def _():
+        i = K.api("/api/geplant/save", {"text": "Ergänze in laden/preise.py eine Funktion netto(brutto_preis, satz=STEUER), die brutto umkehrt und auf zwei Stellen rundet, mit Test.", "project": str(P), "mode": "zweig", "kind": "taeglich", "time": "03:00", "versuche": 1})["id"]
+        K.api("/api/geplant/run", {"id": i}); ende = time.time() + ZEIT
+        while time.time() < ende:
+            a = K.api("/api/geplant"); j = next(x for v in a.values() if isinstance(v, list) for x in v if isinstance(x, dict) and x.get("id") == i)
+            if j["last"] and not j["running"] and j["last"].get("status") != "läuft": break
+            time.sleep(5)
+        else: K.api("/api/geplant/stop", {}); raise Fehler("Zeitlimit")
+        print("   ", json.dumps(j["last"], ensure_ascii=False)[:1500]); assert git(P, "status", "--short") == ""; b = j["last"]["branch"]; assert b, "kein Zweig"; print(git(P, "show", "--stat", "-p", b)[:3000])
+        K.api("/api/geplant/uebernehmen", {"id": i}); gruen(); assert "def netto(" in lies("laden/preise.py")
+if TEIL == "beobachten":
+    @pruef("/watch am echten GitHub, fremdes Repository")
+    def _():
+        r = K.api("/api/beobachten/befehl", {"text": "/watch " + os.environ["PR_ADRESSE"]}, fehler_ok=True); print("   ", json.dumps(r, ensure_ascii=False)[:800]); assert r.get("ok"), r
+        l = K.api("/api/beobachten")["liste"]; print("   ", json.dumps(l, ensure_ascii=False)[:1500]); assert l and not l[0].get("fehler")
+        for _i in range(3):
+            time.sleep(16); r = K.api("/api/beobachten/jetzt", {"id": l[0]["id"]}, fehler_ok=True); print("   jetzt", str(r)[:300])
+        l = K.api("/api/beobachten")["liste"]; assert not l[0].get("fehler"), l; print("   MELDUNGEN", json.dumps([e for e in K.ev if e["type"] == "pr_meldung"], ensure_ascii=False)[:2500])
+        r = K.api("/api/beobachten/befehl", {"text": "/watch stop"}, fehler_ok=True); print("   ", str(r)[:300])
+    @pruef("/watch: Pull-Request gibt es nicht")
+    def _():
+        r = K.api("/api/beobachten/befehl", {"text": "/watch https://github.com/python/cpython/pull/999999999"}, fehler_ok=True); assert not r.get("ok"); return r.get("error")
+K.stoppen(); sys.stdout.flush(); os._exit(schluss())
