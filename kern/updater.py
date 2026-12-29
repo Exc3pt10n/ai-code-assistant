@@ -195,7 +195,6 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
     if summen is not None and not summen_passen(summen, files):
         raise UpdateError(sprache.t("Das Archiv passt nicht zu den Prüfsummen der veröffentlichten Version – Update abgebrochen."))
 
-    old_req = (root / "requirements.txt").read_bytes() if (root / "requirements.txt").exists() else b""
     # Erst alles in einen Zwischenordner schreiben, dann Datei für Datei austauschen.
     stage = root / ".kern-update"
     shutil.rmtree(stage, ignore_errors=True)
@@ -227,13 +226,7 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
         ensure_packages(root)        # mitgeliefertes Python: neue reine Python-Pakete nachladen
     except Exception:                # noqa: BLE001 – ein fehlendes Zusatzpaket darf das Update nicht stoppen
         pass
-    new_req = files.get("requirements.txt", b"")
-    if new_req and new_req != old_req and (root / ".venv").exists():
-        py = Path(sys.executable)
-        if py.name.lower() == "pythonw.exe":
-            py = py.with_name("python.exe")
-        subprocess.run([str(py), "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r",
-                        str(root / "requirements.txt")], cwd=root, capture_output=True, timeout=600)
+    # Eine .venv bleibt, wie sie ist: Pakete kommen dort nur beim Einrichten dazu, mit Prüfsummen (installer/*.lock)
     return {"version": release_version, "changed": changed}
 
 
@@ -279,6 +272,18 @@ def _embedded_site_packages() -> Path | None:
     return sp if sp.is_dir() else None
 
 
+PYTHON_INSTALLER = (3, 14)          # Reihe, die das heutige Installationsprogramm mitbringt (installer/build.ps1)
+
+
+def altes_python(site: Path | None = None, version: tuple | None = None) -> str:
+    """Fassung des mitgelieferten Python, wenn das Installationsprogramm inzwischen eine neuere Reihe mitbringt, sonst "".
+    Ein Update aus der App tauscht nur den Programmcode."""
+    version = version or tuple(sys.version_info[:3])
+    if (site or _embedded_site_packages()) is None or version[:2] >= PYTHON_INSTALLER:
+        return ""
+    return ".".join(map(str, version))
+
+
 def _requirements(text: str) -> list[tuple[str, str]]:
     out = []
     for line in text.splitlines():
@@ -311,8 +316,10 @@ def ensure_packages(root: Path = INSTALL_DIR, site: Path | None = None, fetch=No
         except (ImportError, ValueError):
             pass
         try:
-            fest, summe = FESTE_PAKETE.get(name.lower(), ("", ""))
-            meta = json.loads(fetch(f"{PYPI}/{name}/{fest}/json" if fest else f"{PYPI}/{name}/json"))
+            if name.lower() not in FESTE_PAKETE:         # gleich nach einem Update kennt die alte App neue Pakete noch nicht
+                raise UpdateError(sprache.t("keine geprüfte Fassung bekannt"))
+            fest, summe = FESTE_PAKETE[name.lower()]
+            meta = json.loads(fetch(f"{PYPI}/{name}/{fest}/json"))
             ver = meta["info"]["version"]
             if minimum and parse_version(ver) < parse_version(minimum):
                 raise UpdateError(sprache.t("nur Version {0} verfügbar", ver))
@@ -321,7 +328,7 @@ def ensure_packages(root: Path = INSTALL_DIR, site: Path | None = None, fetch=No
             if not wheel:
                 raise UpdateError(sprache.t("kein Paket für alle Plattformen"))
             data = fetch(wheel["url"])
-            if hashlib.sha256(data).hexdigest() != (summe or (wheel.get("digests") or {}).get("sha256")):
+            if hashlib.sha256(data).hexdigest() != summe:
                 raise UpdateError(sprache.t("Prüfsumme stimmt nicht"))
             zf = zipfile.ZipFile(io.BytesIO(data))
             base = site.resolve()

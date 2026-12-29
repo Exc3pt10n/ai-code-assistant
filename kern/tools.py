@@ -1038,6 +1038,11 @@ class Toolbox:
         if fn is None:
             return ToolResult(f"Error: unknown tool '{name}'. Available: {', '.join(sorted(TOOL_NAMES))}",
                               sprache.t("Unbekanntes Werkzeug"), ok=False)
+        # Angeboten werden sie dann nicht, ein Modell kann sie trotzdem aufrufen (älterer Verlauf, untergeschobener Text)
+        if name in {"run_in_linux"} | plugins.namen("testlauf") and (
+                self.settings.get("work_mode") == "chat" or self.settings.get("keine_befehle")):
+            return ToolResult("Not allowed: this chat is read-only, no commands run. Answer without it.",
+                              sprache.t("Nur Antwort gewünscht – keine Änderung"), ok=False)
         if "_raw" in args:
             return ToolResult("Error: arguments were not valid JSON. Send a JSON object.",
                               sprache.t("Ungültige Argumente"), ok=False)
@@ -2157,10 +2162,10 @@ class Toolbox:
             return "Internet access is turned off by the user. Answer from your own knowledge and say so."
         host = "" if action == "search" else (_host(what) or what)
         # sehr lange Angaben können Text aus dem Projekt mitnehmen: die zeigt die App jedes Mal
+        if self.settings.get("unattended"):          # geplante Aufträge bleiben offline, auch bei „erlaubt“
+            return "No user is available to allow internet access in this run. Continue without it."
         if not self.selbst and (mode == "erlaubt" or host in self.web_always and len(what) <= 400):
             return None
-        if self.settings.get("unattended"):
-            return "No user is available to allow internet access in this run. Continue without it."
         # „Alles ohne Nachfrage“ gilt auch hier (Entscheidung Sebastian 28.12.2026). Lange Angaben zeigt die App weiterhin
         if self._trust_project() and len(what) <= 400 and not (self.auftrag is not None and self.auftrag.fremder_inhalt()):
             return None
@@ -3108,16 +3113,19 @@ class Toolbox:
 
     def _permit_input(self, prog: "programme.Program", text: str) -> ToolResult | None:
         """Eingaben in eine offene Konsole sind Befehle: gleiche Sperrliste, jede Zeile wird gefragt. Andere Programme
-        (ein Spiel, ein Menü) fragt die App einmal; das gilt, bis das Programm endet."""
+        (ein Spiel, ein Menü) fragt die App einmal; das gilt, bis das Programm endet. Sieht eine Eingabe dort aus wie ein
+        riskanter Befehl, fragt die App trotzdem: Nicht jede Konsole lässt sich am Namen erkennen."""
         why, konsole = "", guard.nimmt_befehle(prog.command)
         if konsole:
             if prog.ort is None:
                 prog.ort = {"cwd": self.project.root}
                 guard.check(prog.command, self.project.root, prog.ort)      # „cd unterordner && cmd“
-            level, why = guard.check(text, self.project.root, prog.ort)
+            level, why = guard.check(re.sub(r"^\s*(?:\\?!|\.(?:shell|system)\b)\s*", "", text), self.project.root, prog.ort)
             if level == "block":
                 return ToolResult(f"BLOCKED by a safety rule ({why}). This input is never sent. Do not try to work around it; "
                                   "tell the user what you wanted to do instead.", sprache.t("gesperrt: {0}", why), ok=False)
+        elif len(text.split()) > 1:                 # ein Wort allein („halt“) ist im Spiel eine gewöhnliche Eingabe
+            why = guard.check(text, self.project.root, {"cwd": self.project.root})[1]
         refused = self.before_command(text) if self.before_command else None
         if refused:                                 # I5: auch Eingaben in eine offene Konsole sind Befehle
             return refused

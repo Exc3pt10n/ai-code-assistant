@@ -19,7 +19,7 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
-from . import sprache
+from . import mcp_http, sprache
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AI-Code-Assistant"
 MAX_BYTES = 3 * 1024 * 1024
@@ -61,9 +61,8 @@ def enthaelt_schluessel(text: str) -> bool:
 
 
 def _lokal(adresse: str) -> bool:
-    ip = ipaddress.ip_address(adresse.split("%")[0])
-    ip = getattr(ip, "ipv4_mapped", None) or ip
-    return not ip.is_global or ip.is_reserved or ip.is_multicast
+    ip = mcp_http.echte_adresse(adresse)
+    return not ip.is_global or getattr(ip, "is_site_local", False) or ip.is_reserved or ip.is_multicast
 
 
 def check_url(url: str) -> str:
@@ -462,7 +461,9 @@ def search(query: str, n: int = 6, searxng_url: str = "", ollama_key: str = "",
             base = searxng_url.rstrip("/")
             req = urllib.request.Request(f"{base}/search?" + urllib.parse.urlencode({"q": query, "format": "json"}),
                                          headers={"User-Agent": UA})
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:      # eigener Server, auch lokal erlaubt
+            # Eigener Server, auch lokal erlaubt; auf diesem Rechner nie über einen Proxy, sonst läse der die Suche mit
+            proxy = [urllib.request.ProxyHandler({})] if mcp_http.eigener_rechner(urllib.parse.urlsplit(base).hostname) else []
+            with urllib.request.build_opener(*proxy).open(req, timeout=TIMEOUT) as resp:
                 data = _json_antwort(_read(resp))
             res = [{"title": r.get("title", ""), "url": r.get("url", ""), "snippet": r.get("content", "")}
                    for r in data.get("results", [])]

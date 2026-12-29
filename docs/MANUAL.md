@@ -330,7 +330,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 
 - Tests: `python -m pytest -q tests`
 - Translations: the German text in the code is the key. English texts are in `kern/ui/en.json` (interface) and `kern/texte_en.json` (messages); every version also needs a section in `kern/CHANGELOG.en.md`.
-- Build the installer locally: `.\installer\build.ps1 -Version 0.1.5` (needs Python 3.12 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.1.5` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

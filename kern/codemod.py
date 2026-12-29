@@ -243,8 +243,8 @@ def parse_rename_request(text: str) -> tuple[str, str] | None:
 
 # ---------------------------------------------------------------- Datei verschieben
 JS_EXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
-_JS_SPEC = re.compile(r"""((?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\(|\bexport\s[^'"\n;]*?\bfrom)\s*)(['"])(\.{1,2}/[^'"\n]*)\2""")
-_PY_FROM = re.compile(r"^([ \t]*from[ \t]+)(\.*[\w.]*)([ \t]+import[ \t]+)(.*)$", re.M)
+_JS_SPEC = re.compile(r"""((?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*)(['"])(\.{1,2}/[^'"\n]*)\2""")
+_PY_FROM = re.compile(r"^([ \t]*from[ \t]+)([\w.]*)([ \t]+import[ \t]+)(.*)$", re.M)
 _PY_IMPORT = re.compile(r"^([ \t]*import[ \t]+)([\w.]+(?:[ \t]+as[ \t]+\w+)?(?:[ \t]*,[ \t]*[\w.]+(?:[ \t]+as[ \t]+\w+)?)*)[ \t]*$", re.M)
 
 

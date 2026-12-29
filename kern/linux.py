@@ -141,8 +141,10 @@ def _wsl_holen() -> str:
     """WSL einrichten oder aktualisieren. Windows fragt selbst nach Administratorrechten. → was der Nutzer danach tun muss"""
     import ctypes
     neu = not (_wsl_ordner() / "wsl.exe").is_file() or _baustein_aus()
+    # mit vollem Pfad: Ein gleichnamiges Programm im aktuellen Ordner bekäme sonst die Administratorrechte
+    wsl = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "wsl.exe")
     args = "--install --no-distribution" if neu else "--update"
-    if ctypes.windll.shell32.ShellExecuteW(None, "runas", "wsl.exe", args, None, 1) <= 32:
+    if ctypes.windll.shell32.ShellExecuteW(None, "runas", wsl, args, None, 1) <= 32:
         raise LinuxFehler(sprache.t("Windows hat die Einrichtung nicht gestartet (Administratorrechte abgelehnt?). Es wurde nichts geändert."))
     return (sprache.t("Windows richtet WSL gerade in einem eigenen Fenster ein. Wenn es fertig ist: PC neu starten und hier noch einmal auf „Einrichten“ klicken.")
             if neu else

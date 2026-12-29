@@ -32,6 +32,22 @@ _SCHEMA = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{1,20} \S")
 
 
 # ------------------------------------------------------------------------------------------- Adresse und Schlüssel
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def echte_adresse(ip: str):
+    """Adresse, bei der eine Verbindung wirklich ankommt: In manchen IPv6-Adressen steckt eine IPv4-Adresse."""
+    a = ipaddress.ip_address(ip.split("%", 1)[0])
+    if a.version == 6:
+        n = int(a)
+        if a.ipv4_mapped:
+            return a.ipv4_mapped
+        # NAT64, „::a.b.c.d“ und „::ffff:0:a.b.c.d“; :: und ::1 bleiben, was sie sind
+        if a in _NAT64 or n >> 32 in (0, 0xffff0000) and n > 0xffff:
+            return ipaddress.IPv4Address(n & 0xffffffff)
+    return a
+
+
 def eigener_rechner(host: str | None) -> bool:
     h = (host or "").lower().rstrip(".")
     if h == "localhost":

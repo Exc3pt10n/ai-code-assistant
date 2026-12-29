@@ -38,7 +38,7 @@ RED = {"failure", "timed_out", "startup_failure"}
 
 # ---------------------------------------------------------------- fremder Text
 # Steuerzeichen der Chat-Vorlagen lokaler Modelle: Im Text eines Kommentars könnten sie eine neue Nachricht vortäuschen
-_CONTROL = re.compile(r"<(?=\||/?(?:start_of_turn|end_of_turn|tool_call|tool_response|bos|eos|s)>)|"
+_CONTROL = re.compile(r"<(?=\||/?(?:start_of_turn|end_of_turn|tool_call|tool_response|bos|eos|s|think)>|(?:turn|channel|think|tool|tool_call|tool_response)\|>)|"
                       r"\[(?=/?(?:INST|SYSTEM_PROMPT|TOOL_CALLS|TOOL_RESULTS)\])", re.I)
 
 

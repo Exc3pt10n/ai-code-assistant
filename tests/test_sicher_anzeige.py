@@ -251,7 +251,8 @@ def test_deeply_nested_python_does_not_break_the_project(root):
     (root / "klammern.py").write_text("x = " + "(" * 5000 + ")" * 5000 + "\n", encoding="utf-8")
     p = projekt(root)
     assert {"app.py", "tief.py"} <= set(p.files) and p.find_symbol("f")
-    ag, ev, be = lauf(root, [("edit_file", {"path": "tief.py", "old_text": "x", "new_text": "y"})] + ["Fertig."] * 6, "Ändere tief.py",
+    # Python 3.14 kann die Datei zerlegen: Dann meldet die App zusätzlich zweimal das unbekannte „y“
+    ag, ev, be = lauf(root, [("edit_file", {"path": "tief.py", "old_text": "x", "new_text": "y"})] + ["Fertig."] * 10, "Ändere tief.py",
                       lint=True)
     assert ev[-1]["error"] is None
 

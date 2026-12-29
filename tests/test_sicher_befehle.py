@@ -73,7 +73,7 @@ def test_eingabe_in_anderes_programm_einmal_fragen(tmp_path):
     try:
         assert tb.run("start_program", {"command": "python3 echo.py"}).ok
         fragen.clear()
-        for t in ("halt", "rm -rf /", "drei"):                                  # hier nur Text, keine Befehle
+        for t in ("halt", "geh nach norden", "drei"):                           # hier nur Text, keine Befehle
             assert tb.run("send_input", {"id": 1, "text": t}).ok
         assert len(fragen) == 1 and not fragen[0][1]["console"]
         assert tb.run("start_program", {"command": "python3 echo.py"}).ok

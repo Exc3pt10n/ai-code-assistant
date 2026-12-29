@@ -16,8 +16,10 @@ import ntpath
 import os
 import posixpath
 import re
+import shutil
 import stat
 import subprocess
+import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -303,7 +305,30 @@ class Project:
         if gitsicher.im_git_ordner(rel) or gitsicher.im_git_ordner(p.relative_to(self.root)):
             raise ValueError(sprache.t("Der Ordner .git ist gesperrt: Dateien darin ändert nur git selbst. (.git is off limits for the file "
                              "tools. If the user wants a git setting changed, use run_command with git config.)"))
+        self._loesen(p)
         return p
+
+    @staticmethod
+    def _loesen(p: Path) -> None:
+        """Harte Verknüpfung trennen: Die Datei könnte auch unter einem Namen außerhalb des Projekts stehen und würde dort
+        mit geändert. Danach gehört der Inhalt nur noch diesem Eintrag."""
+        try:
+            st = os.lstat(p)
+            if st.st_nlink < 2 or not stat.S_ISREG(st.st_mode):
+                return
+            fd, tmp = tempfile.mkstemp(prefix=".aica-", dir=p.parent)
+        except OSError:
+            return
+        os.close(fd)
+        try:
+            shutil.copy2(p, tmp)
+            os.replace(tmp, p)
+        except OSError as e:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise ValueError(sprache.t("Die Datei hat einen zweiten Namen (harte Verknüpfung) und ließ sich davon nicht trennen: {0}", e)) from None
 
     def rel(self, p: Path) -> str:
         return p.resolve().relative_to(self.root).as_posix()

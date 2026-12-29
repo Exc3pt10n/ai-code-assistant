@@ -4,14 +4,15 @@
 #
 # Ablauf: eingebettetes Python (python.org) + pywebview + Programmcode in build\app sammeln,
 # eigene Programmdatei mit Symbol erzeugen, dann mit Inno Setup verpacken.
-# Voraussetzung auf dem Bau-Rechner: Python 3.12 (für pip) und Inno Setup 6 (wird sonst geladen).
+# Voraussetzung auf dem Bau-Rechner: Python 3.14 (für pip) und Inno Setup 6 (wird sonst geladen).
 # Alles Heruntergeladene hat eine feste Fassung und wird gegen die Prüfsumme hier bzw. in requirements*.lock geprüft.
 param([Parameter(Mandatory = $true)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
-$PyVersion = "3.12.10"
-$PySha     = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
+# Neue Reihe: auch PYTHON_INSTALLER in kern/updater.py und python-version in den Workflows ändern
+$PyVersion = "3.14.11"
+$PySha     = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 $RceditSha = "3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a"
 $InnoSha   = "4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0"      # 6.7.1
 

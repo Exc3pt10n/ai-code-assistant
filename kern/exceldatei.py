@@ -24,6 +24,7 @@ ENDUNGEN = (".xlsx", ".xlsm")
 ANDERE = (".xls", ".xlsb", ".xlt", ".ods")     # gehören zu Excel, aber mit anderem Aufbau
 MAX_DATEI = 50 * 1024 * 1024
 MAX_ENTPACKT = 200 * 1024 * 1024
+MAX_TIEFE = 200                # so tief schachtelt keine echte Arbeitsmappe
 MAX_ZELLEN = 400_000
 MAX_ZEILE, MAX_SPALTE = 1_048_576, 16_384
 
@@ -438,13 +439,20 @@ class _Zip:
             return
         p = expat.ParserCreate()
         text: list[str] = []
+        tiefe = 0
 
         def start(e, a):
+            nonlocal tiefe
+            tiefe += 1
+            if tiefe > MAX_TIEFE:
+                raise ExcelFehler(sprache.t("Die Excel-Datei ist zu tief verschachtelt und wird nicht gelesen."))
             text.clear()
             if auf:
                 auf(e.rsplit(":", 1)[-1], a)
 
         def ende(e):
+            nonlocal tiefe
+            tiefe -= 1
             if zu:
                 zu(e.rsplit(":", 1)[-1], "".join(text))
             text.clear()
@@ -491,7 +499,7 @@ def lesen(pfad: Path, name: str = "") -> Mappe:
         except ExcelFehler:
             raise
         except (zipfile.BadZipFile, zlib.error, expat.ExpatError, EOFError, KeyError, IndexError, ValueError, RuntimeError,
-                NotImplementedError, OverflowError) as e:
+                NotImplementedError, OverflowError, MemoryError) as e:
             raise ExcelFehler(sprache.t("{0} ist keine lesbare Excel-Datei ({1}).", name, str(e)[:120] or type(e).__name__)) from None
 
 

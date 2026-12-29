@@ -177,11 +177,10 @@ def aufraeumen(server: list[dict]) -> None:
 # ------------------------------------------------------------------------------------------- Adressen prüfen
 def _art(ip: str) -> str:
     """„rechner“ (dieser PC), „gesperrt“ (z. B. 169.254.169.254), „privat“ oder „oeffentlich“."""
-    a = ipaddress.ip_address(ip.split("%", 1)[0])
-    a = getattr(a, "ipv4_mapped", None) or a
+    a = mcp_http.echte_adresse(ip)
     if a.is_loopback:
         return "rechner"
-    if a.is_link_local or a.is_unspecified or a.is_multicast:
+    if a.is_link_local or a.is_unspecified or a.is_multicast or getattr(a, "is_site_local", False):
         return "gesperrt"
     return "oeffentlich" if a.is_global else "privat"
 

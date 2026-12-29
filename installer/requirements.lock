@@ -1,5 +1,5 @@
-# Feste Versionen mit Prüfsummen (Windows, Python 3.12). Neu erzeugen, zwei Wochen Abstand zu neuen Fassungen:
-#   uv pip compile --python-platform x86_64-pc-windows-msvc --python-version 3.12 --generate-hashes --no-header --no-annotate --exclude-newer <Datum> requirements.txt -o installer/requirements.lock
+# Feste Versionen mit Prüfsummen (Windows, Python 3.14). Neu erzeugen, zwei Wochen Abstand zu neuen Fassungen:
+#   uv pip compile --python-platform x86_64-pc-windows-msvc --python-version 3.14 --generate-hashes --no-header --no-annotate --exclude-newer <Datum> requirements.txt -o installer/requirements.lock
 bottle==0.13.5 \
     --hash=sha256:1c19bde4f7a8ec51d797cc01686c2f410d7d9cba694b000a1e99d1facf9d548f \
     --hash=sha256:34b4b21ca35a387d7870a5d05550620eb4eedc19210b8746040f809358f7ffa8

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import logging.handlers
+import os
 import re
 import secrets
 import sys
@@ -72,6 +73,18 @@ def log_file() -> Path:
     return log_dir() / "app.log"
 
 
+class _Privat(logging.handlers.RotatingFileHandler):
+    """Protokoll, das nur dieser Benutzer lesen darf – auch in einem selbst gewählten Datenordner."""
+
+    def _open(self):
+        os.close(os.open(self.baseFilename, os.O_WRONLY | os.O_CREAT, 0o600))
+        try:
+            os.chmod(self.baseFilename, 0o600)               # angelegt von einer älteren Version
+        except OSError:
+            pass
+        return super()._open()
+
+
 def setup(path: Path | None = None) -> Path:
     """Protokoll einrichten und unbehandelte Fehler aus allen Threads abfangen (einmal je Prozess)."""
     global _ready
@@ -79,7 +92,7 @@ def setup(path: Path | None = None) -> Path:
     if _ready:
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
-    h = logging.handlers.RotatingFileHandler(path, maxBytes=1_000_000, backupCount=3, encoding="utf-8", delay=True)
+    h = _Privat(path, maxBytes=1_000_000, backupCount=3, encoding="utf-8", delay=True)
     h.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s [%(threadName)s] %(message)s"))
     h.addFilter(_Redact())
     LOG.addHandler(h)

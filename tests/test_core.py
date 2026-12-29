@@ -5444,7 +5444,7 @@ def test_test_button_without_project_tests_prepares_frame(tmp_path):
     assert not (tmp_path / "p" / name).exists()
 
 
-def test_ensure_packages_installs_missing_pure_wheel(tmp_path):
+def test_ensure_packages_installs_missing_pure_wheel(tmp_path, monkeypatch):
     import hashlib, io as _io, zipfile as _zf
     from kern import updater
     root, site = tmp_path / "app", tmp_path / "site"
@@ -5456,15 +5456,17 @@ def test_ensure_packages_installs_missing_pure_wheel(tmp_path):
     wheel = buf.getvalue()
     calls = []
 
-    def fetch(url, digest=hashlib.sha256(wheel).hexdigest()):
+    monkeypatch.setitem(updater.FESTE_PAKETE, "aica_demo_pkg", ("1.2", hashlib.sha256(wheel).hexdigest()))
+
+    def fetch(url, inhalt=wheel):
         calls.append(url)
-        if url.endswith("/aica_demo_pkg/json"):
+        if url.endswith("/aica_demo_pkg/1.2/json"):
             return json.dumps({"info": {"version": "1.2"}, "urls": [
                 {"packagetype": "bdist_wheel", "filename": "aica_demo_pkg-1.2-cp312-win_amd64.whl", "url": "x"},
                 {"packagetype": "bdist_wheel", "filename": "aica_demo_pkg-1.2-py3-none-any.whl",
-                 "url": "https://files/aica.whl", "digests": {"sha256": digest}}]}).encode()
+                 "url": "https://files/aica.whl", "digests": {"sha256": "0" * 64}}]}).encode()       # es zählt die mitgelieferte Summe
         if url == "https://files/aica.whl":
-            return wheel
+            return inhalt
         raise updater.UpdateError("unerwartet: " + url)
 
     res = updater.ensure_packages(root, site, fetch)
@@ -5472,7 +5474,7 @@ def test_ensure_packages_installs_missing_pure_wheel(tmp_path):
     assert all("pywebview" not in c for c in calls) or "pywebview" in res["failed"]   # nie als Fehler gemeldet ohne Versuch
     # falsche Prüfsumme: nichts entpacken
     site2 = tmp_path / "site2"; site2.mkdir()
-    res = updater.ensure_packages(root, site2, lambda u, f=fetch: fetch(u, digest="0" * 64))
+    res = updater.ensure_packages(root, site2, lambda u, f=fetch: fetch(u, b"anderer Inhalt"))
     assert "aica_demo_pkg" in res["failed"] and not (site2 / "aica_demo_pkg").exists()
     # kein mitgeliefertes Python: nichts tun
     assert updater.ensure_packages(root, None, fetch) == {"installed": [], "failed": {}}
