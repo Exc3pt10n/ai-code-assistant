@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.47.3 – 30.12.2026
+
+**Behoben**
+- **Beim Beenden bleibt nichts mehr übrig:** MCP-Server, die das Ende von AICA nicht bemerken, liefen danach weiter. Jetzt beendet AICA sie, genauso die Sprachserver, auch beim Neustart nach einem Update.
+- **Linux und macOS:** Beim Abmelden, Herunterfahren und beim Schließen des Terminals räumt AICA jetzt auf wie beim Schließen des Fensters. Bisher blieb zum Beispiel der Container der Linux-Testumgebung noch eine Weile stehen.
+- **Server, Datenbanken und verknüpfte Webseiten:** Ließ sich die gespeicherte Liste nicht lesen, überschrieb der nächste Eintrag sie und alle anderen waren weg. Jetzt meldet AICA den Fehler und lässt die Datei, wie sie ist.
+- **Datei auf den Server kopieren:** Eine neue Datei mit Zugangsdaten darf dort nur noch dein Benutzer lesen. Gibt es den Zielordner nicht, sagt AICA das verständlich.
+- **Pull-Requests beobachten und mergen:** Hast du eine rote Prüfung auf GitHub neu gestartet und sie wurde grün, zählt nur noch das neue Ergebnis. Bisher blieb der Pull-Request in AICA rot.
+- **Website anpassen:** AICA fand die Version in `pyproject.toml` und `Cargo.toml` nicht, wenn davor eine Liste stand, zum Beispiel die Autoren.
+
 ## 0.47.2 – 29.12.2026
 
 **Sicherheit**
