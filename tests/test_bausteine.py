@@ -4,7 +4,6 @@ import hashlib
 import importlib.util
 import json
 import re
-import shutil
 from pathlib import Path
 
 import pytest
@@ -104,7 +103,7 @@ def test_schwere_aus_dem_vektor(vektor, wert):
 def kopie(tmp_path):
     for s in ("installer/build.ps1", "kern/plugins/sap/ui5.py", "installer/requirements.lock", "kern/updater.py"):
         (tmp_path / s).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(ROOT / s, tmp_path / s)
+        (tmp_path / s).write_bytes((ROOT / s).read_bytes().replace(b"\r\n", b"\n"))      # Git legt sie unter Windows mit \r\n ab
     (tmp_path / ".github").mkdir()
     b.schreiben(tmp_path)
     return tmp_path
