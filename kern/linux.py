@@ -49,7 +49,7 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \\
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \\
-    && pip install --no-cache-dir --root-user-action=ignore pytest==9.0.2 \\
+    && pip install --no-cache-dir --root-user-action=ignore pytest==9.2.0 \\
     && useradd --uid 1000 --create-home aica \\
     && install -d -o 1000 -g 1000 /projekt
 USER 1000:1000

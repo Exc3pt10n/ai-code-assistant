@@ -34,7 +34,7 @@ WIN = os.name == "nt"
 NO_WINDOW = 0x08000000 if WIN else 0
 UA = {"User-Agent": "AI-Code-Assistant (Werkzeuge einrichten)"}
 # Feste Fassungen, dieselben wie in den Tests: Eine frisch untergeschobene erreicht so niemanden
-NPM_PACKAGES = ["pyright@1.1.414", "typescript-language-server@6.1.0", "typescript@5.9.3", "intelephense@1.18.5", "@abaplint/cli@2.120.138"]
+NPM_PACKAGES = ["pyright@1.1.414", "typescript-language-server@6.1.0", "typescript@5.9.3", "intelephense@1.18.5", "@abaplint/cli@2.120.146"]
 NPM_SCHUTZ = ["--ignore-scripts"]          # keins der Pakete braucht ein Installationsskript
 NPM_BINS = ["pyright-langserver", "typescript-language-server", "intelephense", "abaplint"]
 NODE_INDEX = "https://nodejs.org/dist/index.json"
