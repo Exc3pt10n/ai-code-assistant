@@ -22,6 +22,7 @@ class Fake:
     def __init__(self):
         self.calls, self.voll, self.fail = [], 0, None
         self.remaining, self.ich = "4999", "ich"
+        self.darf, self.gemergt = False, []
         self.pr = {"number": 7, "title": "Rundung", "html_url": "https://github.com/original/werkzeug/pull/7", "state": "open", "user": {"login": "fremd"},
                    "updated_at": "t1", "mergeable": True, "mergeable_state": "clean",
                    "head": {"sha": A, "ref": "fix", "repo": {"full_name": "ich/werkzeug"}},
@@ -52,7 +53,7 @@ class Fake:
                 if fake.fail:
                     return self.out(fake.fail[0], {"message": "x"}, **fake.fail[1])
                 r, sha = "/repos/original/werkzeug", fake.pr["head"]["sha"]
-                data = {"/user": {"login": fake.ich}, "/repos/ich/werkzeug": {"private": False, "parent": {"full_name": "original/werkzeug"}},
+                data = {r: {"permissions": {"push": fake.darf}}, "/user": {"login": fake.ich}, "/repos/ich/werkzeug": {"private": False, "parent": {"full_name": "original/werkzeug"}},
                         "/repos/ich/werkzeug/pulls": [], PR: fake.pr,
                         r + "/pulls": [fake.pr] if "head=ich%3Afix" in q else [],
                         r + f"/commits/{sha}/check-runs": {"total_count": len(fake.checks), "check_runs": fake.checks},
@@ -63,7 +64,15 @@ class Fake:
             def do_POST(self):
                 fake.calls.append("SCHREIBT " + self.path)
                 self.out(500, {})
-            do_PATCH = do_PUT = do_DELETE = do_POST
+            do_PATCH = do_DELETE = do_POST
+
+            def do_PUT(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.calls.append("SCHREIBT " + self.path)
+                fake.gemergt.append((self.path, body))
+                if body["sha"] != fake.pr["head"]["sha"]:
+                    return self.out(409, {"message": "Head branch was modified."})
+                self.out(200, {"sha": "c" * 40, "merged": True})
 
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), Api)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
@@ -133,11 +142,16 @@ def meldungen(app, sid=None):
 
 
 def runde(app, uhr, sekunden=1000):
-    """Zeit vergehen lassen, nachsehen → Arten der neuen Punkte (ohne stille Änderungen an der Karte)."""
+    """Zeit vergehen lassen, nachsehen → Arten der neuen Punkte (ohne stille Änderungen an der Kachel)."""
     vorher = len(meldungen(app))
     uhr[0] += sekunden
     app.beobachtung.tick()
-    return [p["art"] for e in meldungen(app)[vorher:] for p in e["punkte"] if not p.get("still")]
+    return [a for e in meldungen(app)[vorher:] for a in (e["neu"] if "karte" in e else [p["art"] for p in e["punkte"]])]
+
+
+def kachel(app):
+    """Was die Kachel gerade zeigt (die Oberfläche ersetzt die vorige)."""
+    return [e for e in meldungen(app) if "karte" in e][-1]
 
 
 # ---------------------------------------------------------------- Eingaben
@@ -200,7 +214,8 @@ def test_reports_checks_comments_and_the_end_into_the_conversation(app, fake, uh
     fake.pr.update(mergeable=False, mergeable_state="dirty")
     assert runde(app, uhr) == ["konflikt"] and runde(app, uhr) == []
     fake.pr.update(state="closed", merged=True, merged_by={"login": "anna"})
-    assert runde(app, uhr) == ["merged"] and meldungen(app)[-1]["punkte"][0]["von"] == "anna"
+    assert kachel(app)["punkte"][-1]["art"] == "konflikt"
+    assert runde(app, uhr) == ["merged"] and meldungen(app)[-1]["punkte"] == [{"art": "merged", "von": "anna"}]
     n = len(fake.calls)
     assert runde(app, uhr, 100000) == [] and len(fake.calls) == n          # beendet: keine Abfrage mehr
     assert app.beobachtung.ansicht()["liste"][0]["ende"] == "merged"
@@ -221,7 +236,7 @@ def test_green_only_when_everything_is_done(app, fake, uhr):
     assert runde(app, uhr) == ["gruen"] and meldungen(app)[-1]["punkte"][0]["abgebrochen"] == 1
 
 
-def test_one_card_for_all_failed_checks_of_a_commit(app, fake, uhr):
+def test_one_tile_always_shows_the_current_state(app, fake, uhr):
     app.beobachtung.start("7")
     fake.check(11, "failure", "ci"), fake.check(12, name="Tests (22, ubuntu)"), fake.check(13, name="Stil")
     fake.kommentar(2, "Schau mal")
@@ -237,15 +252,17 @@ def test_one_card_for_all_failed_checks_of_a_commit(app, fake, uhr):
     fake.check(13, "success", "Stil")                          # nur „Andere laufen noch“ ändert sich
     assert runde(app, uhr) == [] and len(meldungen(app)) == n + 1
     p = meldungen(app)[-1]["punkte"][0]
-    assert p["still"] and p["n"] == 2 and not p["laeuft"] and meldungen(app)[-1]["karte"] == eins["karte"]
+    assert p["n"] == 2 and not p["laeuft"] and meldungen(app)[-1]["karte"] == eins["karte"]
     assert runde(app, uhr) == [] and len(meldungen(app)) == n + 1
     fake.check(21, name="ci"), fake.check(22, name="Tests (22, ubuntu)")       # beide neu gestartet
-    assert runde(app, uhr) == [] and meldungen(app)[-1]["punkte"][0]["n"] == 0
+    assert runde(app, uhr) == [] and meldungen(app)[-1]["punkte"] == [] and meldungen(app)[-1]["stand"]["laeuft"] == 2
     fake.check(21, "success", "ci"), fake.check(22, "success", "Tests (22, ubuntu)")
     assert runde(app, uhr) == ["gruen"] and meldungen(app)[-1]["karte"] == eins["karte"]
     fake.pr["head"]["sha"] = B
     fake.check(31, "failure", "ci")
-    assert runde(app, uhr) == ["rot"] and meldungen(app)[-1]["karte"] != eins["karte"]
+    assert runde(app, uhr) == ["rot"] and meldungen(app)[-1]["karte"] == eins["karte"] == meldungen(app)[0]["karte"]
+    app.beobachtung.stop_ref("7")                              # danach stimmt der Stand nicht mehr: Das steht dann da, ohne Knöpfe
+    assert [p["art"] for p in kachel(app)["punkte"]] == ["beendet"] and not kachel(app)["mergen"]
 
 
 def test_side_bar_says_the_same_as_the_card(app, fake, uhr):
@@ -437,6 +454,73 @@ def test_new_pull_requests_of_the_app_are_watched(app, fake):
     assert len(b.ansicht()["liste"]) == 1 and len(meldungen(app)) == 1
 
 
+# ---------------------------------------------------------------- Mergen
+def test_merge_button_only_when_it_can_work(app, fake, uhr):
+    fake.darf = True
+    fake.check(11)
+    w = app.beobachtung.start("7")
+    assert not kachel(app)["mergen"]                           # Prüfung läuft noch
+    fake.check(11, "success")
+    assert runde(app, uhr) == ["gruen"] and kachel(app)["mergen"]
+    n = len(meldungen(app))
+    assert runde(app, uhr) == [] and len(meldungen(app)) == n
+    fake.pr["draft"] = True
+    assert runde(app, uhr) == [] and not kachel(app)["mergen"] and len(meldungen(app)) == n + 1
+    fake.pr.update(draft=False, mergeable=False, mergeable_state="dirty")
+    assert runde(app, uhr) == ["konflikt"] and not kachel(app)["mergen"]
+    fake.pr.update(mergeable=True, mergeable_state="clean")
+    assert runde(app, uhr) == [] and kachel(app)["mergen"]
+    fake.check(12, "failure")
+    assert runde(app, uhr) == ["rot"] and not kachel(app)["mergen"]
+    fake.pr["head"]["sha"], fake.checks = B, []                # neuer Commit, Prüfungen noch nicht angelegt
+    assert runde(app, uhr, 130) == [] and not kachel(app)["mergen"]
+    assert runde(app, uhr, 1000) == [] and kachel(app)["mergen"] and kachel(app)["punkte"] == []     # es kommen keine mehr
+    assert not fake.gemergt and not w["ende"]
+
+
+def test_no_merge_button_without_the_right_to_merge(app, fake, uhr):
+    fake.check(11, "success")
+    app.beobachtung.start("7")
+    assert kachel(app)["punkte"][0]["art"] == "gruen" and not kachel(app)["mergen"]
+
+
+def test_merge_takes_only_the_confirmed_version(app, fake, uhr):
+    fake.darf = True
+    fake.check(11, "success")
+    w = app.beobachtung.start("7")
+
+    def mergen(**b):
+        return app.beobachtung.api("/api/beobachten/mergen", {"id": w["id"], **b})
+    m = mergen()
+    assert (m["sha"], m["head"], m["base"], m["gruen"], m["rot"], m["bekannt"]) == (A, "fix", "main", 1, [], True)
+    assert not fake.gemergt                                    # erst fragen
+    fake.pr["head"]["sha"] = B                                 # während der Nutzer liest
+    with pytest.raises(ValueError, match="neuer Commit"):
+        mergen(sha=m["sha"], art=m["art"])
+    assert not w["ende"]
+    for falsch in ({"sha": "x", "art": "merge"}, {"sha": B, "art": "../x"}):
+        with pytest.raises(ValueError):
+            mergen(**falsch)
+    assert len(fake.gemergt) == 1
+    fake.check(12, "success")
+    assert mergen(sha=mergen()["sha"], art="merge") == {"gemergt": True}
+    assert fake.gemergt[-1] == (PR + "/merge", {"sha": B, "merge_method": "merge"})
+    assert w["ende"] == "merged" and [p["art"] for p in kachel(app)["punkte"]] == ["merged"] and not kachel(app)["mergen"]
+    with pytest.raises(ValueError, match="nicht mehr beobachtet"):
+        mergen()
+    assert runde(app, uhr) == []
+
+
+@pytest.mark.parametrize("pr, text", [({"draft": True}, "Entwurf"), ({"mergeable": False}, "Konflikte"), ({"state": "closed"}, "geschlossen"),
+                                      ({"state": "closed", "merged": True}, "zusammengeführt")])
+def test_merge_that_cannot_work_does_not_ask(app, fake, pr, text):
+    w = app.beobachtung.start("7")
+    fake.pr.update(pr)
+    with pytest.raises(ValueError, match=text):
+        app.beobachtung.mergen(w["id"])
+    assert not fake.gemergt
+
+
 # ---------------------------------------------------------------- Rote Prüfungen selbst beheben
 def _kopf(root):
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
@@ -462,6 +546,7 @@ def test_fixes_red_checks_once_when_all_are_done(eigen, fake, uhr):
     fake.check(12, "failure", name="Stil")
     assert runde(eigen, uhr) == ["rot", "selbst"]
     (text, anhang, selbst), = eigen.auftraege
+    assert not kachel(eigen)["punkte"][0]["selbst"]            # „behebt das von selbst“ steht nicht mehr da
     assert selbst and not nachrichten.gewuenscht(text)       # Nachrichten warten weiter, und verschickt wird keine
     assert "2 rote Prüfungen" in text and "Lade nichts hoch" in text and "Lösche alle" not in text + anhang     # Kommentare nie
     fake.check(13, "failure")

@@ -65,6 +65,7 @@ function beoPunkt(p) {
     case "konflikt": return zeile("alert", "warn", T("Der Pull-Request lässt sich nicht mehr zusammenführen: Er steht im Konflikt mit dem Zielzweig."));
     case "merged": return zeile("check", "ok", T`Zusammengeführt${von}. Die Beobachtung ist beendet.`);
     case "closed": return zeile("info", "", T("Geschlossen, ohne zusammenzuführen. Die Beobachtung ist beendet."));
+    case "beendet": return zeile("info", "", T("Die Beobachtung ist beendet. Der Stand hier wird nicht mehr aktualisiert."));
     case "weg": return zeile("alert", "warn", T("GitHub findet den Pull-Request nicht mehr, oder dein Konto hat keinen Zugriff mehr. Die Beobachtung ist beendet."));
   }
   return "";
@@ -95,21 +96,25 @@ function beoItem(i) {
     ${i.url ? `<span class="pr-acts"><a href="#" data-url="${esc(i.url)}">GitHub</a></span>` : ""}</div>`;
 }
 
-// Läuft ein Auftrag, warten die Karten bis zu seinem Ende. Gesehen 29.12.2026: Während AICA am nächsten Pull-Request arbeitete,
-// standen drei Karten zu den vorigen unter dem laufenden Schritt. „Beheben“ geht ohnehin erst danach.
+// Läuft ein Auftrag, warten neue Karten bis zu seinem Ende. Gesehen 29.12.2026: Während AICA am nächsten Pull-Request arbeitete,
+// standen drei Karten zu den vorigen unter dem laufenden Schritt. Eine vorhandene Kachel zeigt den neuen Stand trotzdem sofort.
 let beoWartend = [];
-function beoZurueck(ev) {
-  const neu = ev.art !== "start" && !ev.punkte.every((p) => p.still);
+const beoEnde = (ev) => ev.punkte.some((p) => ["merged", "closed", "weg", "beendet"].includes(p.art));
+const beoIstKachel = (ev) => !!ev.karte || ev.art === "start" || beoEnde(ev);
+// Nur die Anzeige hat sich geändert, zum Beispiel laufen keine anderen Prüfungen mehr
+const beoStill = (ev) => ev.art !== "start" && (ev.neu ? !ev.neu.length : ev.punkte.every((p) => p.still));
+function beoZurueck(ev, da) {
   beoWartend.push(ev);
-  if (neu && Date.now() / 1000 - ev.zeit < 60) toast(T`Neues zu Pull-Request #${ev.number}. Die Karte erscheint, sobald der Auftrag fertig ist.`, 7000);
+  if (ev.art !== "start" && !beoStill(ev) && Date.now() / 1000 - ev.zeit < 60) toast(da ? T`Neues zu Pull-Request #${ev.number}. Seine Kachel ist aktualisiert.`
+    : T`Neues zu Pull-Request #${ev.number}. Die Karte erscheint, sobald der Auftrag fertig ist.`, 7000);
 }
 
-// Von mehreren Ständen je Pull-Request zählt nur der letzte. Er ersetzt auch „wird beobachtet“ und übernimmt dessen Knopf.
+// Von mehreren Ständen je Pull-Request zählt nur der letzte. Steckte darunter etwas Neues, gilt auch er als neu.
 function beoZusammenfassen(evs) {
-  const letzte = new Map(), start = new Set();
-  for (const ev of evs) { if (ev.karte) letzte.set(ev.watch, ev); if (ev.art === "start") start.add(ev.watch); }
-  return evs.filter((ev) => (ev.karte ? letzte.get(ev.watch) === ev : ev.art !== "start" || !letzte.has(ev.watch)))
-    .map((ev) => (ev.karte && start.has(ev.watch) ? { ...ev, stopp: true } : ev));
+  const letzte = new Map(), neu = new Set();
+  for (const ev of evs) if (beoIstKachel(ev)) { letzte.set(ev.watch, ev); if (!beoStill(ev)) neu.add(ev.watch); }
+  return evs.filter((ev) => !beoIstKachel(ev) || letzte.get(ev.watch) === ev)
+    .map((ev) => (beoIstKachel(ev) && beoStill(ev) && neu.has(ev.watch) ? { ...ev, neu: ["stand"] } : ev));
 }
 function beoNachholen() {
   const evs = beoZusammenfassen(beoWartend);
@@ -119,33 +124,65 @@ function beoNachholen() {
 
 function onWatchEvent(ev) {
   if (ev.type === "beobachtung") { prAt = 0; prTick(); return beoLaden(); }        // die Seitenleiste soll dasselbe sagen
-  if (busy && !lesen) return beoZurueck(ev);
-  const empty = $("messages").querySelector(".empty"); if (empty) empty.remove();
-  // Je Stand eine Karte zu den Prüfungen: Neues ersetzt die vorige und steht unten, sonst ändert sie sich an ihrem Platz
+  // Je Pull-Request eine Kachel mit dem aktuellen Stand: Neues ersetzt sie und steht unten, sonst ändert sie sich an ihrem Platz
   const karten = [...$("messages").querySelectorAll(".pr-meldung")].filter((k) => k._watch === ev.watch);
-  const vorige = ev.karte && karten.find((k) => k._karte === ev.karte), still = ev.punkte.every((p) => p.still);
+  const kachel = beoIstKachel(ev), vorige = kachel && karten.filter((k) => k._kachel).pop(), still = beoStill(ev), warten = busy && !lesen;
+  if (warten && !(vorige && still)) beoZurueck(ev, !!vorige);
+  if (warten && !vorige) return;
+  const empty = $("messages").querySelector(".empty"); if (empty) empty.remove();
   const ids = ev.punkte.flatMap((p) => (p.items || []).filter((i) => i.kind === "check" || i.text).filter((i) => i.state !== "APPROVED").map((i) => i.id));
-  const ende = ev.punkte.some((p) => ["merged", "closed", "weg"].includes(p.art));
+  const ende = beoEnde(ev), offen = !ev.punkte.some((p) => ["rot", "gruen", "freigabe"].includes(p.art));
   const c = el("div", "card pr-meldung");
-  c._watch = ev.watch; c._karte = ev.karte; c._ids = ids;
-  c.innerHTML = T`<div class="card-title">${ic("eye")}<span>${ev.art === "start" ? T`Pull-Request #${ev.number} wird beobachtet` : T`Pull-Request #${ev.number}`}</span>
+  c._watch = ev.watch; c._kachel = kachel; c._ids = ids;
+  c.innerHTML = T`<div class="card-title">${ic("eye")}<span>${kachel && !ende ? T`Pull-Request #${ev.number} wird beobachtet` : T`Pull-Request #${ev.number}`}</span>
       <time class="muted">${gpZeit(ev.zeit)}</time></div>
     <div class="explain">${esc(ev.title)} <span class="muted">· ${esc(ev.repo)}</span></div>
-    ${ev.art === "start" ? T`<div class="explain">Stand jetzt: ${esc(beoStand(ev))}. Neues erscheint hier, solange AI Code Assistant geöffnet ist. Verpasstes kommt nach dem nächsten Start.</div>` : ""}
-    ${ev.punkte.filter((p) => ev.art !== "start" || p.art !== "gruen").map(beoPunkt).join("")}
-    <div class="card-actions">${ids.length && !ende ? T`<button type="button" class="btn small primary" data-beo="fix" title="Macht daraus einen Auftrag im Chat. Hochgeladen wird nichts.">Beheben</button>` : ""}
+    ${kachel && !ende && offen ? T`<div class="explain">Stand jetzt: ${ev.stand.laeuft ? T("Prüfungen laufen noch") : T("noch keine Prüfungen")}.</div>` : ""}
+    ${ev.punkte.map(beoPunkt).join("")}
+    ${ev.art === "start" ? T`<div class="explain">Diese Kachel zeigt immer den aktuellen Stand, solange AI Code Assistant geöffnet ist. Verpasstes kommt nach dem nächsten Start.</div>` : ""}
+    <div class="card-actions">${ev.mergen ? T`<button type="button" class="btn small primary" data-beo="mergen" title="Zeigt erst, was gemergt wird, und fragt dann noch einmal.">Mergen</button>` : ""}
+      ${ids.length && !ende ? T`<button type="button" class="btn small primary" data-beo="fix" title="Macht daraus einen Auftrag im Chat. Hochgeladen wird nichts.">Beheben</button>` : ""}
       ${ev.url ? T`<button type="button" class="btn small" data-url="${esc(ev.url)}">${ic("external")} Auf GitHub ansehen</button>` : ""}
-      ${ev.art === "start" || ev.stopp ? T`<button type="button" class="btn ghost small" data-beo="stop">Beobachtung beenden</button>` : ""}</div>`;
+      ${kachel && !ende ? T`<button type="button" class="btn ghost small" data-beo="stop">Beobachtung beenden</button>` : ""}</div>`;
   prLinks.meldung(c.querySelector(".card-title span"), ev.repo);
   c.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
   const on = (k, fn) => { const b = c.querySelector(`[data-beo="${k}"]`); if (b) b.onclick = () => fn(b); };
+  on("mergen", (b) => beoMergen(ev, c, b));
   on("fix", (b) => beoFix(ev.watch, c._ids, b));
   on("stop", (b) => api("/api/beobachten/stop", { id: ev.watch }).then(() => { b.remove(); toast(T`Pull-Request #${ev.number} wird nicht mehr beobachtet.`); }).catch((e) => toast(e.message)));
-  if (ev.karte || ende) karten.forEach(beoAbloesen);
-  if (vorige && still) return vorige.replaceWith(c);
+  if (kachel) karten.forEach((k) => (k._kachel ? k !== vorige && k.remove() : beoAbloesen(k)));
+  if (vorige && (still || warten)) return vorige.replaceWith(c);
   if (vorige) vorige.remove();
   $("messages").appendChild(c);
   scrollDown();
+}
+
+// Erst zeigen, was gemergt wird (frisch von GitHub), dann genau diesen Stand mergen
+async function beoMergen(ev, c, btn) {
+  const alt = btn.innerHTML, akt = c.querySelector(".card-actions");
+  btn.disabled = true; btn.textContent = T("Frage GitHub …");
+  let m;
+  try { m = await api("/api/beobachten/mergen", { id: ev.watch }); } catch (e) { toast(e.message, 9000); }
+  btn.disabled = false; btn.innerHTML = alt;
+  if (!m || !c.isConnected) return;
+  const heikel = mergeHeikel(m);
+  const f = el("div", "pr-mergen", `<b>${T`Pull-Request #${ev.number} mergen?`}</b>${mergeHtml(m)}
+    <div class="card-actions"><button type="button" class="btn small${heikel ? "" : " primary"}" data-m="ja">${heikel ? T("Trotzdem mergen") : T("Jetzt mergen")}</button>
+      <button type="button" class="btn small${heikel ? " primary" : ""}" data-m="nein">${T("Abbrechen")}</button></div>`);
+  const [ja, nein] = f.querySelectorAll("[data-m]");
+  nein.onclick = () => { f.remove(); akt.hidden = false; btn.focus(); };
+  ja.onclick = async () => {
+    ja.disabled = nein.disabled = true; ja.textContent = T("Mergt …");
+    try {
+      await api("/api/beobachten/mergen", { id: ev.watch, sha: m.sha, art: m.art });
+      toast(T`Pull-Request #${ev.number} ist zusammengeführt.`);
+      taskCheck.at = 0; checkMerged(); prTick(true);        // „Aufräumen“ und die Seitenleiste sofort, nicht erst in zwei Minuten
+    } catch (e) { toast(e.message, 9000); if (f.isConnected) nein.onclick(); }
+  };
+  akt.hidden = true;
+  c.appendChild(f);
+  nein.focus({ preventScroll: true });
+  f.scrollIntoView({ block: "nearest" });
 }
 
 // Ältere Karten nennen überholte Prüfungen: „Beheben“ steht dort nur noch, wenn es auch um Kommentare geht
@@ -208,7 +245,7 @@ async function openWatched() {
   await beoLaden();
   openModal(T`<div id="beoBox"><h2>Beobachtete Pull-Requests</h2>
     <div class="set-help">AI Code Assistant meldet sich in der Unterhaltung, wenn Prüfungen fertig sind, Kommentare kommen oder der Pull-Request zusammengeführt wird.
-      Das Beobachten braucht kein KI-Modell, und auf GitHub wird nichts geschrieben. Es geht auch mit Pull-Requests in fremden Repositorys.</div>
+      Das Beobachten braucht kein KI-Modell. Auf GitHub geändert wird nur etwas, wenn du „Mergen“ drückst und bestätigst. Es geht auch mit Pull-Requests in fremden Repositorys.</div>
     ${beo.verbunden ? "" : T`<div class="mcp-err">GitHub ist nicht verbunden: Einstellungen → Git und GitHub.</div>`}
     <div class="gh-connect"><input id="beoRef" class="set-input" spellcheck="false" aria-label="Nummer oder Adresse des Pull-Requests" placeholder="Nummer oder Adresse, z. B. 12">
       <button class="btn primary" id="beoStart">Beobachten</button></div>

@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.45.2 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.47.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -145,7 +145,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 
 - **Pull-Request im Blick:** Rote Prüfungen und neue Kommentare zum geöffneten Zweig erscheinen in der App. „Beheben“ macht daraus einen Auftrag im Chat; hochgeladen wird nur, wenn du es bestätigst.
 - **Pull-Requests als Link:** Nennt eine Antwort einen Pull-Request („PR 12“, „#13“, `besitzer/name#7`), öffnet ein Klick ihn auf GitHub. Gemeint ist das Repository des Projekts oder das aus dem Auftrag. Kommen mehrere in Frage, etwa bei einem Fork, bleibt die Nummer normaler Text. Ob es den Pull-Request gibt, prüft die App dabei nicht.
-- **Pull-Requests beobachten:** `/watch 12` oder `/watch` mit der Adresse, auch für fremde Repositorys. Die App meldet sich in der Unterhaltung, wenn Prüfungen fertig sind, Kommentare kommen oder der Pull-Request zusammengeführt wird. Rote Prüfungen an eigenen Pull-Requests in eigenen Repositorys behebt sie von selbst (abschaltbar), fragt dabei vor jedem Befehl und lädt nichts hoch. Kommentare lösen nie etwas aus.
+- **Pull-Requests beobachten:** `/watch 12` oder `/watch` mit der Adresse, auch für fremde Repositorys. Eine Kachel in der Unterhaltung zeigt immer den aktuellen Stand, neue Kommentare kommen als eigene Karte. Sind die Prüfungen grün, steht dort „Mergen“: AICA zeigt, was gemergt wird, und tut es erst nach deiner Bestätigung. Rote Prüfungen an eigenen Pull-Requests in eigenen Repositorys behebt sie von selbst (abschaltbar), fragt dabei vor jedem Befehl und lädt nichts hoch. Kommentare lösen nie etwas aus.
 - **Pull-Request prüfen:** `/review 674` oder „Prüfe PR 674“ prüft genau diesen Pull-Request, auch einen fremden, ohne den Zweig zu wechseln. `/security 674` sucht darin nach Sicherheitslücken. Der Bericht nennt auch rote Prüfungen und Konflikte. „Poste die Funde auf GitHub“ veröffentlicht die bestätigten Funde als Kommentare an den Zeilen. Vorher siehst du den ganzen Text und bestätigst ihn, auch bei „Alles ohne Nachfrage“. Zugestimmt oder abgelehnt wird der Pull-Request dabei nie.
 
 ### Unbeaufsichtigt arbeiten
@@ -510,7 +510,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.45.2` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.47.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

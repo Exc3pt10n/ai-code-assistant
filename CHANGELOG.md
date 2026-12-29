@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.47.0 – 29.12.2026
+
+**Neu**
+- **Pull-Request direkt in AICA mergen:** Sind alle Prüfungen eines beobachteten Pull-Requests grün, steht in seiner Kachel jetzt „Mergen“. AICA zeigt dann Zweig, Stand und Prüfungen frisch von GitHub und mergt erst, wenn du „Jetzt mergen“ drückst, und zwar genau diesen Stand. Kommt währenddessen ein Commit dazu, wird nichts gemergt. Der Knopf fehlt bei roten oder laufenden Prüfungen, bei Konflikten, bei Entwürfen und wenn dein Konto dort nicht mergen darf.
+
+**Verbessert**
+- **Eine Kachel je Pull-Request:** Die Kachel „wird beobachtet“ zeigt jetzt immer den aktuellen Stand, von „Prüfungen laufen noch“ bis „Zusammengeführt“. Bisher blieb sie auf dem alten Stand stehen, und darunter kam eine weitere dazu. Neue Kommentare bekommen weiterhin eine eigene Karte.
+
 ## 0.45.2 – 29.12.2026
 
 **Verbessert**
