@@ -275,7 +275,7 @@ PYPI = "https://pypi.org/pypi"
 # Geprüfte Fassung und SHA-256 des Pakets „py3-none-any“, dieselbe wie in installer/requirements.lock
 FESTE_PAKETE = {
     "pywebview": ("6.2.1", "9d07275f53894ab4d5e2e0e996227193e7187dec276d9b624dccbce029216b46"),
-    "sqlglot": ("30.39.0", "e64ceb1c7d7dc14958961bc36d307fbf1c645348701eac5287f395a0b2d5b894"),
+    "sqlglot": ("30.40.0", "508b8a662e360206b1c5559fba2576f081603a54248db888b623f4d8f89b5617"),
 }
 
 

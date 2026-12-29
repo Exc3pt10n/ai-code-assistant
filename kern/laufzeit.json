@@ -10,7 +10,7 @@
   "pyodbc": "5.5.0",
   "pythonnet": "3.2.1",
   "pywebview": "6.2.1",
-  "sqlglot": "30.39.0",
+  "sqlglot": "30.40.0",
   "typing-extensions": "4.16.0"
  }
 }
