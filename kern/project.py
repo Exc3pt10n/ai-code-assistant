@@ -792,6 +792,20 @@ _FAIL_PATTERNS = [
 ]
 
 
+_NETZFEHLER = re.compile(
+    r"status(?: ?code)?:? (?:429|502|503|504)\b|\b(?:HTTP|Error:?) (?:429|502|503|504)\b|\b(?:ECONNRESET|ECONNABORTED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|"
+    r"ENETUNREACH|EHOSTUNREACH|UND_ERR_CONNECT_TIMEOUT)\b|too many requests|rate limit exceeded|socket hang up|"
+    r"temporary failure in name resolution|getaddrinfo failed|NameResolutionError", re.I)
+
+
+def netzfehler(ausgabe: str) -> str:
+    """Erste Zeile, die nach einer Störung im Internet aussieht, sonst „“. Ob die Tests nur daran scheitern, sagt das nicht."""
+    m = _NETZFEHLER.search(ausgabe)
+    if not m:
+        return ""
+    return ausgabe[ausgabe.rfind("\n", 0, m.start()) + 1:].split("\n", 1)[0].strip()[:200]
+
+
 def failing_tests(output: str, limit: int = 4) -> list[str]:
     """Namen fehlschlagender Tests aus der Ausgabe gängiger Testwerkzeuge."""
     names: list[str] = []

@@ -2,6 +2,19 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.46.0 – December 29, 2026
+
+**New**
+- **New chat with summary:** when a pull request is merged and the chat is already long, AICA offers a new chat in the box at the end of the task. The model first summarizes what matters and takes it along. You see the summary in the new chat, and the old one is kept. Very long chats are slower and, with cloud models, more expensive, because the model reads everything again at every step.
+- **Check before the pull request:** AICA looks into the project's GitHub workflows to see whether `npm audit` runs, and checks this on your PC before opening. For ioBroker adapters it also checks whether the new version is missing if GitHub requires it. This way the pull request does not turn red only on GitHub.
+
+**Improved**
+- **ioBroker, version in one step:** if the model enters an adapter's version by hand, AICA holds the change back once and points to its own tool, which changes all files together.
+- **Steps in the browser:** the model now knows that every check starts with an empty browser and no longer looks for a bug when input from the previous call is missing.
+
+**Fixed**
+- **False alarm from internet problems:** if tests fail and the output shows a network problem, for example “429” from GitHub, AICA waits a moment and tests again. If the problem stays, the model is asked to repeat its detailed report instead of only writing about the error.
+
 ## 0.45.2 – December 29, 2026
 
 **Improved**

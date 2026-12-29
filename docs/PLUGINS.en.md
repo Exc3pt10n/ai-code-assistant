@@ -101,6 +101,8 @@ Everything that needs consent goes through the `App`, which asks the user. Never
 | `bausteine` | A `Baustein` is a program under “Set up tools” |
 | `sprachzeilen` | Entries under Settings › Programming languages |
 | `messumgebung` | Environment variables for the benchmark tasks |
+| `vor_aenderung` | Hold back a manual edit and point to a tool of your own |
+| `vor_pull_request` | Report what the checks on GitHub would reject before the pull request opens |
 | `nach_hochladen` | Start one of your tools after `git push` or a new pull request |
 
 ## Texts
