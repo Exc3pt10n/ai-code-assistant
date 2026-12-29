@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.42.4 – December 29, 2026
+
+**Fixed**
+- **Pull request without the actual change:** if a branch was built on another pull request, AICA could open a new one before its own change was committed. Now AICA tells the model which files are missing and opens it only after that. This also covers files created by a command.
+- **Cards in the middle of a task:** messages about watched pull requests appear only once the running task is done, and only with the latest state of the checks per pull request. Comments stay separate cards.
+- **“17 not uploaded”:** AICA added up files without a commit and commits not uploaded yet, and the number froze during a task. Now both are shown separately and refreshed after every Git step.
+- **Plan stuck at “0 of 6”:** if the model does not update its task list for a long time, AICA reminds it.
+- **“The project has no tests”:** AICA told the model this even when only the test tool was missing on the computer. Now it names the missing tool and points to the Linux for testing.
+
 ## 0.42.3 – December 29, 2026
 
 **Security**

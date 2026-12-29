@@ -95,8 +95,31 @@ function beoItem(i) {
     ${i.url ? `<span class="pr-acts"><a href="#" data-url="${esc(i.url)}">GitHub</a></span>` : ""}</div>`;
 }
 
+// Läuft ein Auftrag, warten die Karten bis zu seinem Ende. Gesehen 29.12.2026: Während AICA am nächsten Pull-Request arbeitete,
+// standen drei Karten zu den vorigen unter dem laufenden Schritt. „Beheben“ geht ohnehin erst danach.
+let beoWartend = [];
+function beoZurueck(ev) {
+  const neu = ev.art !== "start" && !ev.punkte.every((p) => p.still);
+  beoWartend.push(ev);
+  if (neu && Date.now() / 1000 - ev.zeit < 60) toast(T`Neues zu Pull-Request #${ev.number}. Die Karte erscheint, sobald der Auftrag fertig ist.`, 7000);
+}
+
+// Von mehreren Ständen je Pull-Request zählt nur der letzte. Er ersetzt auch „wird beobachtet“ und übernimmt dessen Knopf.
+function beoZusammenfassen(evs) {
+  const letzte = new Map(), start = new Set();
+  for (const ev of evs) { if (ev.karte) letzte.set(ev.watch, ev); if (ev.art === "start") start.add(ev.watch); }
+  return evs.filter((ev) => (ev.karte ? letzte.get(ev.watch) === ev : ev.art !== "start" || !letzte.has(ev.watch)))
+    .map((ev) => (ev.karte && start.has(ev.watch) ? { ...ev, stopp: true } : ev));
+}
+function beoNachholen() {
+  const evs = beoZusammenfassen(beoWartend);
+  beoWartend = [];
+  evs.forEach(onWatchEvent);
+}
+
 function onWatchEvent(ev) {
   if (ev.type === "beobachtung") { prAt = 0; prTick(); return beoLaden(); }        // die Seitenleiste soll dasselbe sagen
+  if (busy && !lesen) return beoZurueck(ev);
   const empty = $("messages").querySelector(".empty"); if (empty) empty.remove();
   // Je Stand eine Karte zu den Prüfungen: Neues ersetzt die vorige und steht unten, sonst ändert sie sich an ihrem Platz
   const karten = [...$("messages").querySelectorAll(".pr-meldung")].filter((k) => k._watch === ev.watch);
@@ -112,7 +135,7 @@ function onWatchEvent(ev) {
     ${ev.punkte.filter((p) => ev.art !== "start" || p.art !== "gruen").map(beoPunkt).join("")}
     <div class="card-actions">${ids.length && !ende ? T`<button type="button" class="btn small primary" data-beo="fix" title="Macht daraus einen Auftrag im Chat. Hochgeladen wird nichts.">Beheben</button>` : ""}
       ${ev.url ? T`<button type="button" class="btn small" data-url="${esc(ev.url)}">${ic("external")} Auf GitHub ansehen</button>` : ""}
-      ${ev.art === "start" ? T`<button type="button" class="btn ghost small" data-beo="stop">Beobachtung beenden</button>` : ""}</div>`;
+      ${ev.art === "start" || ev.stopp ? T`<button type="button" class="btn ghost small" data-beo="stop">Beobachtung beenden</button>` : ""}</div>`;
   prLinks.meldung(c.querySelector(".card-title span"), ev.repo);
   c.querySelectorAll("[data-url]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); openUrl(a.dataset.url); }));
   const on = (k, fn) => { const b = c.querySelector(`[data-beo="${k}"]`); if (b) b.onclick = () => fn(b); };

@@ -740,6 +740,7 @@ _GIT_VOR = r"\bgit(?:\.exe)?\s+(?:-\S+\s+(?:[^\s-]\S*\s+)?)*"
 _HOCHLADEN = re.compile(_GIT_VOR + r"push(?![\w-])|\bgh(?:\.exe)?\s+pr\s+create\b", re.I)
 _ZWEIGWECHSEL = re.compile(_GIT_VOR + r"(?:switch(?![\w-])|checkout\s+-[bB]\b)", re.I)
 _CHECKOUT = re.compile(_GIT_VOR + r"checkout\s+([^\s&|;-][^\s&|;]*)\s*(?=$|[&|;])", re.I)
+TODO_MAHNEN, TODO_MAHNEN_PR = 25, 5      # so viele Aufrufe darf die Aufgabenliste alt sein (nach einem Pull-Request weniger)
 _SELBST_COMMITTET = re.compile(_GIT_VOR + r"commit(?![\w-])", re.I)
 _PYTEST_CMD = re.compile(r"(?:^|[\s/\\])(?:-m\s+)?pytest(?:\.exe)?\b[^&|;]*$")
 
@@ -1294,6 +1295,7 @@ class Agent:
         self.beweis = beweis.Hintergrund(self.emit)      # belegt grüne Aufträge nachträglich (Sprint 24)
         self.queued = False                 # Auftrag aus der Warteschlange: die regelt ihre Zweige selbst
         self.selbst = False                 # Auftrag, den die App von selbst gestartet hat
+        self._todos_alter = 0               # Werkzeugaufrufe seit der letzten Änderung an der Aufgabenliste
         self._zweig: dict | None = None     # G1: Stand dieses Auftrags {base, before, branch}
         self._zweig_note = ""               # einmaliger Hinweis fürs Modell
         self._ordner = ordnerregeln.FolderRules()   # H2: Regeln aus Unterordnern, je Auftrag einmal
@@ -1418,6 +1420,7 @@ class Agent:
     def _branch_prepare(self, text: str, read_only: bool) -> None:
         """Zu Beginn eines Auftrags merken, was auf dem Hauptzweig schon offen war."""
         self._zweig = None
+        self.toolbox.offen_vorher, self.toolbox.pr_gemahnt = None, set()
         if (read_only or self.queued or self._zweig_stay or self.free_chat() or getattr(self, "_repo", None)
                 or self.settings.get("unattended") or not self.settings.get("task_branch", True)
                 or zweig.NO_BRANCH.search(text or "")):
@@ -1426,6 +1429,7 @@ class Agent:
         if base:
             try:
                 self._zweig = {"base": base, "before": zweig.changed(self.project.root), "branch": None}
+                self.toolbox.offen_vorher = set(self._zweig["before"])
             except zweig.GitError:
                 pass
 
@@ -5492,6 +5496,8 @@ class Agent:
                     if self._zweig_note:
                         r = ToolResult(r.text + self._zweig_note, r.summary, r.ok, r.detail, r.diff, r.event)
                         self._zweig_note = ""
+                    if mahnung := self._todos_mahnen(c["name"], r.ok):
+                        r = ToolResult(r.text + mahnung, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
                     k1 = self._k1_note(c, r)
                     if k1:
                         r = ToolResult(r.text + "\n" + k1, r.summary, r.ok, r.detail, r.diff, r.event)
@@ -6170,13 +6176,28 @@ class Agent:
     def _todos_open(self) -> list[dict]:
         return [i for i in getattr(self, "_todos", None) or [] if i["status"] != "done"]
 
+    def _todos_mahnen(self, name: str, ok: bool) -> str:
+        """Erinnert das Modell an eine Aufgabenliste, die es lange nicht angefasst hat → Zusatz zum Ergebnis oder "".
+
+        Gesehen 29.12.2026: Nach zwei Pull-Requests und über 180 Schritten stand der Plan noch auf 0 von 6."""
+        offen = self._todos_open()
+        if not offen or name == "update_todos":
+            return ""
+        self._todos_alter += 1
+        if self._todos_alter < (TODO_MAHNEN_PR if ok and name == "create_pull_request" else TODO_MAHNEN):
+            return ""
+        alter, self._todos_alter = self._todos_alter, 0
+        jetzt = next((i["text"] for i in offen if i["status"] == "in_progress"), offen[0]["text"])
+        return (f"\n[The user sees your task list. You last updated it {alter} tool calls ago: {len(self._todos) - len(offen)} of "
+                f"{len(self._todos)} done, now: {jetzt}. If that is out of date, call update_todos together with your next step.]")
+
     def _update_todos(self, tid: str, args: dict) -> ToolResult:
         """D3: Aufgabenliste des Modells übernehmen und in der Oberfläche zeigen."""
         items = normalize_todos(args.get("items"))
         if not items:
             return ToolResult("Error: give items as a list of {text, status} with status pending, in_progress or done.",
                               sprache.t("leere Aufgabenliste"), ok=False)
-        self._todos = items
+        self._todos, self._todos_alter = items, 0
         self.emit({"type": "todos", "turn": tid, "items": items})
         done = sum(1 for i in items if i["status"] == "done")
         nxt = next((i["text"] for i in items if i["status"] == "in_progress"), None) or \
@@ -6481,7 +6502,10 @@ class Agent:
                     pruefung, rot = (t.ok, t.text), not t.ok
                     self._verified(tid, "tests" if by_tests else "build", t.ok, t.summary)
         elif not rot:
-            note = " The project has no tests, so the change is untested. Say so in your answer."
+            note = (f" The project has tests, but they did not run: {self._no_runner} is missing on this computer. If you have "
+                    "run_in_linux, run ALL tests there, not only those of the files you changed. Otherwise say in your answer "
+                    "that the change is untested.") if self._no_runner else \
+                " The project has no tests, so the change is untested. Say so in your answer."
         if rot:
             if art != "hoch":
                 return pruefung, None, "[AI Code Assistant did not commit your change yet: the check is red.]"

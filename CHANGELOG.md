@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.42.4 – 29.12.2026
+
+**Behoben**
+- **Pull-Request ohne die eigentliche Änderung:** Baute ein Zweig auf einem anderen Pull-Request auf, konnte AICA einen neuen öffnen, bevor die eigene Änderung im Commit war. Jetzt nennt AICA dem Modell die fehlenden Dateien und öffnet ihn erst danach. Das gilt auch für Dateien, die ein Befehl erzeugt hat.
+- **Karten mitten im Auftrag:** Meldungen zu beobachteten Pull-Requests erscheinen erst, wenn der laufende Auftrag fertig ist, und je Pull-Request nur mit dem letzten Stand der Prüfungen. Kommentare bleiben eigene Karten.
+- **„17 nicht hochgeladen“:** AICA zählte Dateien ohne Commit und noch nicht hochgeladene Commits zusammen, und während eines Auftrags blieb die Zahl stehen. Jetzt stehen beide getrennt da und werden nach jedem Git-Schritt erneuert.
+- **Plan bleibt auf „0 von 6“:** Pflegt das Modell seine Aufgabenliste lange nicht, erinnert AICA es daran.
+- **„Das Projekt hat keine Tests“:** Das sagte AICA dem Modell auch dann, wenn nur das Testwerkzeug auf dem Rechner fehlte. Jetzt nennt es das fehlende Werkzeug und verweist auf das Linux zum Testen.
+
 ## 0.42.3 – 29.12.2026
 
 **Sicherheit**

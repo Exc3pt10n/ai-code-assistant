@@ -964,6 +964,8 @@ class Toolbox:
         self.issue: dict | None = None     # /issue: {repo, number, zweig} – für „Fixes #…“ im Pull-Request
         self.gelesene_issues: set[tuple[str, int]] = set()     # (repo, Nummer): offene Issues, die das Modell gelesen hat
         self.issue_erinnert: set[str] = set()                  # Zweige, bei denen „Fixes #…“ schon angemahnt wurde
+        self.offen_vorher: set[str] | None = None   # schon vor dem Auftrag offene Dateien; None: nicht bekannt
+        self.pr_gemahnt: set[str] = set()           # Zweige, bei denen in diesem Auftrag der fehlende Commit angemahnt wurde
         self.json_kaputt: set[str] = set()                     # JSON-Dateien, die durch eine Änderung ungültig wurden
         self.gh_erlaubt: set[str] = set()   # private Repositories, denen der Nutzer zugestimmt hat; "*" = alle (bis zum Neustart)
         self.web_always: set[str] = set()   # „Immer erlauben“ (bis zum Neustart): Rechnernamen, "" = Suche
@@ -3370,6 +3372,17 @@ class Toolbox:
         return ToolResult(f"Created branch {name} from {cur} and switched to it. Uncommitted changes moved along.",
                           sprache.t("{0} (von {1})", name, cur))
 
+    def _ohne_commit(self, offen: list[str]) -> list[str]:
+        """Welche offenen Dateien stammen aus diesem Auftrag? Auch solche, die ein Befehl erzeugt hat.
+
+        Gesehen 29.12.2026: Der Zweig trug schon Commits eines anderen Pull-Requests. Darum fiel nicht auf, dass von der
+        eigentlichen Änderung nichts committet war, und der Pull-Request ging ohne sie auf."""
+        from . import zweig
+        eigene = set(self.changes.originals)
+        if self.offen_vorher is not None:
+            eigene |= set(offen) - self.offen_vorher
+        return sorted(zweig._real(p for p in offen if p in eigene))
+
     def issue_zweig(self, zweig: str) -> None:
         """Der Auftrag `/issue` hat seinen Zweig bekommen: Nur dessen Pull-Request verweist auf das Issue."""
         if self.issue and not self.issue["zweig"]:
@@ -3401,6 +3414,14 @@ class Toolbox:
             if not full or not g.token:
                 return ToolResult("Error: GitHub is not connected (Settings → GitHub). Tell the user.",
                                   sprache.t("GitHub nicht verbunden"), ok=False)
+            fehlt = self._ohne_commit(open_files)
+            if fehlt and br not in self.pr_gemahnt:
+                self.pr_gemahnt.add(br)
+                return ToolResult(f"Not opened yet: {len(fehlt)} file(s) you changed in this task are not committed, so the pull request "
+                                  f"would not contain them: {', '.join(fehlt[:20])}{' …' if len(fehlt) > 20 else ''}. Commit what "
+                                  "belongs to this pull request with git_commit (give files), then call create_pull_request again. "
+                                  "If they are left out on purpose, call it again and say so in the description.",
+                                  sprache.t("nicht geöffnet – {0} geänderte Dateien ohne Commit", len(fehlt)), ok=False)
             body = str(body or "").strip() or sprache.t("Von AI Code Assistant angelegt. Bitte prüfen, bevor du zusammenführst.")
             from . import issues
             eigenes = bool(self.issue and self.issue["zweig"] == br)
