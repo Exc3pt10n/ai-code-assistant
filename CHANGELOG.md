@@ -11,6 +11,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Geändert**
 - **ssh, scp und rsync auf der Befehlszeile:** Damit erreicht das Modell keine fremden Rechner mehr, auch nicht nach einer Rückfrage. Es kann nur noch Server aus deiner Liste ansprechen. Git über SSH geht wie bisher.
 
+## 0.42.8 – 29.12.2026
+
+**Verbessert**
+- **Gebaute Pakete liegen außerhalb des Projekts:** Baut AICA ein Paket (`.tgz`, `.whl`, `.vsix`, `.nupkg`), legt es die Datei in einen eigenen Ordner und zeigt sie als Karte im Chat, mit Pfad, „Speichern unter …“ und „Im Ordner zeigen“. Bisher blieb das Paket im Projekt, zählte als offene Änderung und wäre beim Hochladen mitgegangen. Pakete, die schon im Repository sind oder die `.gitignore` ausschließt, bleiben an ihrem Platz.
+
 ## 0.42.7 – 29.12.2026
 
 **Neu**

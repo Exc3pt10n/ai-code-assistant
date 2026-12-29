@@ -11,6 +11,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 **Changed**
 - **ssh, scp and rsync on the command line:** the model no longer reaches other computers with them, not even after asking. It can only talk to servers from your list. Git over SSH works as before.
 
+## 0.42.8 – December 29, 2026
+
+**Improved**
+- **Built packages are kept outside the project:** when AICA builds a package (`.tgz`, `.whl`, `.vsix`, `.nupkg`), it puts the file into a folder of its own and shows it as a card in the chat, with its path, “Save as …” and “Show in folder”. Until now the package stayed in the project, counted as an open change and would have been uploaded with it. Packages that are already in the repository or excluded by `.gitignore` stay where they are.
+
 ## 0.42.7 – December 29, 2026
 
 **New**

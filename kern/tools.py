@@ -19,7 +19,7 @@ from typing import Callable
 
 from . import github as gh, sprache
 from .backends import viel_platz
-from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, herkunft, linux, ohneauftrag, plugins, programme, programmpfad, suche, testschutz
+from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, herkunft, linux, ohneauftrag, pakete, plugins, programme, programmpfad, suche, testschutz
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
@@ -192,8 +192,9 @@ TOOL_SPECS = [
         "Offer finished files of this project to the user as a card in the chat, with buttons to save them anywhere and to show "
         "them in the folder. Use it when the user asks for a file (offer, send, give, download) and when the result of "
         "the task is a file they need outside the project, e.g. a built package, installer, export or report. Never start "
-        "a web server for this and do not copy files to Downloads. Not for source code you changed.",
-        {"paths": {"type": "array", "items": {"type": "string"}, "description": "Files in the project; pack a folder as ZIP first"}},
+        "a web server for this and do not copy files to Downloads. Not for source code you changed. A package you built with "
+        "run_command has already been offered when its result says so.",
+        {"paths": {"type": "array", "items": {"type": "string"}, "description": "Files in the project, or the path of a built package from run_command; pack a folder as ZIP first"}},
         ["paths"]),
     _fn("git_status",
         "Git: current branch, distance to GitHub and all changed/new/deleted files with +/- lines. Use this "
@@ -984,6 +985,7 @@ class Toolbox:
         self.excel_gelesen: dict[str, object] = {}     # in diesem Auftrag gelesene Arbeitsmappen
         self.excel_vergleich: tuple[bool, str] | None = None    # letzter Vergleich: (bestanden, Stand der Dateien)
         self.excel_vergleiche: dict[tuple, dict] = {}           # je Datei und Ergebnisbereich der letzte Vergleich dieses Auftrags
+        self.pakete_gezeigt: set[str] = set()   # gebaute Pakete, die in diesem Auftrag schon als Karte im Chat stehen
         self.schutz_nein: set[str] = set()      # I1: Befehle, die nicht ohne Schreibschutz laufen sollen (je Auftrag)
         self.melden: Callable[[str], None] = lambda text: None      # Hinweis im Chat (setzt der Agent)
         self.plugin_daten: dict[str, dict] = {}      # Merkzettel der Plugins, je Plugin (schnittstelle.App.daten)
@@ -2494,7 +2496,10 @@ class Toolbox:
         e, refused = self._server(server)
         if refused:
             return refused
-        p = self.project.resolve(path)
+        paket = pakete.finden(self.project.root, path)       # gebaute Pakete liegen außerhalb des Projekts
+        if paket and not Path(path).is_absolute() and self.project.resolve(path).is_file():
+            paket = None                                     # gleicher Name im Projekt geht vor
+        p = paket or self.project.resolve(path)
         if not p.is_file():
             return ToolResult(f"Error: {path} is not a file in the project.", sprache.t("Datei nicht gefunden: {0}", path), ok=False)
         groesse = p.stat().st_size
@@ -2512,7 +2517,7 @@ class Toolbox:
                 da = ssh.vorhanden(e, ziel, self.should_stop)
             if da in ("ordner", "sonder"):
                 return ToolResult(f"Error: {ziel} exists on the server and is not a file.", sprache.t("Am Ziel liegt schon etwas anderes"), ok=False)
-            if refused := self._server_fragen(e, {"quelle": self.project.rel(p), "nach": ziel, "groesse": groesse, "ersetzt": int(da) if da else None,
+            if refused := self._server_fragen(e, {"quelle": p.name if paket else self.project.rel(p), "nach": ziel, "groesse": groesse, "ersetzt": int(da) if da else None,
                                                   "geheim": geheimdateien.ist_geheimdatei(p.name)}):
                 return refused
             ssh.kopieren(e, p, ziel, stop=self.should_stop)
@@ -2977,6 +2982,9 @@ class Toolbox:
         if refused:
             return refused
         self._teststand_merken()
+        # Niemand da: Der Lauf arbeitet meist in einer Kopie, die danach ohnehin verschwindet
+        niemand = self.settings.get("unattended") or self.settings.get("messlauf")
+        gebaut = pakete.stand(self.project.root) if pakete.BAUT.search(command) and not niemand else None
         code, status, raw, dt = self._ausfuehren(_rot_merken(command, original), argv, timeout, env, kw, schutz)
         extra = ""
         if schutz and code != 0 and not status:
@@ -2993,7 +3001,25 @@ class Toolbox:
                              "around it. Do it another way or tell the user.]")
         if code == 0 and not status and herkunft.an(self.settings) and herkunft.pr_befehl(command):
             extra += self._pr_hinweis(raw)
-        return self._ergebnis(command, original, code, status, raw, dt, extra + self._teststand_pruefen(command), timeout)
+        weg = pakete.wegraeumen(self.project.root, gebaut)
+        extra += self._pakete_hinweis(weg)
+        r = self._ergebnis(command, original, code, status, raw, dt, extra + self._teststand_pruefen(command), timeout)
+        neu = [p for p in dict.fromkeys(weg.values()) if str(p) not in self.pakete_gezeigt]
+        if neu:
+            from . import angebot
+            self.pakete_gezeigt.update(map(str, neu))
+            r.event = [*r.ereignisse(), angebot.karte(self.project.root, neu)]
+        return r
+
+    @staticmethod
+    def _pakete_hinweis(weg: dict) -> str:
+        if not weg:
+            return ""
+        return ("\n[AI Code Assistant moved the built package out of the project, so that it is not an uncommitted change: "
+                + "; ".join(f"{alt} -> {neu}" for alt, neu in weg.items())
+                + ". It is no longer at the old place: use the new path (in quotes) in further commands and when you tell the user "
+                "where it is. The user sees a card to save it, do not offer it again. Only if the user wants the package inside "
+                "the project, copy it there.]")
 
     def _pr_modelle(self, base: str) -> list[str]:
         """Modelle für den Hinweis im Pull-Request: die aus den Commits des Zweigs, sonst das aktuelle."""

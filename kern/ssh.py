@@ -481,7 +481,7 @@ def specs(aendern: bool) -> list[dict]:
                "timeout": {"type": "integer", "description": f"Seconds, default {ZEIT_LESEN} for reading and {ZEIT_TUN} otherwise"}}, [*pflicht, "command"])]
     if aendern:
         out.append(fn("server_copy", "Copy ONE file from the project to the user's server over SSH. The user is asked every time.",
-                      {"server": server, "path": {"type": "string", "description": "File in the project"},
+                      {"server": server, "path": {"type": "string", "description": "File in the project, or the path of a built package from run_command"},
                        "target": {"type": "string", "description": "Path on the server; with / at the end: into this folder"}}, [*pflicht, "path", "target"]))
     return out
 

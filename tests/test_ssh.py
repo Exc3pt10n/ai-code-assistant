@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import guard, plugins, ssh, sshlesen, tools  # noqa: E402
+from kern import guard, pakete, plugins, ssh, sshlesen, tools  # noqa: E402
 from kern.project import Project  # noqa: E402
 from test_core import settings  # noqa: E402
 
@@ -377,6 +377,12 @@ def test_real_copy(tmp_path, server):
     assert not tb.run("server_copy", {"path": "paket v1.tgz", "target": "/gibtsnicht/x"}).ok
     assert not tb.run("server_copy", {"path": "paket v1.tgz", "target": "/dev/null"}).ok
     assert not tb.run("server_copy", {"path": "../aussen", "target": "/tmp/"}).ok
+    paket = pakete.ordner(tb.project.root) / "adapter-1.0.0.tgz"        # von AICA gebaut, liegt außerhalb des Projekts
+    paket.parent.mkdir(parents=True)
+    paket.write_bytes(b"gebaut")
+    assert tb.run("server_copy", {"path": str(paket), "target": str(ziel)}).ok and gefragt[-1][1]["quelle"] == paket.name
+    assert (ziel / paket.name).read_bytes() == b"gebaut"
+    assert not tb.run("server_copy", {"path": str(paket.parent.parent / "fremd.tgz"), "target": str(ziel)}).ok
     tb, gefragt = kasten(tmp_path, "nein")
     f.write_text("bleibt")
     assert not tb.run("server_copy", {"path": "paket v1.tgz", "target": str(f)}).ok and f.read_text() == "bleibt"
