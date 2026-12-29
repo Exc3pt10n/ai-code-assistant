@@ -1,5 +1,6 @@
 """Server per SSH: Liste, Fingerabdruck, was ohne Rückfrage läuft, Kopieren. Der zweite Teil läuft gegen einen echten sshd auf diesem Rechner."""
 import getpass
+import hashlib
 import os
 import shutil
 import socket
@@ -388,6 +389,11 @@ def test_real_client_accepts_all_settings(tmp_path, server):
     r = ssh.ausfuehren(ssh.eintrag("echt"), "echo hallo")
     assert r.aus.strip() == "hallo" and r.code == 0 and not r.fehler, r
     assert ssh.ausfuehren(ssh.eintrag("echt"), "exit 3").code == 3
+    inhalt = os.urandom(300_000) + b"\r\n\x1a\x00\n"                 # kommt Byte für Byte an
+    (tmp_path / "bytes").write_bytes(inhalt)
+    with open(tmp_path / "bytes", "rb") as f:
+        r = ssh.ausfuehren(ssh.eintrag("echt"), f'{sys.executable} -c "import sys,hashlib;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())"', eingabe=f)
+    assert r.aus.strip() == hashlib.sha256(inhalt).hexdigest(), r
     ssh.test("echt")
     assert (ssh.eintrag("echt")["system"] in ssh.UNIX) == (os.name != "nt")
     server["neu"]("anderer")
