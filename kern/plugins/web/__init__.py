@@ -19,7 +19,7 @@ BREITEN = "\n- After changing the layout, look at the page once with " + ansicht
 
 class Web(Plugin):
     id = "web"
-    name = "Web (HTML und CSS)"
+    name = "Web"
     werkzeuge = (Werkzeug(ansicht.TOOL, ansicht.ansehen, lambda a: sprache.t("Auf Handy, Tablet und PC ansehen: {0}", a.get("page", "")), fremd=True),)
     alte_fehler = False                     # Ältere Seiten haben oft Dutzende, etwa Bilder ohne Text; auf Wunsch nennt sie die Ansicht
 

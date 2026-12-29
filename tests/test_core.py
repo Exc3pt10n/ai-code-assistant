@@ -3052,6 +3052,8 @@ def test_changelog_sections_and_whats_new():
     assert [s["version"] for s in changelog.newer_than("0.1.56", "0.2.0", text)] == ["0.2.0"]
     assert [s["version"] for s in changelog.newer_than("0.1.40", "0.2.0", text)] == ["0.2.0", "0.1.53"]
     assert changelog.newer_than("0.2.0", "0.2.0", text) == []
+    viele = "\n\n".join(f"## 0.3.{n} – 1.1.2026\n\n- Punkt {n}" for n in range(9, 0, -1))        # mehrere Versionen auf einmal übersprungen
+    assert len(changelog.newer_than("0.3.1", "0.3.9", viele)) == 8
     assert changelog.notes_for("0.2.0", text).startswith("### Neu") and changelog.notes_for("0.1.53", text) == ""
     real = changelog.sections()                   # die echte Datei muss zur aktuellen Version passen
     assert real and real[0]["version"] == __version__, "CHANGELOG.md: Abschnitt für die aktuelle Version fehlt"

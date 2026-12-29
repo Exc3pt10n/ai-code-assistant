@@ -88,6 +88,14 @@ def test_stop_at_the_limit_names_what_is_still_broken(tmp_path, monkeypatch):
     assert any("fehlt noch" in n and "Das ist noch offen." in n for n in notes), notes
 
 
+@pytest.mark.parametrize("vorher", [[], ["Fertig."]])                    # „Fertig.“: gemeldet, aber nicht behoben
+def test_stop_in_a_circle_names_what_is_still_broken(tmp_path, monkeypatch, vorher):
+    _pruefer(monkeypatch, [["fehlt noch"]] * 9)
+    _a, notes, _t = _lauf(tmp_path, [LIES, _aendern(0), *vorher, *[LIES] * 30], unattended=True)
+    halt = next(i for i, n in enumerate(notes) if "hat angehalten" in n)
+    assert "fehlt noch" in notes[halt - 1] and "Das ist noch offen." in notes[halt - 1], notes
+
+
 @pytest.mark.skipif(not shutil.which("tsc"), reason="tsc fehlt")
 def test_shadowed_variable_from_the_report_with_real_tsc(tmp_path):
     alt = ("function getType(nr) {\n    const type = nr.slice(0, 2);\n    if (type === 'P2') {\n        return type;\n    }\n"
@@ -160,3 +168,9 @@ def test_chain_runs_to_the_end_and_reports_red(tmp_path):
     assert not r.ok
     r = tb.run("run_command", {"command": "npm run check; echo danach"})                 # npm ist eine Batch-Datei
     assert not r.ok and "danach" in r.text.split("]", 1)[1]
+
+
+def test_example_in_the_notice_ends_cleanly():
+    from kern.agent import _beispiel
+    assert _beispiel("a.py:1: fehlt.") == "a.py:1: fehlt"
+    assert _beispiel("wort " * 40).endswith("wort …") and len(_beispiel("wort " * 40)) <= 122

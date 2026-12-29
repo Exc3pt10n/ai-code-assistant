@@ -295,9 +295,10 @@ _LEBEND: dict[str, str] = {}           # Name → Programm: beim Beenden der App
 
 
 @atexit.register
-def _alle_weg() -> None:
+def alle_weg() -> None:
     for name, programm in list(_LEBEND.items()):
         _kurz([programm, "container", "rm", "-f", name], 15)
+        _LEBEND.pop(name, None)
 
 
 class Linux:

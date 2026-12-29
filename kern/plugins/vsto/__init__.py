@@ -39,7 +39,7 @@ def _befehl(exe: str, rel: str) -> str:
 
 class Vsto(Plugin):
     id = "vsto"
-    name = "VSTO (Office-Add-ins)"
+    name = "VSTO (Office)"
 
     def beschreibung(self) -> str:
         return sprache.t("Für Add-ins in Excel, Word, Outlook und PowerPoint, die mit den Visual Studio Tools for Office gebaut sind.")
