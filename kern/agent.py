@@ -905,8 +905,8 @@ IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 # Etwas ausführen oder nachfragen ist kein Lesen. Gesehen 27.12.2026: „Teste den Adapter in einer echten Instanz“, 42 Befehle
 # im Linux, dann „You have read 46 times without changing a file“.
 NACHSEHEN = {"read_file", "search", "find_symbol", "run_command", "run_in_linux", "view_page", "git_diff", "git_log", "git_status",
-             "read_excel", "check_excel", "db_schema", "db_query", zugaenge.TOOL, "website_pages", "website_read"} | plugins.namen("testlauf")
-KEIN_LESEN = {"run_command", "run_in_linux", "ask_user", "offer_file"} | PROGRAM_TOOLS | plugins.namen("testlauf")
+             "read_excel", "check_excel", "db_schema", "db_query", "server_run", zugaenge.TOOL, "website_pages", "website_read"} | plugins.namen("testlauf")
+KEIN_LESEN = {"run_command", "run_in_linux", "server_run", "server_copy", "ask_user", "offer_file"} | PROGRAM_TOOLS | plugins.namen("testlauf")
 # Schreiben Dateien im Projekt
 DATEI_TOOLS = {"edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function",
                "restore_file"} | plugins.namen("aendert")
@@ -1598,7 +1598,8 @@ class Agent:
                 skip.add(angebot.TOOL)
             specs = [t for t in specs if t["function"]["name"] not in skip]
         if specs and not (self.settings.get("unattended") or self.settings.get("messlauf")):
-            from . import datenbank, mcp
+            from . import datenbank, mcp, ssh
+            specs = specs + ssh.specs(self.settings.get("work_mode") != "chat")     # nur bei eingetragenen Servern
             specs = specs + datenbank.specs()       # F2: nur wenn eine eigene Datenbank eingetragen ist
             specs = specs + zugaenge.specs(self.settings)       # nur wenn Anmeldedaten eingetragen sind
             self._website_an = bool(self._website_an or self._website_auftrag() or website.HINT.search(getattr(self, "_turn_text", "") or ""))
@@ -5447,8 +5448,8 @@ class Agent:
                         if r.ok and c["name"] in ("github_create_repo", "github_clone", "git_commit", "git_branch",
                                                   "create_pull_request", "github_action", angebot.TOOL):
                             acted = True
-                        if c["name"] == zugaenge.TOOL or c["name"] in website.TOOLS:
-                            acted = True                 # Der Auftrag betrifft eine Website: nicht auf Code im Projekt drängen
+                        if c["name"] in (zugaenge.TOOL, "server_run", "server_copy", *website.TOOLS):
+                            acted = True                 # Der Auftrag betrifft eine Website oder einen Server: nicht auf Code im Projekt drängen
                         if r.ok and c["name"] in ("edit_file", "write_file") \
                                 and (is_selftest_name(str(c["arguments"].get("path", "")))
                                      or self._is_frame_file(str(c["arguments"].get("path", "")))):

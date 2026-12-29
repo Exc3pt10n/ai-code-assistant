@@ -176,6 +176,14 @@ only your user account can open that folder. macOS has not been tested yet.
 - **Logins for websites:** under Settings → Logins you enter address, user and password or key. For WordPress, “Create in WordPress” opens the page where you create an application password. The model can then read and change posts, pages and other content through the website's interface (REST API). It sees name and address, never the password. The app asks before every request, even with “Everything without asking”; only fetching can be allowed until restart. The model can upload files from the project and pictures you attached to the chat, for example into the media library. The question shows the file, pictures as a preview. At most 25 MB, never files that hold credentials. The app does not fill in login forms in the browser.
 - **Keep the website up to date (`/website`):** each project can be linked to the WordPress pages that describe the program, for example product page, documentation and download. The first `/website` looks for them and asks which ones belong to it. When the program then has a new version, “Update website” appears above the input field. AICA reads each page, compares it with the program and with the changes since the last time, and replaces only what is no longer right. You see the comparison before every change. The version comes from `package.json`, `pyproject.toml`, the header of a WordPress plugin and similar files, otherwise from the highest Git tag. The hint does not appear on a working branch. You unlink pages under Settings → Logins. Pages built with Elementor can only be read, and AICA does not take new screenshots for them itself.
 
+### Your own servers (SSH)
+
+- **Setting up:** under Settings → Servers (SSH) you enter name, address and user. AICA only reaches servers from this list. It signs in with an SSH key, never with a password. AICA can create its own and shows the command that adds it on the server. A key with a password must be loaded in the key service (ssh-agent). AICA does not use your `~/.ssh/config`.
+- **Fingerprint:** when connecting for the first time you compare and confirm it. If a computer with a different one answers later, AICA stops before sending anything.
+- **Reading without asking:** `systemctl status`, `journalctl`, `tail`, `df`, `docker ps` and similar commands run right away. Which ones count is fixed in AICA. It asks for anything unknown, for `sudo` and for files that usually contain credentials.
+- **Changing and copying:** AICA asks every time, even with “Everything without asking”. In “Read only” neither is possible. There is no undo on the server. It copies one file from the project at a time; the question says whether there is already one at the target.
+- **Limits:** reading without asking only works on Linux, macOS and BSD. Programs that need input do not run.
+
 ### Customize and extend
 
 - **Project rules:** `.aica/regeln.md` holds rules that apply to every task in the project, for example “run tests with `pytest -q`”. You edit them in the app under “Environment”. AICA also reads `AGENTS.md` and `CLAUDE.md`.
@@ -315,7 +323,7 @@ The key is only stored in `settings.json` in the program's data folder and is on
 
 ## Settings (⚙)
 
-The settings are divided into pages: General, Model, Workflow, Internet, Git and GitHub, Programming languages, the extensions (Plugins, Skills, Helper roles, Database, MCP servers, Logins) and About and help. Every change is saved immediately. “About and help” shows the path of the data folder.
+The settings are divided into pages: General, Model, Workflow, Internet, Git and GitHub, Programming languages, the extensions (Plugins, Skills, Helper roles, Database, Servers (SSH), MCP servers, Logins) and About and help. Every change is saved immediately. “About and help” shows the path of the data folder.
 
 - **Model server:** Ollama (recommended) or any OpenAI-compatible local server (e.g. `llama-server` from llama.cpp).
 - **Model and context size:** in the model manager (🧠 Models). The context size determines how much AI Code Assistant can keep “in mind” at once; with 8 GB, 24,576 tokens is a good value. Cloud models automatically get as much as the model can handle.
@@ -359,6 +367,7 @@ AI Code Assistant remembers size, position and whether the window was maximized,
 | Downloading tools and reference data | only the downloads you start | vendor sites, npm, NuGet, GitHub, wordpress.org |
 | Linux for testing (if set up) | downloads during setup. After that only commands you allow internet access one by one; they can also reach the copy of your project | Docker Hub, PyPI, depending on the command |
 | Database or MCP server (if set up) | queries and input from the model, each after you agree | the server you enter |
+| Servers over SSH (if set up) | reading commands on its own, everything else and files after you agree. The output goes to the model, with common credentials hidden | only servers from your list |
 | Logins (if entered) | the login and what you see in the question, each after you agree | only the address you entered |
 | ioBroker: `/precheck`, `/submit`, repository checker | requests to public pages; the application only after you say yes | GitHub, npm, ioBroker forum |
 

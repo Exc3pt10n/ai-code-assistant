@@ -75,6 +75,11 @@ def specs(root, settings) -> list[dict]:
     return [s for p in aktive(root, settings, "angebot") for s in _angebot(p, root, settings)]
 
 
+def server_liest(settings) -> dict[str, tuple[str, ...]]:
+    """Lesende Befehle auf Servern, unabhängig vom offenen Projekt: Der Server hat damit nichts zu tun."""
+    return {name: muster for p in angeschaltet(aus(settings)) for name, muster in p.server_liest.items()}
+
+
 # ---------------------------------------------------------------- Befehle mit „/“
 def befehle(root, settings) -> list[dict]:
     """Für die Vorschlagsliste, wie befehle.all_commands."""

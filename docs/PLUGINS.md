@@ -55,6 +55,7 @@ Alle bekommen, was sie brauchen, als Angaben, `anweisung` und `hinweis` eine `La
 | `dateipruefung`, `dateifehler` | Eine Datei für sich prüfen |
 | `betrifft`, `befunde` | Zusammenhänge zwischen Dateien. Dateien nur über den übergebenen `Stand` lesen, nie direkt. |
 | `pruefprogramm` | Ein fremdes Prüfprogramm starten, über `Pruefung` |
+| `server_liest` | Befehle auf eigenen Servern (SSH), die nur lesen und ohne Rückfrage laufen: Programm → reguläre Ausdrücke für alles dahinter |
 | `vergleiche` | Wie `pruefprogramm`, wenn das Programm auch den alten Stand braucht |
 | `pruefbefehl` | Befehl, der das Projekt nur übersetzt |
 | `alte_fehler` | Auf `False` setzen, wenn ältere Projekte viele solche Fehler haben |
