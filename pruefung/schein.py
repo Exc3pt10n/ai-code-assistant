@@ -10,9 +10,9 @@ def antwort(msgs, tools):
     u = str(msgs[ui]['content']); nach = [m for m in msgs[ui + 1:] if m['role'] == 'tool']; n = len(nach)
     call = lambda name, **a: dict(tool_calls=[{"function": {"name": name, "arguments": a}}])
     if 'LANGSAM' in u: return dict(content="Wort " * 60, slow=.1)
-    m = re.search(r'WERKZEUGE=(\[.*\])ENDE', u, re.S)        # Folge von Werkzeugaufrufen, vom Test vorgegeben
+    m = re.search(r'WERKZEUGE=(?=\[)', u)
     if m:
-        folge = json.loads(m[1])
+        folge = json.JSONDecoder().raw_decode(u[m.end():])[0]
         if n < len(folge): return call(folge[n][0], **folge[n][1])
         return dict(content='Fertig. Letztes Ergebnis: ' + str(nach[-1]['content'])[:3000])
     return dict(content='Antwort auf: ' + u[:60].replace('\n', ' '))
