@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.45.0 – 29.12.2026
+
+**Neu**
+- **Website aktuell halten:** Verknüpfe ein Projekt mit den WordPress-Seiten, die das Programm beschreiben. Der neue Befehl `/website` hilft beim Finden. Nach einer neuen Version bietet AICA „Website anpassen“ an, vergleicht jede Seite mit dem Programm und ändert nur, was nicht mehr stimmt. Vor jeder Änderung siehst du den Vergleich, auch bei „Alles ohne Nachfrage“. Das geht mit jedem Programm und auch mit Dokumentations-Plugins, die eigene Seitentypen anlegen. Seiten aus Elementor kann AICA nur lesen.
+- **Bilder und Dateien hochladen:** Mit gespeicherten Anmeldedaten lädt AICA Dateien aus dem Projekt und Bilder aus dem Chat hoch, zum Beispiel in die WordPress-Mediathek. Die Rückfrage zeigt das Bild vorher. Dateien mit Zugangsdaten gehen nie hinaus.
+
 ## 0.44.0 – 29.12.2026
 
 **Neu**

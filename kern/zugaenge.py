@@ -15,11 +15,13 @@ from __future__ import annotations
 import base64
 import http.client
 import json
+import mimetypes
 import re
 import socket
 import ssl
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -32,6 +34,7 @@ TOOL = "login_request"
 ZEITLIMIT = 30
 MAX_TEXT = 12000               # Zeichen einer Antwort, die ans Modell gehen
 MAX_WEITER = 3
+MAX_DATEI = 25 * 2**20
 MIN_VERBERGEN = 4              # kürzere Passwörter kämen in jedem Text vor
 LESEN = ("GET", "HEAD")
 METHODEN = LESEN + ("POST", "PUT", "PATCH", "DELETE")
@@ -285,6 +288,21 @@ def koerper(body) -> tuple[bytes | None, str, str]:
     return json.dumps(body, ensure_ascii=False).encode("utf-8"), "application/json", json.dumps(body, ensure_ascii=False, indent=1)
 
 
+# Nicht der Registrierung von Windows überlassen: Dort kann ein anderes Programm die Art geändert haben
+_DATEIARTEN = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif",
+               ".svg": "image/svg+xml", ".pdf": "application/pdf", ".zip": "application/zip", ".mp4": "video/mp4", ".webm": "video/webm"}
+
+
+def dateikopf(name: str) -> dict:
+    """Kopfzeilen, mit denen eine Datei als Inhalt der Anfrage hochgeht. Der Name ohne Umlaute und Sonderzeichen: Er wird Teil der Adresse."""
+    p = Path(name)
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss"), ("Ä", "Ae"), ("Ö", "Oe"), ("Ü", "Ue")):
+        name = unicodedata.normalize("NFC", name).replace(a, b)
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()).strip("-.") or "datei"
+    return {"Content-Type": _DATEIARTEN.get(p.suffix.lower()) or mimetypes.guess_type(p.name)[0] or "application/octet-stream",
+            "Content-Disposition": f'attachment; filename="{name}"'}
+
+
 def _kopf(e: dict) -> dict:
     p = e["password"]
     if e["type"] in ("wordpress", "basic"):
@@ -312,7 +330,7 @@ def _netzfehler(e: BaseException) -> str:
     return sprache.t("Der Server ist nicht erreichbar oder antwortet unverständlich ({0}).", type(g).__name__)
 
 
-def _holen(a, e: dict, url: str, method: str, daten: bytes | None, art: str) -> dict:
+def _holen(a, e: dict, url: str, method: str, daten: bytes | None, inhalt: dict, frist: int) -> dict:
     from . import webansicht
     for _ in range(MAX_WEITER + 1):
         u = urllib.parse.urlsplit(url)
@@ -322,9 +340,9 @@ def _holen(a, e: dict, url: str, method: str, daten: bytes | None, art: str) -> 
             a.verbunden = _nur_hier
         req = urllib.request.Request(url, data=daten, method=method, headers={
             "User-Agent": "AI-Code-Assistant", "Accept": "application/json, text/*;q=0.8, */*;q=0.5", "Accept-Encoding": "identity",
-            **({"Content-Type": art} if daten is not None else {}), **_kopf(e)})
+            **(inhalt if daten is not None else {}), **_kopf(e)})
         try:
-            resp = a.oeffner(url).open(req, timeout=ZEITLIMIT)
+            resp = a.oeffner(url).open(req, timeout=frist)
         except urllib.error.HTTPError as f:
             resp = f
         with resp:
@@ -341,19 +359,24 @@ def _holen(a, e: dict, url: str, method: str, daten: bytes | None, art: str) -> 
     raise ZugangFehler(sprache.t("Der Server leitet immer wieder weiter."))
 
 
-def anfragen(e: dict, method: str, url: str, body=None, stop=lambda: False) -> dict:
-    """Anfrage mit Anmeldung → {status, text, header, url}. Wartet höchstens ZEITLIMIT und endet bei „Stopp“."""
-    daten, art, _ = koerper(body)
+def anfragen(e: dict, method: str, url: str, body=None, stop=lambda: False, datei: tuple[str, bytes] | None = None) -> dict:
+    """Anfrage mit Anmeldung → {status, text, header, url}. datei: (Name, Inhalt) statt body. Endet bei „Stopp“ und nach ZEITLIMIT, bei
+    großen Dateien später."""
+    if datei:
+        daten, inhalt, frist = datei[1], dateikopf(datei[0]), ZEITLIMIT + len(datei[1]) // 100_000
+    else:
+        daten, art, _ = koerper(body)
+        inhalt, frist = {"Content-Type": art}, ZEITLIMIT
     a, aus = mcp_http._Anfrage(), []
 
     def arbeit():
         try:
-            aus.append(_holen(a, e, url, method, daten, art))
+            aus.append(_holen(a, e, url, method, daten, inhalt, frist))
         except BaseException as f:  # noqa: BLE001 – kommt unten beim Aufrufer an
             aus.append(f)
         a.fertig.set()
     threading.Thread(target=arbeit, daemon=True).start()
-    ende = time.monotonic() + ZEITLIMIT
+    ende = time.monotonic() + frist
     while not a.fertig.wait(0.05):
         if stop() or time.monotonic() > ende:
             a.trennen()
@@ -439,11 +462,13 @@ def specs(settings) -> list[dict]:
     lesen = settings.get("work_mode") == "chat"
     names = ", ".join(f"'{e['name']}' ({ARTEN[e['type']]['modell']}, {e['url']})" for e in have)
     wp = " WordPress: paths start with /wp-json/wp/v2/, e.g. posts, pages, media, plugins, settings. Add _fields=id,title,status and per_page to keep answers short. " \
-         "Create posts with status draft unless the user wants them published." if any(e["type"] == "wordpress" for e in have) else ""
+         "Create posts with status draft unless the user wants them published. " + (
+        "" if lesen else "Upload a picture: POST /wp-json/wp/v2/media?_fields=id,source_url&alt_text=… with file.") if any(e["type"] == "wordpress" for e in have) else ""
     props = {"login": {"type": "string", "description": f"One of: {names}"},
              "path": {"type": "string", "description": "Path below the address of the login, with query"},
              **({} if lesen else {"method": {"type": "string", "enum": list(METHODEN), "description": "Default GET"},
-                                  "body": {"type": "object", "description": "JSON to send with POST, PUT, PATCH or DELETE"}})}
+                                  "body": {"type": "object", "description": "JSON to send with POST, PUT, PATCH or DELETE"},
+                                  "file": {"type": "string", "description": "Instead of body: file to upload, a path in the project or the name of a picture attached to the chat"}})}
     return [{"type": "function", "function": {
         "name": TOOL, "description": "Send a request to a website or API with a login the user has saved. The app adds the password itself: never ask for "
         f"it and never look for it. Logins: {names}." + ("" if lesen else " Every change is shown to the user first.") + wp,

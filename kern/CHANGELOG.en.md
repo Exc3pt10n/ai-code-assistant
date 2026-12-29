@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.45.0 – December 29, 2026
+
+**New**
+- **Keep your website up to date:** link a project to the WordPress pages that describe the program. The new command `/website` helps you find them. After a new version, AICA offers “Update website”, compares each page with the program and changes only what is no longer right. You see the comparison before every change, even with “Everything without asking”. This works with any program and also with documentation plugins that add their own page types. Pages built with Elementor can only be read.
+- **Upload pictures and files:** with saved logins, AICA uploads files from the project and pictures from the chat, for example into the WordPress media library. The question shows the picture first. Files that hold credentials are never sent.
+
 ## 0.44.0 – December 29, 2026
 
 **New**

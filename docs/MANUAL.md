@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.44.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.45.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -173,7 +173,8 @@ only your user account can open that folder. macOS has not been tested yet.
 
 - **Business rules from Excel:** `/excel prices.xlsx` explains the formulas and macros of a workbook as rules with where they are, `/excel prices.xlsx as Python` writes them as code and compares its results with the values in the file. Reads .xlsx and .xlsm. Macros (VBA) are only read, never run.
 - **Your own database:** under Settings → Database you connect SQL Server, MySQL/MariaDB, PostgreSQL, SAP HANA or other sources through ODBC, as well as SQLite files. The model looks up tables and only runs reading queries. The app asks before every access, even with “Everything without asking”. Rows that were read are then in the conversation and, with a cloud model, also go to the provider.
-- **Logins for websites:** under Settings → Logins you enter address, user and password or key. For WordPress, “Create in WordPress” opens the page where you create an application password. The model can then read and change posts, pages and other content through the website's interface (REST API). It sees name and address, never the password. The app asks before every request, even with “Everything without asking”; only fetching can be allowed until restart. The app does not fill in login forms in the browser, and it does not upload files such as pictures.
+- **Logins for websites:** under Settings → Logins you enter address, user and password or key. For WordPress, “Create in WordPress” opens the page where you create an application password. The model can then read and change posts, pages and other content through the website's interface (REST API). It sees name and address, never the password. The app asks before every request, even with “Everything without asking”; only fetching can be allowed until restart. The model can upload files from the project and pictures you attached to the chat, for example into the media library. The question shows the file, pictures as a preview. At most 25 MB, never files that hold credentials. The app does not fill in login forms in the browser.
+- **Keep the website up to date (`/website`):** each project can be linked to the WordPress pages that describe the program, for example product page, documentation and download. The first `/website` looks for them and asks which ones belong to it. When the program then has a new version, “Update website” appears above the input field. AICA reads each page, compares it with the program and with the changes since the last time, and replaces only what is no longer right. You see the comparison before every change. The version comes from `package.json`, `pyproject.toml`, the header of a WordPress plugin and similar files, otherwise from the highest Git tag. The hint does not appear on a working branch. You unlink pages under Settings → Logins. Pages built with Elementor can only be read, and AICA does not take new screenshots for them itself.
 
 ### Your own servers (SSH)
 
@@ -207,6 +208,7 @@ Type `/` into the input field to see the list.
 | `/excel` | read business rules from an Excel file |
 | `/commit` | commit open changes with a fitting message |
 | `/issue` | solve an issue from GitHub, without a number list the open ones |
+| `/website` | bring the WordPress pages and documentation of the program up to date |
 | `/watch` | watch a pull request, end with `stop`, list with `list` |
 | `/compact` | summarize the conversation so far and free up context |
 | `/precheck`, `/submit` | only for ioBroker adapters: pre-check and request for inclusion |
@@ -424,7 +426,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.44.0` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.45.0` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

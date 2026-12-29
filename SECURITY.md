@@ -36,6 +36,8 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
 - **Anmeldedaten für Websites:** Das Modell bekommt Name und Adresse, nie das Passwort. Die App setzt es ein und schickt es nur an
   die eingetragene Adresse, nie an eine Weiterleitung zu einem anderen Server, und ohne Verschlüsselung (`http://`) nur an den eigenen
   Rechner. Steht es in der Antwort, wird es ersetzt. Jede Änderung fragt nach, Aufträge ohne Zuschauer nutzen keine Anmeldedaten.
+  Hochgeladen werden nur Dateien aus dem Projekt und Bilder aus dem Chat, nie aus `.git` und nie Dateien mit Zugangsdaten. Gesendet wird
+  genau der Inhalt, den die Rückfrage zeigt.
 - **GitHub-Schlüssel:** geht nur an einzelne Git- und `gh`-Netzbefehle zu GitHub, nie an Hooks, Tests oder Aufträge
   ohne Zuschauer.
 - **Git:** Nennt ein Ordner in seinen Git-Einstellungen Programme, bleibt Git dort aus, bis der Nutzer zustimmt. Hooks
