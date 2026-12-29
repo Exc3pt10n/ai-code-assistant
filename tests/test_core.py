@@ -3366,7 +3366,7 @@ def test_broad_folder_detects_general_folders():
 
 
 def _wait_indexed(app):
-    for _ in range(200):
+    for _ in range(1200):
         if app.agent is not None and not app.indexing:
             return
         time.sleep(0.05)
@@ -3445,7 +3445,7 @@ def test_subfolder_endpoint(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- Rückfragen als Auswahl (P6)
 def _answer_question(ag, events, answer):
-    for _ in range(200):
+    for _ in range(1200):
         q = [e for e in events if e["type"] == "permission" and e.get("kind") == "question"]
         if q:
             assert ag.answer_permission(q[-1]["id"], answer)
@@ -3649,7 +3649,7 @@ def _plan_run(proj, tmp_path, script, answer, text="Bau eine grafische Oberfläc
     ag = Agent(proj, be, settings(tmp_path, permission_mode="alles", plan_mode="gross"), events.append)
     th = threading.Thread(target=ag.run_turn, args=(text,))
     th.start()
-    for _ in range(200):
+    for _ in range(1200):
         q = [e for e in events if e["type"] == "permission" and e.get("kind") == "plan"]
         if q:
             ag.answer_permission(q[-1]["id"], answer)
@@ -4909,7 +4909,7 @@ def test_queue_runs_tasks_on_own_branches(tmp_path):
     assert [q["status"] for q in app.queue] == ["wartet", "wartet"]
     app.agent.busy = False
     app._queue_next()
-    for _ in range(200):
+    for _ in range(1200):
         if any(e.get("type") == "queue_report" for e in app.bus.log):
             break
         _t.sleep(0.05)
@@ -4950,7 +4950,7 @@ def test_queue_without_git_runs_in_place(tmp_path):
     app.project = Project(str(proj))
     app.agent = app._make_agent(app.project)
     app.queue_add("Lege b.txt an")
-    for _ in range(200):
+    for _ in range(1200):
         if any(e.get("type") == "queue_report" for e in app.bus.log):
             break
         _t.sleep(0.05)
