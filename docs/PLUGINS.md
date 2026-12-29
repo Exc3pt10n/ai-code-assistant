@@ -99,6 +99,8 @@ Alles, was eine Zustimmung braucht, geht über die `App`. Sie fragt den Nutzer. 
 | `bausteine` | Ein `Baustein` ist ein Programm unter „Werkzeuge einrichten“ |
 | `sprachzeilen` | Einträge unter Einstellungen › Programmiersprachen |
 | `messumgebung` | Umgebungsvariablen für die Messaufgaben |
+| `vor_aenderung` | Eine Änderung von Hand aufhalten und auf ein eigenes Werkzeug verweisen |
+| `vor_pull_request` | Vor dem Öffnen melden, was die Prüfungen auf GitHub bemängeln würden |
 | `nach_hochladen` | Ein eigenes Werkzeug nach `git push` oder einem neuen Pull-Request starten |
 
 ## Texte

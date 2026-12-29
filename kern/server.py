@@ -26,7 +26,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__, abschottung, angebot, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, notizen, ollama_tuning, plugins, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, website, zeilenkommentar, zurueck, zweig
-from .agent import STEER_MAX, Agent, needs_write_access
+from .agent import STEER_MAX, SUMMARY_MARK, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
 from . import kontext
@@ -55,7 +55,7 @@ STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/java
           "/app.js": "application/javascript", "/kommentare.js": "application/javascript",
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript", "/eichung.js": "application/javascript",
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript", "/ssh.js": "application/javascript",
-          "/zugaenge.js": "application/javascript", "/website.js": "application/javascript",
+          "/zugaenge.js": "application/javascript", "/website.js": "application/javascript", "/uebergabe.js": "application/javascript",
           "/cloudnutzung.js": "application/javascript", "/beobachten.js": "application/javascript",
           "/nachrichten.js": "application/javascript", "/lesen.js": "application/javascript",
           "/markdown.js": "application/javascript", "/prlinks.js": "application/javascript",
@@ -1073,6 +1073,41 @@ class App:
         self.bus.clear()
         self.bus.publish(self._place_event(self.project.root))
         self.bus.publish({"type": "sessions"})
+
+    def new_chat_mit_kurzfassung(self):
+        """Neuer Chat, dem das Modell Notizen aus dem bisherigen mitgibt. Gesehen 29.12.2026: Ein Chat über zwei Tage hatte 557.000 Token,
+        und das ständige Mitlesen machte mehr als die Hälfte der Kosten aus."""
+        if self.project is None:
+            return
+        if not self.settings["model"]:
+            raise ValueError(sprache.t("Bitte zuerst ein Modell auswählen."))
+        with self.geplant.lock:
+            self.geplant.frei_oder_fehler()
+            if self.beschaeftigt() or self.comparing or self.speedtesting:
+                raise ValueError(sprache.t("AI Code Assistant arbeitet noch. Bitte warten oder stoppen."))
+            agent, sid = self.agent, self.session_id
+            self._reservieren()
+        text = ""
+        try:
+            text = agent.kurzfassung()
+        except Cancelled:
+            raise ValueError(sprache.t("Abgebrochen. Du bist weiter im bisherigen Chat.")) from None
+        except Exception as e:  # noqa: BLE001 – der bisherige Chat bleibt benutzbar
+            protokoll.error("Kurzfassung", e)
+        finally:
+            agent.reserviert = agent.busy = False
+            if agent is self.agent:
+                self.save_session()             # die Kosten der Kurzfassung gehören zum bisherigen Chat
+        if not text:
+            raise ValueError(sprache.t("Die Kurzfassung hat nicht geklappt. „Neuer Chat“ in der Seitenleiste geht auch ohne sie."))
+        with self.wechsel:
+            if agent is not self.agent:
+                raise ValueError(sprache.t("Inzwischen ist eine andere Unterhaltung offen. Es wurde kein neuer Chat angelegt."))
+            titel = next((m["title"] for m in self.sessions.list() if m["id"] == sid), "")
+            self.new_chat()
+            self.agent.history = [{"role": "user", "content": SUMMARY_MARK + "\n" + text, "_summary": True, "_cut": True}]
+            self.bus.publish({"type": "uebergabe", "von": sid, "titel": titel, "text": text})
+            self.save_session()
 
     # ---------- Modell laden ----------
     def pull(self, model: str, use: bool = True):
@@ -2953,7 +2988,7 @@ def make_handler(app: App):
                 elif p == "/api/compare/stop":
                     app.compare_stop = True
                 elif p == "/api/new_chat":
-                    app.new_chat()
+                    app.new_chat_mit_kurzfassung() if b.get("kurzfassung") else app.new_chat()
                 elif p == "/api/session/open":
                     app.open_session(str(b.get("id", "")))
                 elif p == "/api/nachrichten/verwerfen":

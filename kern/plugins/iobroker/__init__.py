@@ -82,5 +82,27 @@ class IoBroker(Plugin):
     def befunde(self, root, lies) -> list[tuple[str, int, str]]:
         return dateien.befunde(root, lies)
 
+    def vor_aenderung(self, app, rel: str, vorher: str, nachher: str) -> tuple[str, str] | None:
+        """Version von Hand (29.12.2026): Oft beschreibt die CLAUDE.md des Adapters die Handarbeit, die Regel allein reicht dann nicht."""
+        if dateien.release_skript(app.root) or not (neu := dateien.von_hand(app.root, rel, vorher, nachher)):
+            return None
+        gesagt = app.daten.setdefault("version_von_hand", set())
+        if (rel, neu) in gesagt:
+            return None
+        gesagt.add((rel, neu))
+        return (f"Not changed: this would enter version {neu} by hand. Call adapter_version once with version, news (all languages) and "
+                "changelog. It changes package.json, package-lock.json, io-package.json and README.md together, so drop the other manual "
+                "edits for this version too, also if the project's notes describe them step by step. Only if adapter_version cannot do "
+                "what the user wants, send this same edit again.", sprache.t("Version bitte mit adapter_version eintragen"))
+
+    def vor_pull_request(self, app, ablaeufe: list[str]) -> tuple[str, str] | None:
+        if not dateien.verlangt_version(ablaeufe) or not (fehlt := dateien.version_fehlt(app.root)):
+            return None
+        basis, offen = fehlt
+        return (f"GitHub checks that a pull request raises the version, but the commits of this branch still have {basis} like the main "
+                "branch. " + ("The new version is already in the files: commit it with git_commit." if offen else
+                              "Call adapter_version (patch, minor or major to match the change), then commit with git_commit."),
+                sprache.t("neue Version fehlt"))
+
 
 PLUGIN = IoBroker()

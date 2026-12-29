@@ -21,7 +21,7 @@ from . import absicht, altneu, angebot, antwortcode, attachments, befehle, bewei
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
-from .project import Project, failing_tests, git_info_reset, is_test_path, netzpfad
+from .project import Project, failing_tests, git_info_reset, is_test_path, netzfehler, netzpfad
 from .outline import LANG
 from .compact import ZEILENENDEN_NOTIZ
 from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, PRUEFT, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, normalize_todos, parse_answers, tool_label, tool_specs
@@ -482,6 +482,8 @@ _SELFTEST_RULES = (" that checks EVERY rule of the user's task with concrete exa
 # Nach einer Nachbesserung liest der Nutzer nur die letzte Antwort (gesehen 27.12.2026: Sie handelte bloß noch von einem Test)
 SCHLUSS = (" Your final answer replaces your earlier one, so make it complete: first, in plain words, the answer to what the user "
            "asked or wanted, then what you changed, and the result of the checks in one last sentence.")
+NETZ_SCHLUSS = ("\nThe output shows a network problem: {} If the tests fail only because of it, your change is not the cause: change nothing, "
+                "repeat your previous answer in full and add one sentence that these tests could not run.")
 SELFTEST_PROMPT = {
     "py": "[This project has no tests, so your change is not verified yet. Write a short self-test script "
           "_selbsttest.py in the project folder (plain asserts, no pytest)" + _SELFTEST_RULES,
@@ -896,6 +898,8 @@ COMPACT_PROMPT = ("You write notes for yourself so you can continue this convers
                   "4. Open points. "
                   "Keep exact names: files, functions, settings, numbers, URLs. If it starts with an earlier summary, "
                   "keep every fact and change from it. Do not invent anything and do not add advice.")
+UEBERGABE = (" These notes start a new conversation about the same project: put finished tasks into one line each and keep in full only what "
+             "matters for further work.")
 # Gesehen 19.12.2026: Link zu einem GitHub-Adapter im Chat → das Modell antwortete aus dem Gedächtnis, ohne ihn zu lesen
 WEB_LINK_HINT = ("\nIf the user's message contains a link, read it before answering – do not answer from memory. "
                  "For a GitHub repository whose code matters, call open_repository and then search and read it like a "
@@ -1431,7 +1435,7 @@ class Agent:
     def _branch_prepare(self, text: str, read_only: bool) -> None:
         """Zu Beginn eines Auftrags merken, was auf dem Hauptzweig schon offen war."""
         self._zweig = None
-        self.toolbox.offen_vorher, self.toolbox.pr_gemahnt = None, set()
+        self.toolbox.offen_vorher, self.toolbox.pr_gemahnt, self.toolbox.pr_vorgeprueft = None, set(), set()
         if (read_only or self.queued or self._zweig_stay or self.free_chat() or getattr(self, "_repo", None)
                 or self.settings.get("unattended") or not self.settings.get("task_branch", True)
                 or zweig.NO_BRANCH.search(text or "")):
@@ -2459,37 +2463,49 @@ class Agent:
                 return text
         return text[:limit // 3] + "\n[…]\n" + text[-(limit * 2 // 3 - 10):]
 
-    def _compact(self, upto: int, manual: bool = False) -> bool:
-        """D1: history[:upto] durch eine Zusammenfassung ersetzen. False, wenn es nicht geklappt hat."""
-        old = self.history[:upto]
-        if not old or (len(old) == 1 and old[0].get("_summary")):
-            return False
+    def _zusammenfassen(self, msgs: list[dict], prompt: str) -> str:
+        """Nachrichten vom Modell zusammenfassen lassen, ohne Nachdenken."""
         num_ctx = int(self.settings["num_ctx"])
         cpt = getattr(self, "_cpt", CHARS_PER_TOKEN)
-        limit = max(4000, int((num_ctx * 0.75 - 1200) * cpt) - len(COMPACT_PROMPT))
-        prompt, laenge = COMPACT_PROMPT, SUMMARY_MAX
-        if viel_platz(self.settings):
-            prompt, laenge = COMPACT_PROMPT.replace("300 words", "1500 words"), SUMMARY_CLOUD
-        src = self._render_for_summary(old, limit)
-        self.emit({"type": "notice", "turn": self.turn_id, "text":
-                   sprache.t("Das Gedächtnis wird voll – AI Code Assistant fasst den älteren Teil der Unterhaltung zusammen …")
-                   if not manual else sprache.t("AI Code Assistant fasst die bisherige Unterhaltung zusammen …")})
+        src = self._render_for_summary(msgs, max(4000, int((num_ctx * 0.75 - 1200) * cpt) - len(COMPACT_PROMPT)))
         think_before = getattr(self.backend, "think", None)
         if think_before is not None:
             self.backend.think = False
         try:
             res = geduldig_chat(self._chat, self.settings["model"],
-                                   [{"role": "system", "content": prompt},
-                                    {"role": "user", "content": "Conversation to summarize:\n\n" + src}],
-                                   None, num_ctx, lambda d: None, lambda: self._stop)
-            summ = clean_text(res.content or "").strip()
+                                [{"role": "system", "content": prompt},
+                                 {"role": "user", "content": "Conversation to summarize:\n\n" + src}],
+                                None, num_ctx, lambda d: None, lambda: self._stop)
+            return clean_text(res.content or "").strip()
+        finally:
+            if think_before is not None:
+                self.backend.think = think_before
+
+    def kurzfassung(self) -> str:
+        """Notizen für einen neuen Chat, „“ wenn es nicht geklappt hat. Der alte Chat bleibt, wie er ist."""
+        summ = self._zusammenfassen(self.history, COMPACT_PROMPT + UEBERGABE)
+        if len(summ) < 40:
+            return ""
+        summ = summ[:SUMMARY_MAX] + " …" if len(summ) > SUMMARY_MAX else summ
+        return "Task list:\n" + self._todo_text() + "\n" + summ if self._todos_open() else summ
+
+    def _compact(self, upto: int, manual: bool = False) -> bool:
+        """D1: history[:upto] durch eine Zusammenfassung ersetzen. False, wenn es nicht geklappt hat."""
+        old = self.history[:upto]
+        if not old or (len(old) == 1 and old[0].get("_summary")):
+            return False
+        prompt, laenge = COMPACT_PROMPT, SUMMARY_MAX
+        if viel_platz(self.settings):
+            prompt, laenge = COMPACT_PROMPT.replace("300 words", "1500 words"), SUMMARY_CLOUD
+        self.emit({"type": "notice", "turn": self.turn_id, "text":
+                   sprache.t("Das Gedächtnis wird voll – AI Code Assistant fasst den älteren Teil der Unterhaltung zusammen …")
+                   if not manual else sprache.t("AI Code Assistant fasst die bisherige Unterhaltung zusammen …")})
+        try:
+            summ = self._zusammenfassen(old, prompt)
         except Cancelled:
             raise
         except Exception:  # noqa: BLE001 – dann wie bisher wegwerfen
             summ = ""
-        finally:
-            if think_before is not None:
-                self.backend.think = think_before
         if len(summ) < 40:
             self.emit({"type": "notice", "turn": self.turn_id, "text":
                        sprache.t("Zusammenfassen hat nicht geklappt – ältere Nachrichten werden wie bisher weggelassen.")})
@@ -5311,7 +5327,9 @@ class Agent:
                                              " Real output:\n" + self._fremd(r.text) +
                                              ("\nFix the program code with edit_file. Change a test only where the task "
                                               "changes the expected result." if by_tests and TESTS_ANPASSEN.search(text) else
-                                              "\nFix the program code with edit_file (not the tests).") + SCHLUSS})
+                                              "\nFix the program code with edit_file (not the tests).") +
+                                             (NETZ_SCHLUSS.format(self._fremd(stoerung)) if by_tests and
+                                              (stoerung := netzfehler(r.detail or r.text)) else "") + SCHLUSS})
                         pending_note = ""
                         continue
                     self.history.append({"role": "assistant", "content": visible})
@@ -6001,6 +6019,8 @@ class Agent:
 
     LANGE_TESTS = 20            # ab so vielen Sekunden laufen beim Nachbessern die betroffenen Tests zuerst
     _testdauer = 0.0
+    NETZ_NOCHMAL = 180          # dauert der Testlauf länger, wiederholt ihn die App nach einer Störung im Internet nicht
+    NETZ_PAUSE = 15
 
     def _tests_fahren(self, tid, test_cmd: str, by_tests: bool, tool_stats):
         """Testbefehl ausführen. Dauerte er vorhin lange, laufen zuerst die Tests, die die Änderung erreichen: Sind sie noch rot,
@@ -6015,6 +6035,13 @@ class Agent:
         t0 = time.perf_counter()
         r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
         self._testdauer = time.perf_counter() - t0 if by_tests else 0.0
+        # Gesehen 29.12.2026: GitHub meldete kurz „429“, der einzige rote Test war ein Fehlalarm, der zweite Lauf grün
+        if by_tests and not r.ok and not sprache.beginnt(r.summary, "abgelehnt") and self._testdauer < self.NETZ_NOCHMAL \
+                and netzfehler(r.detail or r.text) and not self._nur_altlasten(r.text):
+            self.emit({"type": "notice", "turn": tid, "text":
+                       sprache.t("Beim Testen gab es eine Störung im Internet – AI Code Assistant wartet kurz und testet noch einmal …")})
+            abwarten(self.NETZ_PAUSE, lambda: self._stop)
+            r = self._run_step(tid, "run_command", {"command": test_cmd}, tool_stats)
         return r
 
     def _betroffener_befehl(self, test_cmd: str) -> str | None:

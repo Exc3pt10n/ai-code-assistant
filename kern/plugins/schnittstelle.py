@@ -234,6 +234,16 @@ class Plugin:
         und nach der Änderung auf und meldet, was neu ist. Der Text darf keine anderen Zeilennummern nennen, sie verschieben sich."""
         return []
 
+    def vor_aenderung(self, app: App, rel: str, vorher: str, nachher: str) -> tuple[str, str] | None:
+        """Bevor das Modell eine vorhandene Datei von Hand ändert: (englischer Text fürs Modell, Kurztext) hält die Änderung auf, etwa
+        weil ein eigenes Werkzeug sie besser macht. Nur mit einem Ausweg aufhalten, sonst dreht sich das Modell im Kreis."""
+        return None
+
+    def vor_pull_request(self, app: App, ablaeufe: list[str]) -> tuple[str, str] | None:
+        """Bevor ein Pull-Request entsteht: (englischer Text fürs Modell, Kurztext), wenn eine Prüfung auf GitHub scheitern würde.
+        ablaeufe: Texte der GitHub-Workflows, die bei Pull-Requests laufen. Je Commit wird einmal gefragt."""
+        return None
+
     def nach_hochladen(self, app: App, pull_request: bool) -> tuple[str, str] | None:
         """Nach git push oder einem neuen Pull-Request: (Werkzeug ohne Angaben, englischer Satz davor), das die App jetzt startet."""
         return None

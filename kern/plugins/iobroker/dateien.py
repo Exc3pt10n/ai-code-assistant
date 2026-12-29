@@ -179,6 +179,47 @@ def pr_versionen(g, repo: str, zweig: str, basis: str | None) -> dict[str, int]:
     return out
 
 
+def von_hand(root: Path, rel: str, vorher: str, nachher: str) -> str | None:
+    """Neue Version, die diese Änderung von Hand einträgt, sonst None. Gesehen 29.12.2026: dreimal von Hand in vier Dateien, mit 27
+    Schritten statt drei. Angleichen an eine Version, die schon in einer anderen Datei steht, zählt nicht."""
+    if "<<<<<<<" in vorher:                         # Konflikt beim Zusammenführen auflösen
+        return None
+    da = {n: _json(_lies(root, n)) for n in ("package.json", "io-package.json", "package-lock.json") if n != rel}
+    schon = {str((d.get("common") or {}).get("version") if n == "io-package.json" else d.get("version")) for n, d in da.items()}
+    if rel in ("package.json", "package-lock.json"):
+        neu = {str(_json(nachher).get("version") or "")} - {str(_json(vorher).get("version") or "")}
+    elif rel == "io-package.json":
+        a, b = (_json(t).get("common") for t in (vorher, nachher))
+        a, b = a if isinstance(a, dict) else {}, b if isinstance(b, dict) else {}
+        neu = {str(b.get("version") or "")} - {str(a.get("version") or "")}
+        if isinstance(b.get("news"), dict):
+            neu |= set(b["news"]) - set(a.get("news") or {})
+    elif rel.lower() == "readme.md":
+        a, b = ({t[0] for t in (_changelog(x) or ([],))[0]} for x in (vorher, nachher))
+        neu = b - a
+    else:
+        return None
+    return max((v for v in neu if v and v not in schon and _zahl(v)[0] >= 0), key=_zahl, default=None)
+
+
+def verlangt_version(ablaeufe: list[str]) -> bool:
+    """Scheitert auf GitHub ein Pull-Request ohne neue Version? Erkennbar am Namen der Prüfung oder am Vergleich mit dem Zielzweig."""
+    return any(re.search(r"release[-_ ]?guard|version[-_ ]?(?:check|bump|guard)|(?:check|require)[-_ ]version", t, re.I)
+               or ("package.json" in t and re.search(r"version", t, re.I)
+                   and re.search(r"github\.base_ref|GITHUB_BASE_REF|pull_request\.base", t)) for t in ablaeufe)
+
+
+def version_fehlt(root: Path) -> tuple[str, bool] | None:
+    """(Version im Hauptzweig, steht eine höhere schon ohne Commit da?), wenn die Commits des Zweigs die Version nicht erhöhen."""
+    basis = basis_version(root)
+    if not basis or release_skript(root):
+        return None
+    kopf = str(_json(_git_datei(root, "HEAD", "package.json")).get("version") or "")
+    if not kopf or _zahl(kopf) > _zahl(basis):
+        return None
+    return basis, _zahl(str(_json(_lies(root, "package.json")).get("version") or "")) > _zahl(basis)
+
+
 def release_skript(root: Path) -> bool:
     """Setzt das Release-Skript von AlCalzone die Version? Dann gehört nur der Changelog von Hand gepflegt."""
     p = _json(_lies(root, "package.json"))

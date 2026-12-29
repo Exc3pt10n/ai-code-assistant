@@ -28,6 +28,10 @@ def new_id() -> str:
     return time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
 
 
+def uebergabe_titel() -> str:
+    return sprache.t("Neuer Chat mit Kurzfassung")
+
+
 def title_from(text: str) -> str:
     t = " ".join(str(text or "").split())
     if len(t) <= 60:
@@ -165,14 +169,17 @@ class SessionStore:
         events = compact_events(events)
         turns = sum(1 for e in events if e.get("type") == "turn_start")
         pr = next((e for e in events if e.get("type") == "pr_meldung"), None)
-        if not turns and not pr:
+        ueb = next((e for e in events if e.get("type") == "uebergabe"), None)     # neuer Chat mit Kurzfassung, noch ohne Auftrag
+        if not turns and not pr and not ueb:
             return None                     # leere Unterhaltung nicht speichern
         with self.lock:
             idx = self._read_index()
             old = idx.get(sid, {})
             now = time.time()
+            if ueb and turns and not old.get("turns") and old.get("title") == uebergabe_titel():
+                old = {**old, "title": None}            # vorläufiger Titel: Jetzt gibt es einen Auftrag
             first = next((e.get("text", "") for e in events if e.get("type") == "turn_start"),
-                         f"PR #{pr['number']}: {pr['title']}" if pr else "")
+                         f"PR #{pr['number']}: {pr['title']}" if pr else uebergabe_titel() if ueb else "")
             meta = {"id": sid, "title": title or old.get("title") or title_from(first),
                     "project": project, "project_name": Path(project).name or project,
                     "created": old.get("created") or now, "updated": now, "turns": turns, "model": model,

@@ -10,6 +10,19 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Verbessert**
 - **Eine Kachel je Pull-Request:** Die Kachel „wird beobachtet“ zeigt jetzt immer den aktuellen Stand, von „Prüfungen laufen noch“ bis „Zusammengeführt“. Bisher blieb sie auf dem alten Stand stehen, und darunter kam eine weitere dazu. Neue Kommentare bekommen weiterhin eine eigene Karte.
 
+## 0.46.0 – 29.12.2026
+
+**Neu**
+- **Neuer Chat mit Kurzfassung:** Ist ein Pull-Request zusammengeführt und der Chat schon lang, bietet AICA im Kasten am Auftragsende einen neuen Chat an. Das Modell fasst vorher das Wichtigste zusammen und nimmt es mit. Du siehst die Kurzfassung im neuen Chat, der alte bleibt erhalten. Sehr lange Chats sind langsamer und bei Cloud-Modellen teurer, weil das Modell bei jedem Schritt alles noch einmal mitliest.
+- **Prüfung vor dem Pull-Request:** AICA sieht in den GitHub-Workflows des Projekts nach, ob `npm audit` läuft, und prüft das vor dem Öffnen auf deinem PC. Bei ioBroker-Adaptern prüft es auch, ob die neue Version fehlt, wenn GitHub sie verlangt. So wird der Pull-Request nicht erst auf GitHub rot.
+
+**Verbessert**
+- **ioBroker, Version in einem Schritt:** Trägt das Modell die Version eines Adapters von Hand ein, hält AICA die Änderung einmal auf und verweist auf das eigene Werkzeug. Es ändert alle Dateien zusammen.
+- **Bedienabläufe im Browser:** Das Modell weiß jetzt, dass jede Prüfung mit einem leeren Browser beginnt, und sucht keinen Fehler mehr, wenn Eingaben vom vorigen Aufruf fehlen.
+
+**Behoben**
+- **Fehlalarm durch Störungen im Internet:** Scheitern Tests und zeigt die Ausgabe eine Netzstörung, zum Beispiel „429“ von GitHub, wartet AICA kurz und testet noch einmal. Bleibt die Störung, soll das Modell seinen ausführlichen Bericht wiederholen, statt nur über den Fehler zu schreiben.
+
 ## 0.45.2 – 29.12.2026
 
 **Verbessert**

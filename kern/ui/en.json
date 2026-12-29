@@ -2069,5 +2069,13 @@
  "Jetzt mergen": "Merge now",
  "Mergt …": "Merging …",
  "Die Beobachtung ist beendet. Der Stand hier wird nicht mehr aktualisiert.": "Watching has ended. The state shown here is no longer updated.",
- "Neues zu Pull-Request #{0}. Seine Kachel ist aktualisiert.": "News on pull request #{0}. Its tile has been updated."
+ "Neues zu Pull-Request #{0}. Seine Kachel ist aktualisiert.": "News on pull request #{0}. Its tile has been updated.",
+ "Pull-Request #{0} ist zusammengeführt": "Pull request #{0} is merged",
+ "Dieser Chat ist lang ({0} Token). Für die nächste Aufgabe ist ein neuer schneller und günstiger.": "This chat is long ({0} tokens). For the next task, a new one is faster and cheaper.",
+ "Neuer Chat mit Kurzfassung": "New chat with summary",
+ "Das Modell fasst das Wichtigste zusammen und nimmt es in den neuen Chat mit. Dieser Chat bleibt erhalten.": "The model summarizes what matters and takes it into the new chat. This chat is kept.",
+ "Fasst zusammen …": "Summarizing …",
+ "Kurzfassung aus „{0}“ übernommen": "Summary taken over from “{0}”",
+ "Kurzfassung aus dem vorigen Chat übernommen": "Summary taken over from the previous chat",
+ "Vorigen Chat öffnen": "Open previous chat"
 }

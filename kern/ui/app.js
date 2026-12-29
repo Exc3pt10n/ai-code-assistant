@@ -256,6 +256,7 @@ async function doRefresh(nr) {
   renderPost();
   prTick();
   zeigeHochladen();
+  zeigeNeuerChat();
   renderTop();
   renderUpdate();
   renderSidebar();
@@ -2969,7 +2970,7 @@ function showChat() {
     connectEvents();
     $("input").focus();
   }
-  if (!turns.size && !$("messages").querySelector(".empty, .pr-meldung")) renderEmpty();
+  if (!turns.size && !$("messages").querySelector(".empty, .pr-meldung, .uebergabe")) renderEmpty();
 }
 
 const SUGGEST_CHAT = [T("Erkläre mir den Aufbau dieses Projekts"), T("Wo könnten hier Bugs stecken?"),
@@ -3052,7 +3053,7 @@ function setBusy(b, fest) {
   btn.innerHTML = ic(stopp ? "stop" : "send");
   btn.title = stopp ? T("Stoppen") : lesen ? T("In die Warteschlange stellen (Enter)") : T("Senden (Enter)");
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPost(); renderPrRow(); zeigeHochladen(); renderWebRow(); renderSteer(); kommentare.render(); }
+  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPost(); renderPrRow(); zeigeHochladen(); zeigeNeuerChat(); renderWebRow(); renderSteer(); kommentare.render(); }
 }
 
 // Ein laufender Auftrag arbeitet entweder oder er wartet auf eine Antwort. Das zeigen Liste, Modell-Punkt und Fenstertitel.
@@ -4062,6 +4063,12 @@ function handle(ev) {
       scrollDown();
       break;
     }
+    case "gemergt":                                  // uebergabe.js
+      turnCtx(ev.turn).gemergt = ev.number;
+      break;
+    case "uebergabe":
+      uebergabeZeigen(ev);
+      break;
     case "turn_end": {
       const t = turnCtx(ev.turn);
       setThinking(t, false);
@@ -4723,6 +4730,7 @@ async function checkMerged() {
   try {
     const r = await api("/api/git/fetch", {});
     taskMerged = mergedFrom(r.git);
+    if (mergedNow(taskMerged)) gemergtMerken(taskMerged.pr.number);
     renderTaskRow();
   } catch (e) { /* offline: beim nächsten Mal */ }
 }

@@ -52,7 +52,8 @@ def _fn(name, desc, props, required):
 # Zusatz zu view_page, der im Modus „Nur lesen“ fehlt (Klicken kann in der Anwendung etwas ändern)
 _VIEW_STEPS = (' To test the page, use it with steps, all in one call: [{"do":"type","target":"Name","text":"Anna"},'
                '{"do":"click","target":"Save"}]. do: click, type, select, press (text = key), wait (target = expected '
-               'text). target: visible text, label or CSS.')
+               'text). target: visible text, label or CSS. Every call starts with an empty '
+               'browser, without input, login or localStorage of earlier calls.')
 
 TOOL_SPECS = [
     _fn("project_overview",
@@ -975,6 +976,7 @@ class Toolbox:
         self.gelesene_issues: set[tuple[str, int]] = set()     # (repo, Nummer): offene Issues, die das Modell gelesen hat
         self.issue_erinnert: set[str] = set()                  # Zweige, bei denen „Fixes #…“ schon angemahnt wurde
         self.offen_vorher: set[str] | None = None   # schon vor dem Auftrag offene Dateien; None: nicht bekannt
+        self.pr_vorgeprueft: set[tuple[str, str]] = set()      # (Zweig, Commit), zu denen die Prüfung vor dem Pull-Request schon lief
         self.pr_gemahnt: set[str] = set()           # Zweige, bei denen in diesem Auftrag der fehlende Commit angemahnt wurde
         self.json_kaputt: set[str] = set()                     # JSON-Dateien, die durch eine Änderung ungültig wurden
         self.gh_erlaubt: set[str] = set()   # private Repositories, denen der Nutzer zugestimmt hat; "*" = alle (bis zum Neustart)
@@ -1738,6 +1740,8 @@ class Toolbox:
             return ToolResult(nein, sprache.t("vorhandener Test würde entfernt"), ok=False)
         if updated == text:
             return ToolResult(_SAME_MSG.format(rel=rel), sprache.t("Datei ist schon so"), ok=True)
+        if nein := plugins.vor_aenderung(self, rel, text, updated):
+            return ToolResult(*nein, ok=False)
         diff = _diff(text, updated, rel)
         if not self._permit_edit(rel, diff, frage):
             return ToolResult("The user rejected this edit." + (" Keep these tests." + _NICHT_UMGEHEN if frage else "") + " Ask what they want instead.", sprache.t("abgelehnt"), ok=False)
@@ -2352,6 +2356,8 @@ class Toolbox:
                               "change only the checks with edit_file.")
         if old and old.replace("\r\n", "\n") == str(content).replace("\r\n", "\n"):
             return ToolResult(_SAME_MSG.format(rel=rel), sprache.t("Datei ist schon so"), ok=True)
+        if old and (nein := plugins.vor_aenderung(self, rel, old.replace("\r\n", "\n"), str(content).replace("\r\n", "\n"))):
+            return ToolResult(*nein, ok=False)
         diff = _diff(old, str(content), rel)
         if not self._permit_edit(rel, diff, frage):
             return ToolResult("The user rejected writing this file." + (" Keep these tests." + _NICHT_UMGEHEN if frage else ""), sprache.t("abgelehnt"), ok=False)
@@ -3750,6 +3756,31 @@ class Toolbox:
         if self.issue and not self.issue["zweig"]:
             self.issue["zweig"] = zweig
 
+    def _vor_pull_request(self, root, zweig: str, g) -> ToolResult | None:
+        """Was GitHub gleich prüft, schon hier prüfen (kern/ghpruefung.py). Je Commit einmal: Ein zweiter Aufruf öffnet trotzdem."""
+        from . import ghpruefung
+        try:
+            stand = (zweig, gitchat.git(root, "rev-parse", "HEAD").strip())
+        except (gitchat.GitError, OSError):
+            return None
+        if stand in self.pr_vorgeprueft:
+            return None
+        self.pr_vorgeprueft.add(stand)
+        ablaeufe = ghpruefung.ablaeufe(root, g)
+        funde = plugins.vor_pull_request(self, ablaeufe) if ablaeufe else []
+        if (befehl := ghpruefung.audit_befehl(root, ablaeufe)) and not self.should_stop():
+            self._letzte_ausgabe = ""
+            r = self.t_run_command(befehl, timeout=90)
+            if not r.ok and ghpruefung.luecken(self._letzte_ausgabe or r.text):
+                funde.append((f"GitHub runs `{befehl}` on pull requests, and it fails here too:\n{r.text[-3000:]}\nTry `npm audit fix` "
+                              "(never with --force), run the tests and commit the change. If there is no fix without a new major "
+                              "version, leave it.", sprache.t("npm audit meldet Sicherheitslücken")))
+        if not funde:
+            return None
+        return ToolResult("Not opened yet, because the checks on GitHub would fail:\n\n" + "\n\n".join(f[0] for f in funde)
+                          + "\n\nThen call create_pull_request again. If something stays open on purpose, call it again without a change "
+                          "and say so in the description.", sprache.t("noch nicht geöffnet – {0}", ", ".join(f[1] for f in funde)), ok=False)
+
     def t_create_pull_request(self, title: str = "", body: str = "") -> ToolResult:
         root, err = self._git_root()
         if err:
@@ -3796,6 +3827,8 @@ class Toolbox:
                                       "one such line for every issue this pull request solves completely. Leave out issues that are "
                                       "only partly solved or not changed; if there is none, send the same text again.",
                                       sprache.t("Verweis auf die Issues fehlt noch"), ok=False)
+            if nein := self._vor_pull_request(root, br, g):
+                return nein
             if eigenes:
                 body = issues.mit_verweis(body, ("" if self.issue["repo"].lower() == full.lower() else self.issue["repo"]) + f"#{self.issue['number']}")
             if herkunft.an(self.settings):
@@ -3895,7 +3928,7 @@ class Toolbox:
         except gh.GitHubError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         return ToolResult(f"Merged pull request #{nr} into {stand['base']} of {full} ({sha}). The local {stand['base']} branch is not "
-                          "updated yet.", sprache.t("#{0} gemergt", nr))
+                          "updated yet.", sprache.t("#{0} gemergt", nr), event={"type": "gemergt", "number": nr})
 
     def t_github_create_repo(self, name: str, private: bool = True, description: str = "") -> ToolResult:
         if isinstance(private, str):

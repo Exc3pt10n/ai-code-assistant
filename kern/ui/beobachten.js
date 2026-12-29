@@ -132,6 +132,7 @@ function onWatchEvent(ev) {
   const empty = $("messages").querySelector(".empty"); if (empty) empty.remove();
   const ids = ev.punkte.flatMap((p) => (p.items || []).filter((i) => i.kind === "check" || i.text).filter((i) => i.state !== "APPROVED").map((i) => i.id));
   const ende = beoEnde(ev), offen = !ev.punkte.some((p) => ["rot", "gruen", "freigabe"].includes(p.art));
+  if (ev.punkte.some((p) => p.art === "merged")) gemergtMerken(ev.number);       // uebergabe.js
   const c = el("div", "card pr-meldung");
   c._watch = ev.watch; c._kachel = kachel; c._ids = ids;
   c.innerHTML = T`<div class="card-title">${ic("eye")}<span>${kachel && !ende ? T`Pull-Request #${ev.number} wird beobachtet` : T`Pull-Request #${ev.number}`}</span>
