@@ -63,13 +63,16 @@ def umstellen_moeglich() -> bool:
     return available() and not _klartext
 
 
-def protect(value: str) -> str:
-    """Klartext → gespeicherte Form. Leere Werte und Nicht-Windows bleiben unverändert."""
+def protect(value: str, klartext_ok: bool = True) -> str:
+    """Klartext → gespeicherte Form. Leere Werte und Nicht-Windows bleiben unverändert. klartext_ok False: ValueError, wenn Windows
+    nicht verschlüsseln kann, statt den Wert offen zu speichern."""
     if not value or not available() or value.startswith(PREFIX):
         return value
     try:
         return PREFIX + base64.b64encode(_call("CryptProtectData", value.encode("utf-8"))).decode("ascii")
     except Exception:  # noqa: BLE001 – lieber unverschlüsselt speichern als den Schlüssel verlieren, aber es sagen
+        if not klartext_ok:
+            raise ValueError(sprache.t("Windows konnte das Passwort nicht verschlüsseln. Es wurde nicht gespeichert.")) from None
         global _klartext
         if not _klartext:
             _klartext = True

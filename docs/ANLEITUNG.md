@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.42.8 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.43.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -171,10 +171,11 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **In WordPress ausprobieren:** „Teste das Plugin in WordPress“ aktiviert den aktuellen Stand eines Plugins oder Themes im Linux zum Testen in einem echten WordPress, startet das offizielle Plugin Check, öffnet Seiten und zeigt PHP-Fehler und ein Bild. Einzelheiten und Grenzen: [LINUX.md](LINUX.md).
 - **Office-Add-ins mit VSTO:** AICA übersetzt sie mit dem MSBuild aus Visual Studio, ohne sie in Office einzutragen. Dafür muss dort die Office-Entwicklung installiert sein. Es meldet neue Dateien, die in der Projektdatei fehlen, und Knöpfe im Menüband, deren Methode fehlt oder falsch gebaut ist.
 
-### Excel und Datenbanken
+### Excel, Datenbanken und Websites
 
 - **Geschäftsregeln aus Excel:** `/excel preise.xlsx` erklärt Formeln und Makros einer Arbeitsmappe als Regeln mit ihrer Fundstelle, `/excel preise.xlsx als Python` schreibt sie als Code und vergleicht dessen Ergebnisse mit den Werten in der Datei. Liest .xlsx und .xlsm. Makros (VBA) werden nur gelesen, nie ausgeführt.
 - **Eigene Datenbank:** Unter Einstellungen → Datenbank verbindest du SQL Server, MySQL/MariaDB, PostgreSQL, SAP HANA oder andere Quellen über ODBC sowie SQLite-Dateien. Das Modell sieht Tabellen nach und führt nur lesende Abfragen aus. Vor jedem Zugriff fragt die App, auch bei „Alles ohne Nachfrage“. Gelesene Zeilen stehen danach in der Unterhaltung und gehen bei einem Cloud-Modell auch an den Anbieter.
+- **Anmeldedaten für Websites:** Unter Einstellungen → Anmeldedaten trägst du Adresse, Benutzer und Passwort oder Schlüssel ein. Für WordPress führt „In WordPress anlegen“ zu der Seite, auf der du ein Anwendungspasswort erzeugst. Das Modell kann dann Beiträge, Seiten und andere Inhalte über die Schnittstelle der Website (REST-API) lesen und ändern. Es sieht Name und Adresse, nie das Passwort. Vor jeder Anfrage fragt die App, auch bei „Alles ohne Nachfrage“; nur das Abrufen lässt sich bis zum Neustart erlauben. Anmeldefenster im Browser füllt die App nicht aus, und Dateien wie Bilder lädt sie nicht hoch.
 
 ### Anpassen und erweitern
 
@@ -318,7 +319,7 @@ Der Schlüssel liegt nur in `settings.json` im Datenordner des Programms und wir
 
 ## Einstellungen (⚙)
 
-Die Einstellungen sind in Seiten gegliedert: Allgemein, Modell, Arbeitsweise, Internet, Git und GitHub, Programmiersprachen, dazu die Erweiterungen (Plugins, Skills, Helfer-Rollen, Datenbank, MCP-Server) sowie Über und Hilfe. Jede Änderung wird sofort gespeichert. Unter „Über und Hilfe“ steht der Pfad zum Datenordner.
+Die Einstellungen sind in Seiten gegliedert: Allgemein, Modell, Arbeitsweise, Internet, Git und GitHub, Programmiersprachen, dazu die Erweiterungen (Plugins, Skills, Helfer-Rollen, Datenbank, MCP-Server, Anmeldedaten) sowie Über und Hilfe. Jede Änderung wird sofort gespeichert. Unter „Über und Hilfe“ steht der Pfad zum Datenordner.
 
 - **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).
 - **Modell und Kontextgröße:** in der Modellverwaltung (🧠 Modelle). Die Kontextgröße bestimmt, wie viel AI Code Assistant gleichzeitig „im Kopf“ hat; auf 8 GB sind 24 576 Token ein guter Wert. Cloud-Modelle bekommen automatisch so viel, wie das Modell kann.
@@ -362,12 +363,13 @@ AI Code Assistant merkt sich Größe, Position und ob das Fenster maximiert war,
 | Werkzeuge und Nachschlagewerke laden | nur die Downloads, die du anstößt | Seiten der Hersteller, npm, NuGet, GitHub, wordpress.org |
 | Linux zum Testen (falls eingerichtet) | Downloads beim Einrichten. Danach nur Befehle, denen du einzeln Internet erlaubst; sie erreichen auch die Kopie deines Projekts | Docker Hub, PyPI, je nach Befehl |
 | Datenbank oder MCP-Server (falls eingerichtet) | Abfragen und Angaben des Modells, jeweils nach deiner Zustimmung | der Server, den du einträgst |
+| Anmeldedaten (falls eingetragen) | die Anmeldung und was du in der Rückfrage siehst, jeweils nach deiner Zustimmung | nur die eingetragene Adresse |
 | ioBroker: `/precheck`, `/submit`, Repository-Checker | Abrufe öffentlicher Seiten; den Antrag erst nach deinem Ja | GitHub, npm, ioBroker-Forum |
 
 Es gibt keine Telemetrie und keine Nutzungsstatistik. Ein Fehlerbericht entsteht nur, wenn du ihn selbst speicherst,
 und du entscheidest, wem du ihn schickst.
 
-- Schlüssel (GitHub-Zugang, Websuche) speichert AI Code Assistant unter Windows verschlüsselt (Windows-Datenschutz-API):
+- Schlüssel und Passwörter (GitHub-Zugang, Websuche, Anmeldedaten) speichert AI Code Assistant unter Windows verschlüsselt (Windows-Datenschutz-API):
   Nur dein Windows-Konto auf diesem PC kann sie lesen. Schlüssel und Passwörter, die die App kennt, werden aus Protokoll und Fehlerbericht entfernt; Werte unter 8 Zeichen lassen sich nicht sicher erkennen.
 - Der GitHub-Schlüssel geht nur an einzelne Git- und `gh`-Netzbefehle zu GitHub, nie an Hooks, Tests oder Aufträge ohne Zuschauer.
 - Projektregeln und Befehle aus `.aica` gelten erst nach deiner Freigabe als deine Worte. Ändert sich die Datei, fragt die App erneut.
@@ -461,6 +463,7 @@ kern/
   excel.py, vba.py, datenbank.py   Excel-Regeln, Makros lesen, Datenbank nur lesend
   web.py, browsersuche.py, webansicht.py, webbedienung.py   Internet-Recherche, lokale Seiten ansehen und bedienen
   mcp.py, mcp_http.py, mcp_oauth.py   MCP-Server
+  zugaenge.py                 Anmeldedaten für Websites, Anfragen damit
 
   Messen
   compare.py, eichung.py, verlaesslich.py, speed.py   Modellvergleich, Projekt-Eichung, Verlässlichkeit, Tempo
@@ -494,7 +497,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.42.8` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.43.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

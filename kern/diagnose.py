@@ -116,9 +116,9 @@ def build(dest: Path | None = None, extra: dict | None = None, laufend: dict | N
     except (OSError, ValueError):
         settings = {}
     clean, secrets = _clean_settings(settings if isinstance(settings, dict) else {})
-    from . import datenbank, mcp, mcp_oauth
+    from . import datenbank, mcp, mcp_oauth, zugaenge
     secrets += mcp_oauth.geheimnisse()                         # Token der MCP-Anmeldungen, falls sie doch wo auftauchen
-    for laden in (datenbank.load, mcp.load):                   # meldet ihre Passwörter und Schlüssel beim Protokoll an
+    for laden in (datenbank.load, mcp.load, zugaenge.load):                   # meldet ihre Passwörter und Schlüssel beim Protokoll an
         try:
             laden()
         except Exception as e:  # noqa: BLE001 – Bericht soll trotzdem entstehen
