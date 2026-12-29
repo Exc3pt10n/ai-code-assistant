@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.47.2 – December 29, 2026
+
+**Security**
+- **More questions after text by others:** once the model has read text by others in a chat, AICA now also asks before commands that visibly go to the internet, for example `curl`. Text it fetches from GitHub with `gh` counts too.
+- **Servers (SSH):** for backup copies of files with credentials, AICA asks just as it does for the original.
+
+**Fixed**
+- **Servers (SSH):** if a server added earlier answered too slowly on first use, AICA asked before every command there from then on. Now it checks again the next time. If this affects you, test the connection once in the settings.
+
 ## 0.47.1 – December 29, 2026
 
 **Security**

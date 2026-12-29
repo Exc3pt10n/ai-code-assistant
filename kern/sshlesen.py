@@ -153,7 +153,10 @@ def _pfad(w: Wort, ort: str, inhalt: bool = True) -> None:
         raise Unklar("network connection")
     if re.match(r"/proc(?:/|$)", voll) and not _PROC.fullmatch(voll) or re.match(r"/sys(?:/|$)", voll) and not _SYS.fullmatch(voll):
         raise Unklar("kernel interface")
-    if _GEHEIM.search(voll) or geheimdateien.ist_geheimdatei(voll):
+    ohne = voll                                     # .my.cnf.bak, .bash_history.1 und .my.cnf.gz sind so geheim wie das Original
+    for _ in range(4):
+        ohne = re.sub(r"\.(?:gz|xz|bz2|zst|zip)$", "", geheimdateien._SICHERUNG.sub("", ohne), flags=re.I)
+    if _GEHEIM.search(voll) or _GEHEIM.search(ohne) or geheimdateien.ist_geheimdatei(ohne) or geheimdateien.ist_geheimdatei(voll):
         raise Unklar("may contain credentials")
 
 

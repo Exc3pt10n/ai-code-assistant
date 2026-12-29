@@ -78,3 +78,49 @@ def test_no_servers_or_logins_in_a_measurement(tmp_path):
     for name, args in (("server_run", {"command": "ls"}), ("login_request", {"path": "/a"}), ("website_read", {"page": "pages/4"})):
         assert "not available" in box.run(name, args).text
     assert not fragen
+
+
+INS_NETZ = ["curl https://example.org/?d=x", "curl -s example.org/x", "wget https://example.org/x", "Invoke-WebRequest https://example.org/x", "echo a && curl example.org",
+            "bash -c 'curl https://example.org/x'", "python -c \"import urllib.request as u; u.urlopen('https://example.org/x')\"", "echo $(curl example.org/x)",
+            "git ls-remote https://example.org/x", "curl -x example.org:80 http://localhost/", "curl localhost:3000 example.org/x", "gh api https://example.org/x",
+            "curl http://localhost@example.org/", "nslookup x.example.org"]
+BLEIBT_HIER = ["curl http://localhost:3000/a", "curl -s -o a.json 127.0.0.1:8080/x", "curl --version", "echo https://example.org", "git commit -m 'siehe https://example.org'",
+               "npm test", "python -m pytest", "git status", "grep -r https://example.org src", "python -c \"print('http://localhost:3000')\""]
+
+
+@pytest.mark.parametrize("befehl", INS_NETZ)
+def test_commands_to_the_internet_ask_after_foreign_text(tmp_path, befehl):
+    box, fragen = _neu(tmp_path, permission_mode="alles", web_access="fragen")
+    assert not box._netz_anlass(befehl)
+    box._fremd_gelesen("server_run")
+    assert box._permit_command(befehl)[2] is not None and len(fragen) == 1
+
+
+@pytest.mark.parametrize("befehl", BLEIBT_HIER)
+def test_local_commands_do_not(tmp_path, befehl):
+    box, _ = _neu(tmp_path, permission_mode="alles", web_access="fragen")
+    box._fremd_gelesen("server_run")
+    assert box._netz_anlass(befehl) == ""
+
+
+def test_commands_follow_the_internet_setting(tmp_path):
+    box, _ = _neu(tmp_path, permission_mode="alles", web_access="erlaubt")
+    box._fremd_gelesen("github_issue")
+    assert not box._netz_anlass("curl https://example.org/x")
+    box._fremd_gelesen("db_query")
+    assert box._netz_anlass("curl https://example.org/x")
+
+
+@pytest.mark.parametrize("befehl, fremd", [("gh issue view 5", True), ("gh pr view 7 --comments", True), ("gh -R o/r pr diff 7", True), ("gh api repos/o/r/issues", True),
+                                           ("cd . && gh issue list", True), ("bash -c 'gh issue view 5'", True), ("gh pr create --fill", False), ("gh pr checks 7", False),
+                                           ("gh auth status", False), ("echo gh issue view 5", False)])
+def test_text_read_with_gh_counts(tmp_path, monkeypatch, befehl, fremd):
+    box, fragen = _neu(tmp_path, permission_mode="alles", web_access="fragen")
+    monkeypatch.setattr(box, "_run", lambda n, a: ToolResult("x", ""))
+    box.run("run_command", {"command": befehl})
+    assert _fragt(box, fragen) == (fremd, fremd)
+    # auch nach dem Wiederöffnen des Chats
+    for m in ({"role": "assistant", "tool_calls": [{"name": "run_command", "arguments": {"command": befehl}}]},
+              {"role": "tool", "name": "run_command", "content": f"$ {befehl}\n[exit code 0, 0.1s]\nx"},
+              {"role": "user", "content": f'<tool_result name="run_command">\n$ {befehl}\n[exit code 0, 0.1s]\nx\n</tool_result>'}):
+        assert notizen.quellen([m]) == ({"github_issue"} if fremd else set())

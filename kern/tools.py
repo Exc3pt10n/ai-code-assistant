@@ -1026,7 +1026,16 @@ class Toolbox:
         """Fragen, obwohl die Rechte es erlauben würden? Dann der Grund, sonst "". Ohne Zuschauer kann niemand antworten."""
         if self.auftrag is None or self.settings.get("unattended"):
             return ""
-        return self.auftrag.anlass(command, git, self.project.root)
+        return self.auftrag.anlass(command, git, self.project.root) or (self._netz_anlass(command) if command else "")
+
+    def _netz_anlass(self, command: str) -> str:
+        """Nach Texten von Fremden fragt die App auch vor Befehlen, die ins Internet gehen, mit denselben Grenzen wie _permit_web."""
+        from . import notizen
+        fremd = bool(self.fremde_quellen & notizen.VERTRAULICH) if self.settings.get("web_access") == "erlaubt" else (
+            self.auftrag is not None and self.auftrag.fremder_inhalt())
+        if not fremd or not (programm := guard.ins_netz(command)):
+            return ""
+        return sprache.t("In diesem Chat stehen Texte von anderen, und der Befehl geht mit {0} ins Internet. Schon die Adresse kann Daten hinaustragen.", programm)
 
     # ---------- Dispatcher ----------
     entschaerft = False       # Das Modell hat Text mit entschärften Steuerzeichen gesehen (siehe fremdtext)
@@ -1051,9 +1060,12 @@ class Toolbox:
         return self._beteiligt(dateien) or [self.settings.get("model") or ""]
 
     def run(self, name: str, args: dict) -> ToolResult:
+        from . import notizen
         r = self._run(name, args)
         if not str(name).startswith("github_"):      # die melden sich selbst, sobald sie etwas gelesen haben
             self._fremd_gelesen(str(name))
+        if name in notizen.BEFEHLE and isinstance(args, dict) and guard.liest_von_github(str(args.get("command") or "")):
+            self._fremd_gelesen("github_issue")
         return r
 
     def _fremd_gelesen(self, name: str) -> None:
@@ -3534,6 +3546,10 @@ class Toolbox:
         refused = self.before_command(text) if self.before_command else None
         if refused:                                 # I5: auch Eingaben in eine offene Konsole sind Befehle
             return refused
+        if konsole and not why and not self.settings.get("unattended"):
+            why = self._netz_anlass(text)
+        if konsole and guard.liest_von_github(text):
+            self._fremd_gelesen("github_issue")
         if why or self._modus() != "alles" and (konsole or not prog.eingaben_ok):
             detail = {"command": text, "key": prog.command, "program": prog.command, "console": konsole}
             if self.ask("command", {**detail, "reason": why} if why else detail) not in ("ja", "immer"):

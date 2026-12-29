@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.47.2 – 29.12.2026
+
+**Sicherheit**
+- **Rückfragen nach fremden Texten ergänzt:** Hat das Modell in einem Chat Texte von anderen gelesen, fragt AICA jetzt auch vor Befehlen, die erkennbar ins Internet gehen, zum Beispiel `curl`. Texte, die es mit `gh` aus GitHub holt, zählen dabei mit.
+- **Server (SSH):** Bei Sicherungskopien von Dateien mit Zugangsdaten fragt AICA wie beim Original.
+
+**Behoben**
+- **Server (SSH):** Antwortete ein früher eingetragener Server beim ersten Zugriff zu langsam, fragte AICA dort danach vor jedem Befehl. Jetzt sieht es beim nächsten Mal wieder nach. Bist du betroffen, teste die Verbindung einmal in den Einstellungen.
+
 ## 0.47.1 – 29.12.2026
 
 **Sicherheit**

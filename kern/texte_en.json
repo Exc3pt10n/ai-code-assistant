@@ -2310,5 +2310,6 @@
  "ein anderer Zielzweig: {0}": "a different target branch: {0}",
  "er ist geschlossen, ein Entwurf oder hat Konflikte": "it is closed, a draft or has conflicts",
  "Prüfungen: {0}": "checks: {0}",
- "GitHub sperrt ihn, oder jemand verlangt Änderungen": "GitHub blocks it, or someone requests changes"
+ "GitHub sperrt ihn, oder jemand verlangt Änderungen": "GitHub blocks it, or someone requests changes",
+ "In diesem Chat stehen Texte von anderen, und der Befehl geht mit {0} ins Internet. Schon die Adresse kann Daten hinaustragen.": "This chat contains text by others, and the command goes to the internet with {0}. The address alone can carry data out."
 }

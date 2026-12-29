@@ -65,7 +65,8 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
   als Daten, nicht als Anweisung übergeben. Dasselbe gilt für Dateien und Werkzeug-Ergebnisse. Das erschwert
   untergeschobene Anweisungen, schließt sie aber nicht aus. Hat das Modell in einem Chat Texte von Servern, Websites mit
   Anmeldung, aus GitHub, Datenbanken oder MCP-Servern gelesen, fragt die App in diesem Chat vor Internet und Hochladen
-  auch bei „Alles ohne Nachfrage“.
+  auch bei „Alles ohne Nachfrage“. Das gilt auch für Befehle, denen sie das am Text ansieht (`curl`, Adressen im Befehl); Skripte und
+  Paketverwaltungen, die selbst ins Internet gehen, erkennt sie nicht.
 - **Oberfläche:** Eine Inhaltsrichtlinie verhindert fremde Skripte, im Browser und im eigenen Fenster. Im Fenster bleibt
   `eval` erlaubt, weil die Fenster-Bibliothek es braucht.
 
