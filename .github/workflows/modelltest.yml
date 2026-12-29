@@ -11,7 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: klein, modell: "qwen3.5:4b", teile: 2}
+          - {name: klein-4, modell: "qwen3.5:4b", teile: 4}
+          - {name: klein-1, modell: "qwen3.5:4b", teile: 1}
+          - {name: mittel-4, modell: "qwen3.5:9b", teile: 4}
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 200

@@ -137,6 +137,7 @@ def test_precheck_confirms_findings_and_writes_the_report(lage):
     bericht = next(lage.daten.glob("AdapterReview_demo_*.md")).read_text(encoding="utf-8")
     assert "- [x] Icon\n" in bericht and "[x] Timers" not in bericht and "onStateChange" not in bericht and "according to the model\n\nDynamic Object Validation" in bericht and "about these parts of the guide: File names" in bericht and "- [ ] Global timers used" in bericht and "#### Not confirmed: Ohne Ort" in bericht
     assert "AI Code Assistant with test-model" in bericht and "#### README short" in bericht
+    assert any(f.endswith("1 = Icon\n2 = Timers\n3 = Dynamic Object Validation\n4 = File names") for f in m.gefragt)
     assert "TaskCreate" not in "".join(m.gefragt) and any("Nie melden." in f for f in m.gefragt)
     assert any("2 | setTimeout(tick, 1000);" in f and "Claim: Global timers used" in f for f in m.gefragt)
     assert _stand(lage.root) == vorher and ev[-1]["stats"]["model_calls"] >= 3

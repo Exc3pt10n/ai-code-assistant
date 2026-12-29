@@ -14,7 +14,7 @@ root, text, modell, teile = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[
 github.GitHub.vorschlagen = lambda self, *a: (print("WUERDE VEROEFFENTLICHEN", a[0], a[1], a[3:6], a[6], sep="\n"), {"number": 0, "html_url": "x"})[1]
 if teile:
     alle = aufnahme.portionen
-    aufnahme.portionen = lambda a, n: [alle(a, n)[i] for i in (3, 0)]
+    aufnahme.portionen = lambda a, n: [alle(a, n)[teile - 1]]
 st = Settings(data_dir() / "e.json")
 st.values.update(model=modell, num_ctx=16384, ctx_auto=False, permission_mode="alles")
 p = Project(str(Path(root).resolve())); p.refresh()
