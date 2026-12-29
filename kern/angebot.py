@@ -4,7 +4,9 @@ Anlass 28.12.2026: AICA hatte ein Paket gebaut. Auf „Kannst du mir die Datei h
 könne keine Datei in den Chat legen, und schlug einen lokalen Webserver vor.
 
 Die Karte merkt sich nur Ordner und Pfad. Gespeichert wird immer der Stand beim Klick. Was die Oberfläche anfragt, sind
-Kennung und Nummer eines Angebots aus der Unterhaltung, nie ein Pfad."""
+Kennung und Nummer eines Angebots aus der Unterhaltung, nie ein Pfad.
+
+Selbst gebaute Pakete liegen außerhalb des Projekts (pakete.py). Bei ihnen steht der Ordner an der Datei selbst."""
 from __future__ import annotations
 
 import os
@@ -14,7 +16,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote
 
-from . import gitsicher, sprache
+from . import gitsicher, pakete, sprache
 
 TOOL = "offer_file"
 MAX_DATEIEN = 10
@@ -33,7 +35,17 @@ def anbieten(project, paths) -> tuple[dict, list[str]]:
     for path in paths:
         if not str(path).strip():
             continue
-        p = project.resolve(str(path))
+        try:
+            p = project.resolve(str(path))
+            fehlt = None if p.exists() else ValueError(sprache.t("Datei nicht gefunden: {0}", project.rel(p)))
+        except ValueError as e:
+            fehlt = e
+        if fehlt:
+            if not (paket := pakete.finden(project.root, str(path))):
+                raise fehlt
+            if all(d["path"] != str(paket) for d in dateien):
+                dateien.append(_paket(paket))
+            continue
         rel = project.rel(p)
         if gitsicher.im_git_ordner(rel):
             raise ValueError(sprache.t("Dateien aus dem Ordner .git lassen sich nicht anbieten."))
@@ -49,6 +61,15 @@ def anbieten(project, paths) -> tuple[dict, list[str]]:
         [d["path"] for d in dateien]
 
 
+def _paket(p: Path) -> dict:
+    return {"path": str(p), "name": p.name, "size": p.stat().st_size, "ordner": str(p.parent)}
+
+
+def karte(root: Path, gebaut: list[Path]) -> dict:
+    """Ereignis für Pakete, die gerade in die Ablage gewandert sind."""
+    return {"type": "angebot", "id": uuid.uuid4().hex[:12], "ordner": str(root), "dateien": [_paket(p) for p in gebaut]}
+
+
 def finden(events: list[dict], kennung: str, nr) -> Path:
     """Die angebotene Datei, wie sie jetzt auf der Platte liegt."""
     ev = next((e for e in reversed(events) if e.get("type") == "angebot" and e.get("id") == kennung), None)
@@ -59,7 +80,7 @@ def finden(events: list[dict], kennung: str, nr) -> Path:
         d = None
     if not d:
         raise ValueError(sprache.t("Dieses Angebot gibt es in der Unterhaltung nicht mehr."))
-    root = Path(ev["ordner"]).resolve()
+    root = Path(d.get("ordner") or ev["ordner"]).resolve()
     p = (root / d["path"]).resolve()
     if root not in p.parents:             # inzwischen durch eine Verknüpfung nach draußen ersetzt
         raise ValueError(sprache.t("Pfad liegt außerhalb des Projekts: {0}", d["path"]))
