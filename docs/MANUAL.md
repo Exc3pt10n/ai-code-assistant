@@ -169,10 +169,11 @@ only your user account can open that folder. macOS has not been tested yet.
 - **Try it in WordPress:** “Test the plugin in WordPress” activates the current state of a plugin or theme in a real WordPress in the Linux for testing, runs the official Plugin Check, opens pages and shows PHP errors and a picture. Details and limits: [LINUX.md](LINUX.md) (in German).
 - **Office add-ins with VSTO:** AICA compiles them with the MSBuild from Visual Studio without registering them in Office. Office development must be installed there. It reports new files missing from the project file and ribbon buttons whose method is missing or has the wrong signature.
 
-### Excel and databases
+### Excel, databases and websites
 
 - **Business rules from Excel:** `/excel prices.xlsx` explains the formulas and macros of a workbook as rules with where they are, `/excel prices.xlsx as Python` writes them as code and compares its results with the values in the file. Reads .xlsx and .xlsm. Macros (VBA) are only read, never run.
 - **Your own database:** under Settings → Database you connect SQL Server, MySQL/MariaDB, PostgreSQL, SAP HANA or other sources through ODBC, as well as SQLite files. The model looks up tables and only runs reading queries. The app asks before every access, even with “Everything without asking”. Rows that were read are then in the conversation and, with a cloud model, also go to the provider.
+- **Logins for websites:** under Settings → Logins you enter address, user and password or key. For WordPress, “Create in WordPress” opens the page where you create an application password. The model can then read and change posts, pages and other content through the website's interface (REST API). It sees name and address, never the password. The app asks before every request, even with “Everything without asking”; only fetching can be allowed until restart. The app does not fill in login forms in the browser, and it does not upload files such as pictures.
 
 ### Your own servers (SSH)
 
@@ -320,7 +321,7 @@ The key is only stored in `settings.json` in the program's data folder and is on
 
 ## Settings (⚙)
 
-The settings are divided into pages: General, Model, Workflow, Internet, Git and GitHub, Programming languages, the extensions (Plugins, Skills, Helper roles, Database, Servers (SSH), MCP servers) and About and help. Every change is saved immediately. “About and help” shows the path of the data folder.
+The settings are divided into pages: General, Model, Workflow, Internet, Git and GitHub, Programming languages, the extensions (Plugins, Skills, Helper roles, Database, Servers (SSH), MCP servers, Logins) and About and help. Every change is saved immediately. “About and help” shows the path of the data folder.
 
 - **Model server:** Ollama (recommended) or any OpenAI-compatible local server (e.g. `llama-server` from llama.cpp).
 - **Model and context size:** in the model manager (🧠 Models). The context size determines how much AI Code Assistant can keep “in mind” at once; with 8 GB, 24,576 tokens is a good value. Cloud models automatically get as much as the model can handle.
@@ -365,12 +366,13 @@ AI Code Assistant remembers size, position and whether the window was maximized,
 | Linux for testing (if set up) | downloads during setup. After that only commands you allow internet access one by one; they can also reach the copy of your project | Docker Hub, PyPI, depending on the command |
 | Database or MCP server (if set up) | queries and input from the model, each after you agree | the server you enter |
 | Servers over SSH (if set up) | reading commands on its own, everything else and files after you agree. The output goes to the model, with common credentials hidden | only servers from your list |
+| Logins (if entered) | the login and what you see in the question, each after you agree | only the address you entered |
 | ioBroker: `/precheck`, `/submit`, repository checker | requests to public pages; the application only after you say yes | GitHub, npm, ioBroker forum |
 
 There is no telemetry and there are no usage statistics. An error report is only created if you save it yourself, and you
 decide who gets it.
 
-- AI Code Assistant stores keys (GitHub access, web search) encrypted on Windows (Windows data protection API): only your
+- AI Code Assistant stores keys and passwords (GitHub access, web search, logins) encrypted on Windows (Windows data protection API): only your
   Windows account on this PC can read them. Keys and passwords known to the app are removed from the log and error report;
   values shorter than 8 characters cannot be recognized reliably.
 - The GitHub key only goes to individual Git and `gh` network commands to GitHub, never to hooks, tests or unattended tasks.

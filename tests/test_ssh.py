@@ -405,3 +405,24 @@ def test_real_client_accepts_all_settings(tmp_path, server):
     server["neu"]("anderer")
     with pytest.raises(ssh.SshError, match="Fingerabdruck|fingerprint"):
         ssh.ausfuehren(ssh.eintrag("echt"), "echo hallo")
+
+
+@unix
+def test_task_on_the_server_does_not_push_for_code(tmp_path, server):
+    """Ein Auftrag, der nur auf dem Server wirkt, ist ohne geänderte Datei im Projekt fertig."""
+    from kern.server import App
+    from test_core import FakeBackend
+    bestaetigt()
+    ssh.test("echt")
+    (tmp_path / "p").mkdir()
+    a = App(settings(tmp_path, permission_mode="alles", selftest=False, rule_review=False, num_ctx=32768))
+    a.project = Project(str(tmp_path / "p"))
+    a.project.refresh()
+    marke = tmp_path / "marke"
+    a.backend = FakeBackend([("server_run", {"command": f"touch {marke}"}), "Der Ordner ist angelegt.",
+                             ("write_file", {"path": "neu.py", "content": "x"}), "Fertig."])
+    a.backend.status = lambda: {"running": False}
+    a.agent = a._make_agent(a.project)
+    a.agent.toolbox.ask = lambda art, d: "ja"
+    a.agent.run_turn("Erstelle auf dem Server einen Ordner für Backups")
+    assert marke.exists() and not (a.project.root / "neu.py").exists()

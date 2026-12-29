@@ -11,6 +11,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Geändert**
 - **ssh, scp und rsync auf der Befehlszeile:** Damit erreicht das Modell keine fremden Rechner mehr, auch nicht nach einer Rückfrage. Es kann nur noch Server aus deiner Liste ansprechen. Git über SSH geht wie bisher.
 
+## 0.43.0 – 29.12.2026
+
+**Neu**
+- **Anmeldedaten:** Unter Einstellungen → Anmeldedaten hinterlegst du Zugänge zu Websites und Schnittstellen, zum Beispiel zu deinem WordPress. Danach genügt „Leg in meinem Blog einen Entwurf an“. Das Modell sieht nur Name und Adresse, das Passwort setzt AICA selbst ein und schickt es nur an die eingetragene Adresse. Unter Windows liegt es verschlüsselt. Vor jeder Anfrage siehst du, was gesendet wird. Nur das Abrufen lässt sich bis zum Neustart erlauben, Änderungen fragen immer.
+
 ## 0.42.8 – 29.12.2026
 
 **Verbessert**

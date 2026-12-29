@@ -131,6 +131,7 @@ const ICONS = {
   download: '<path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
   database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M13 10l2 2"/>',
   external: '<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
 };
 const ic = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -1643,7 +1644,7 @@ async function githubPicker() {
 const SETTINGS_NAV = [
   ["", [["allgemein", T("Allgemein"), "settings"], ["modell", T("Modell"), "cpu"], ["arbeitsweise", T("Arbeitsweise"), "list"],
     ["internet", T("Internet"), "globe"], ["github", T("Git und GitHub"), "branch"], ["sprachen", T("Programmiersprachen"), "code"]]],
-  [T("Erweiterungen"), [["plugins", T("Plugins"), "puzzle"], ["skills", T("Skills"), "file"], ["rollen", T("Helfer-Rollen"), "search"], ["datenbank", T("Datenbank"), "database"], ["ssh", T("Server (SSH)"), "server"], ["mcp", T("MCP-Server"), "plug"]]],
+  [T("Erweiterungen"), [["plugins", T("Plugins"), "puzzle"], ["skills", T("Skills"), "file"], ["rollen", T("Helfer-Rollen"), "search"], ["datenbank", T("Datenbank"), "database"], ["ssh", T("Server (SSH)"), "server"], ["mcp", T("MCP-Server"), "plug"], ["zugaenge", T("Anmeldedaten"), "key"]]],
   ["", [["info", T("Über und Hilfe"), "info"]]],
 ];
 const SETTINGS_PAGES = SETTINGS_NAV.flatMap(([, pages]) => pages);
@@ -1785,6 +1786,7 @@ function settingsPage(tab) {
   }
   if (tab === "rollen") return rollenTeil();        // rollen.js
   if (tab === "ssh") return sshTeil();              // ssh.js
+  if (tab === "zugaenge") return zugaengeTeil();    // zugaenge.js
   if (tab === "datenbank") {
     return T`<div class="set-help">Das Modell kann hier Tabellen nachsehen und SQL in deiner Datenbank ausprobieren – <b>nur lesend</b>,
         und du wirst <b>vor jedem Zugriff gefragt</b>, auch bei „Alles ohne Nachfrage“. Am sichersten ist ein
@@ -2308,6 +2310,7 @@ function renderSettingsTab() {
   if ($("rollenBox")) fillRollen();
   if ($("dbBox")) fillDb();
   if ($("sshBox")) fillSsh();
+  if ($("zugangBox")) fillZugaenge();
   if ($("freigabeBox")) fillFreigabe();
   if ($("mcpBox")) fillMcp();
   bindDiagnose();
@@ -3688,6 +3691,9 @@ function handle(ev) {
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           ${ev.immer === false ? "" : T`<button class="btn" data-a="immer">Für diese Datenbank immer erlauben (bis zum Neustart)</button>`}
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "login") {
+        if (ev.method === "DELETE") c.classList.add("risky");
+        c.innerHTML = zugangFrage(ev);
       } else if (ev.kind === "mcp") {
         c.innerHTML = T`<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${klar(ev.tool)}</code> vom MCP-Server „${klar(ev.server)}“</div>
           ${klarBox(ev.args)}

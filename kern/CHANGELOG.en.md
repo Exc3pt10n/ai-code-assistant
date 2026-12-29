@@ -11,6 +11,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 **Changed**
 - **ssh, scp and rsync on the command line:** the model no longer reaches other computers with them, not even after asking. It can only talk to servers from your list. Git over SSH works as before.
 
+## 0.43.0 – December 29, 2026
+
+**New**
+- **Logins:** under Settings → Logins you save access to websites and APIs, for example to your WordPress. After that, “Create a draft in my blog” is enough. The model only sees name and address; AICA adds the password itself and only sends it to the address you entered. On Windows it is stored encrypted. Before every request you see what is sent. Only fetching can be allowed until restart, changes always ask.
+
 ## 0.42.8 – December 29, 2026
 
 **Improved**

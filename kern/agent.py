@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, verlauf, webansicht, wirkung, zeilenkommentar, zweig
+from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, verlauf, webansicht, wirkung, zeilenkommentar, zugaenge, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -905,7 +905,7 @@ IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 # Etwas ausführen oder nachfragen ist kein Lesen. Gesehen 27.12.2026: „Teste den Adapter in einer echten Instanz“, 42 Befehle
 # im Linux, dann „You have read 46 times without changing a file“.
 NACHSEHEN = {"read_file", "search", "find_symbol", "run_command", "run_in_linux", "view_page", "git_diff", "git_log", "git_status",
-             "read_excel", "check_excel", "db_schema", "db_query", "server_run"} | plugins.namen("testlauf")
+             "read_excel", "check_excel", "db_schema", "db_query", "server_run", zugaenge.TOOL} | plugins.namen("testlauf")
 KEIN_LESEN = {"run_command", "run_in_linux", "server_run", "server_copy", "ask_user", "offer_file"} | PROGRAM_TOOLS | plugins.namen("testlauf")
 # Schreiben Dateien im Projekt
 DATEI_TOOLS = {"edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function",
@@ -1598,6 +1598,7 @@ class Agent:
             from . import datenbank, mcp, ssh
             specs = specs + ssh.specs(self.settings.get("work_mode") != "chat")     # nur bei eingetragenen Servern
             specs = specs + datenbank.specs()       # F2: nur wenn eine eigene Datenbank eingetragen ist
+            specs = specs + zugaenge.specs(self.settings)       # nur wenn Anmeldedaten eingetragen sind
             specs = specs + mcp.MANAGER.specs()     # F4: Werkzeuge der eingetragenen MCP-Server
             specs = specs + skills.specs(self._skills)   # H1: nur wenn es nutzbare Skills gibt
             specs = specs + self._notizen.specs()
@@ -5421,6 +5422,8 @@ class Agent:
                         if r.ok and c["name"] in ("github_create_repo", "github_clone", "git_commit", "git_branch",
                                                   "create_pull_request", "github_action", angebot.TOOL):
                             acted = True
+                        if c["name"] in (zugaenge.TOOL, "server_run", "server_copy"):
+                            acted = True                 # Der Auftrag betrifft eine Website oder einen Server: nicht auf Code im Projekt drängen
                         if r.ok and c["name"] in ("edit_file", "write_file") \
                                 and (is_selftest_name(str(c["arguments"].get("path", "")))
                                      or self._is_frame_file(str(c["arguments"].get("path", "")))):
