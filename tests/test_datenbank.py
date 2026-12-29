@@ -179,13 +179,13 @@ def test_excel_stays_inside_its_file(sql):
 def test_damaged_file_is_not_overwritten(tmp_path, monkeypatch):
     """Eine unlesbare Datei gilt beim Ändern nicht als leer: Sonst löschte das nächste Speichern alle anderen Verbindungen."""
     monkeypatch.setenv("KERN_HOME", str(tmp_path / "daten"))
-    datenbank.upsert({"name": "a", "type": "sqlite", "database": "a.db"})
-    f = datenbank._file()
+    db.upsert({"name": "a", "type": "sqlite", "database": "a.db"})
+    f = db._file()
     kaputt = f.read_text(encoding="utf-8")[:-3]
     f.write_text(kaputt, encoding="utf-8")
-    assert datenbank.load() == []
-    for tun in (lambda: datenbank.upsert({"name": "b", "type": "sqlite", "database": "b.db"}), lambda: datenbank.remove("a"),
-                lambda: datenbank.set_enabled("a", False)):
+    assert db.load() == []
+    for tun in (lambda: db.upsert({"name": "b", "type": "sqlite", "database": "b.db"}), lambda: db.remove("a"),
+                lambda: db.set_enabled("a", False)):
         with pytest.raises(ValueError):
             tun()
     assert f.read_text(encoding="utf-8") == kaputt

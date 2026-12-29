@@ -65,6 +65,7 @@ def _schutz_aufraeumen():
 def _cleanup(app: App | None):
     """Vor dem Beenden: Programme beenden, die das Modell gestartet hat (A2), und das Modell entladen."""
     from . import backends, programme, protokoll
+    helfer = programme.helfer_beenden()
     try:
         programme.stop_everything()
     except Exception:  # noqa: BLE001 – das Entladen soll trotzdem laufen
@@ -74,6 +75,7 @@ def _cleanup(app: App | None):
         gone = backends.unload_used()
         if gone:
             protokoll.LOG.info("Beim Schließen entladen: %s", ", ".join(gone))
+    helfer.join(8)
 
 
 def _quit(app: App | None = None):

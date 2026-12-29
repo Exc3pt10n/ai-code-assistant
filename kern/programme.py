@@ -52,6 +52,22 @@ def stop_everything():
     linux.alle_weg()                       # atexit reicht nicht: Die App endet mit os._exit, der Container lief dann bis zu 15 Minuten weiter
 
 
+def helfer_beenden() -> threading.Thread:
+    """Beim Beenden der App: MCP- und Sprachserver im Hintergrund beenden. Sie melden sich bei atexit ab, das läuft bei os._exit aber
+    nicht, und ein Server, der das Ende der Eingabe überhört, bliebe übrig."""
+    from . import mcp, sprachserver
+
+    def tun():
+        zwei = [threading.Thread(target=f, daemon=True) for f in (mcp.MANAGER.stop_all, sprachserver.close_all)]
+        for t in zwei:
+            t.start()
+        for t in zwei:
+            t.join()
+    th = threading.Thread(target=tun, daemon=True)
+    th.start()
+    return th
+
+
 def entziffern(roh: bytes, tabelle: str = "oem" if os.name == "nt" else "") -> str:
     """Ausgabe eines Befehls als Text. Programme schreiben meist UTF-8, cmd.exe selbst aber in der Zeichentabelle der Konsole:
     Aus „übernommen“ wurde „�bernommen“ (gesehen 28.12.2026). Entschieden wird je Zeile, beides kann gemischt vorkommen."""

@@ -1292,7 +1292,13 @@ class App:
 
     def _beenden(self):
         programme.stop_everything()
-        threading.Timer(1.0, lambda: os._exit(0)).start()
+        helfer = programme.helfer_beenden()
+
+        def ende():
+            time.sleep(1)                       # die Antwort an die Oberfläche geht noch hinaus
+            helfer.join(8)
+            os._exit(0)
+        threading.Thread(target=ende, daemon=True).start()
 
     # ---------- GitHub ----------
     def _gh(self) -> github.GitHub:

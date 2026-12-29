@@ -19,6 +19,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -394,7 +395,7 @@ class Client:
             self.proc = subprocess.Popen(
                 [exe, *self.conf.get("args", [])], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, cwd=str(self.cwd) if self.cwd else None, env=env,
-                creationflags=NO_WINDOW)
+                creationflags=NO_WINDOW, start_new_session=os.name != "nt")
         except OSError as e:
             raise McpError(sprache.t("Programm „{0}“ ließ sich nicht starten: {1}", self.conf['command'], e)) from e
         self.gestartet = True
@@ -430,7 +431,10 @@ class Client:
                 subprocess.run([programmpfad.programm("taskkill"), "/T", "/F", "/PID", str(p.pid)], capture_output=True,
                                creationflags=NO_WINDOW)
             else:
-                p.kill()
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)        # auch den Server selbst, wenn ihn npx oder uvx gestartet hat
+                except OSError:
+                    p.kill()
             try:
                 p.wait(3)
             except subprocess.TimeoutExpired:
@@ -673,9 +677,12 @@ class Manager:
         return out
 
     def stop_all(self) -> None:
-        with self._lock:
-            for c in self.clients.values():
-                c.stop()
+        with self._lock:                            # gleichzeitig: Jeder darf sich zwei Sekunden Zeit lassen
+            faeden = [threading.Thread(target=c.stop, daemon=True) for c in self.clients.values()]
+            for f in faeden:
+                f.start()
+            for f in faeden:
+                f.join(8)
             self.clients.clear()
             self.errors.clear()
             self.hinweise.clear()
