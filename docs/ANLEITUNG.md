@@ -2,9 +2,11 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Prüfliste für Windows: [docs/PRUEFLISTE_WINDOWS.md](PRUEFLISTE_WINDOWS.md) · Vergleich: [docs/VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.42.3 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
-AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich wie Claude Code oder Codex. Er läuft aber **komplett auf deinem Rechner**. Du schreibst, was du willst. AI Code Assistant sucht im Projekt, liest den Code, ändert Dateien, führt Tests aus und zeigt dir am Ende, was geändert wurde. Jede Änderung kannst du mit einem Klick rückgängig machen.
+**Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
+
+AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich wie Claude Code oder Codex. Mit einem lokalen Modell läuft er aber **komplett auf deinem Rechner**. Du schreibst, was du willst. AI Code Assistant sucht im Projekt, liest den Code, ändert Dateien, führt Tests aus und zeigt dir am Ende, was geändert wurde. Jede Änderung kannst du mit einem Klick rückgängig machen.
 
 ## Systemvoraussetzungen
 
@@ -19,7 +21,8 @@ AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich 
 Ohne passende Grafikkarte geht es auch mit einem Cloud-Modell von Ollama (Name endet auf `-cloud`) –
 dann verlässt dein Code allerdings den Rechner (siehe „Datenschutz“).
 Optional, nur für die jeweilige Sprache: Git, Node.js, .NET SDK, PHP. Was fehlt, zeigt
-**Einstellungen → Programmiersprachen** mit dem Installationsbefehl.
+**Einstellungen → Programmiersprachen**. Unter „Werkzeuge einrichten“ lädt die App es dort nach deiner Zustimmung selbst,
+ohne Administratorrechte. Den Befehl zum selbst Installieren zeigt sie auch.
 
 ## Installation (Windows 10/11)
 
@@ -34,7 +37,7 @@ Beim ersten Start führt dich der Assistent durch drei Schritte:
 
 1. Er prüft, ob **Ollama** läuft, und zeigt sonst den Download-Link (https://ollama.com/download).
    Ollama führt das Sprachmodell auf deiner Grafikkarte aus und läuft danach unauffällig im Hintergrund.
-2. Du wählst ein Modell. Für eine Grafikkarte mit 8 GB ist **`qwen3.5:9b`** (6,6 GB) empfohlen, für 24 GB **`muse-glimmer-1.5`** (19 GB). Ohne Grafikkarte empfiehlt die App `qwen3.5:4b` (3,3 GB), einfache Aufgaben dauern damit viele Minuten. Der Download startet per Klick.
+2. Du wählst ein Modell. Für eine Grafikkarte mit 8 GB ist **`qwen3.5:9b`** (6,6 GB) empfohlen, für 16 GB `gemma4:26b-a4b` (18 GB, noch nicht gemessen), für 24 GB **`muse-glimmer-1.5`** (19 GB) und für 4 bis 6 GB `qwen2.5-coder:3b` (1,9 GB, auf solchen Karten noch nicht gemessen). Ohne Grafikkarte empfiehlt die App ab etwa 11 GB Arbeitsspeicher `qwen3.5:4b` (3,3 GB), einfache Aufgaben dauern damit viele Minuten. Der Download startet per Klick.
 3. Du wählst deinen Projektordner (oder ein Repository von GitHub).
 
 Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm selbst (siehe „Updates“).
@@ -67,45 +70,46 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 
 ## Bedienung
 
-- **Unterhaltungen (links):** Jeder Chat wird automatisch gespeichert und erscheint in der Seitenleiste unter seinem Projekt (oder unter „Ohne Projekt“), das zuletzt benutzte Projekt oben. Mit „+“ am Projekt beginnst du dort einen neuen Chat. Ein Klick öffnet ihn wieder, samt Projekt und Verlauf, und du kannst einfach weiterschreiben. Über „⋯“ lässt sich ein Chat umbenennen oder löschen (deine Projektdateien bleiben dabei unverändert). „＋ Neuer Chat“ (Strg+N) beginnt eine neue Unterhaltung dort, wo du gerade bist. Auch „Rückgängig“ funktioniert nach einem Neustart noch.
-- **Modell wechseln:** oben rechts auf den Modellnamen klicken.
-- **Umgebung (rechts, Knopf ◫ oben):** Bereiche zum Auf- und Zuklappen, über das Zahnrad frei anordbar, zweite Spalte über „Erweitert“. Zeigt den Plan des Modells, Hintergrundaufgaben, das Projekt mit Git-Zweig und offenen Änderungen, das aktive Modell, was der laufende oder letzte Auftrag geändert und getestet hat (Klick auf eine Datei zeigt den Unterschied, frühere Aufträge sind eingeklappt), und wie voll der Kontext ist. Optional zeigt der Bereich „System“ alle 2,5 Sekunden Auslastung und Takt des Prozessors, Arbeitsspeicher (auch den Anteil von Ollama), Grafikkarte, Grafikspeicher und freien Festplattenplatz. Temperatur, Leistung und Lüfter der Grafikkarte kommen vom NVIDIA- oder AMD-Treiber. Den Git-Zweig wechselst du dort mit einem Klick.
-- **Kontextanzeige:** Unter dem Eingabefeld steht, wie viel vom Kontext belegt ist (z. B. „Kontext 34 %“).
-- **Gestoppt oder Fehler?** Unter dem Auftrag erscheint „↻ Fortsetzen“ bzw. „↻ Erneut senden“. Enter stoppt nie einen laufenden Auftrag, nur der ■-Knopf.
-- **🧠 Modelle (links unten):** zeigt alle installierten Modelle mit Größe, Fähigkeiten (z. B. „denkt nach“) und ob sie gerade im Grafikspeicher liegen. Dort kannst du Modelle verwenden, aus dem Speicher nehmen, löschen und neue herunterladen (mit Fortschritt und „Abbrechen“). Eine Liste empfohlener Modelle zeigt, ob sie in deine Grafikkarte passen. Für das aktive Modell stellst du Kontextgröße und Nachdenken ein.
+### Chat und Aufträge
+
 - **Chat:** einfach die Aufgabe beschreiben, z. B. „Der Login schlägt bei E-Mails mit Großbuchstaben fehl. Repariere das und schreib einen Test.“
-- **Ab hier neu:** An jeder eigenen Nachricht kannst du die Unterhaltung, den Code oder beides auf den Stand davor zurücksetzen oder dort einen neuen Chat abzweigen. Was du selbst geändert hast, zeigt die App vorher.
-- **Zeilen kommentieren:** In der Änderungsansicht eine Zeile anklicken, Kommentar schreiben, mehrere sammeln und zusammen als einen Auftrag abschicken.
-- **Meldung, wenn fertig:** Windows meldet sich, wenn ein Auftrag fertig ist oder eine Rückfrage wartet. Nur, wenn das Fenster im Hintergrund ist, und abschaltbar.
-- **Plugins:** AICA bringt Fachgebiete mit, die nur in passenden Projekten mitarbeiten, bisher ioBroker-Adapter, SAP (ABAP, SQLScript und UI5), Office-Add-ins mit VSTO, WordPress und Webseiten mit HTML und CSS. Unter Einstellungen › Plugins siehst du, was sie können, und schaltest sie ab. Wie du selbst eines schreibst, steht in [PLUGINS.md](PLUGINS.md).
-- **Skills:** Ordner mit einer Anleitung (`SKILL.md`) aus `.claude/skills`, `.agents/skills`, `.aica/skills` oder für alle Projekte. Das Modell lädt sie bei Bedarf, du rufst sie mit `/name` auf; Skills aus einem Projekt gelten erst nach deiner Freigabe.
-- **Nachrichten zwischen Unterhaltungen:** Auf deine Bitte gibt das Modell ein Ergebnis an eine andere Unterhaltung weiter. Die Nachricht wartet dort, bis du sie bearbeiten lässt; von allein startet nichts, und sie ersetzt keine Freigabe. Nenne das Ziel beim Namen oder wähle mit `@` ein Projekt oder eine Unterhaltung aus. In ein anderes Projekt geht sie nur nach einer Rückfrage. Gibst du den Wortlaut vor („Schick der Unterhaltung Login diese Nachricht: …“), verschickt die App ihn sofort und ohne Modell.
-- **Notizen zum Projekt:** Das Modell merkt sich kurze Erkenntnisse, zum Beispiel welcher Testbefehl funktioniert, und kennt sie im nächsten Chat. Du siehst jede neue Notiz und kannst sie ändern, löschen oder die Funktion abschalten. In geplante Läufe gehen nur Notizen, die du geschrieben oder übernommen hast. Notizen liegen auf deinem Rechner, nicht im Projekt; was nach Zugangsdaten aussieht, wird nicht gespeichert.
-- **Eigene Helfer-Rollen:** Markdown-Datei mit `name`, `description` und einem Auftrag in `.aica/agents`, `.claude/agents` oder im Ordner für alle Projekte. Helfer lesen nur; Rollen aus einem Projekt gelten erst nach deiner Freigabe.
-- **MCP-Server im Netz:** mit festem Schlüssel oder Anmeldung im Browser (OAuth). Die Zugangsdaten bleiben auf diesem PC, unter Windows verschlüsselt.
-- **Regeln je Unterordner:** `AGENTS.md` und `CLAUDE.md` gelten auch in Unterordnern, sobald dort gelesen oder geändert wird. Der tiefere Ordner gewinnt.
-- **Pull-Request im Blick:** Rote Prüfungen und neue Kommentare zum geöffneten Zweig erscheinen in der App. „Beheben“ macht daraus einen Auftrag im Chat; hochgeladen wird nur, wenn du es bestätigst.
-- **Pull-Requests als Link:** Nennt eine Antwort einen Pull-Request („PR 12“, „#13“, `besitzer/name#7`), öffnet ein Klick ihn auf GitHub. Gemeint ist das Repository des Projekts oder das aus dem Auftrag. Kommen mehrere in Frage, etwa bei einem Fork, bleibt die Nummer normaler Text. Ob es den Pull-Request gibt, prüft die App dabei nicht.
-- **Pull-Requests beobachten:** `/watch 12` oder `/watch` mit der Adresse, auch für fremde Repositorys. Die App meldet sich in der Unterhaltung, wenn Prüfungen fertig sind, Kommentare kommen oder der Pull-Request zusammengeführt wird. Rote Prüfungen an eigenen Pull-Requests in eigenen Repositorys behebt sie von selbst (abschaltbar), fragt dabei vor jedem Befehl und lädt nichts hoch. Kommentare lösen nie etwas aus.
-- **Webseite ansehen und bedienen:** Das Modell öffnet lokale Seiten deines Projekts in einem unsichtbaren Browser und sieht Bildschirmfoto, Konsolenfehler und fehlgeschlagene Anfragen. Braucht Edge, Chrome, Chromium oder Brave; Internet-Adressen sind dabei gesperrt. Auf Wunsch klickt es, füllt Felder aus und drückt Tasten; das bestätigst du vorher, außer bei „Alles ohne Nachfrage“. Bei „Nur lesen“ ist es gesperrt.
-- **Gründliche Prüfung:** `/review` prüft offene Änderungen, Dateien oder einen Zweig, `/security` sucht nach Sicherheitslücken. Jeder Fund hat Schwere, Datei und Zeile und wird am Code nachgeprüft. Beide ändern nichts.
-- **Pull-Request prüfen:** `/review 674` oder „Prüfe PR 674“ prüft genau diesen Pull-Request, auch einen fremden, ohne den Zweig zu wechseln. `/security 674` sucht darin nach Sicherheitslücken. Der Bericht nennt auch rote Prüfungen und Konflikte. „Poste die Funde auf GitHub“ veröffentlicht die bestätigten Funde als Kommentare an den Zeilen. Vorher siehst du den ganzen Text und bestätigst ihn, auch bei „Alles ohne Nachfrage“. Zugestimmt oder abgelehnt wird der Pull-Request dabei nie.
-- **Geschäftsregeln aus Excel:** `/excel preise.xlsx` erklärt Formeln und Makros einer Arbeitsmappe als Regeln mit ihrer Fundstelle, `/excel preise.xlsx als Python` schreibt sie als Code und vergleicht dessen Ergebnisse mit den Werten in der Datei. Liest .xlsx und .xlsm. Makros (VBA) werden nur gelesen, nie ausgeführt.
-- **Geplante Aufträge:** täglich, an Wochentagen oder alle paar Stunden, solange die App läuft. Nur lesend oder in einer getrennten Kopie auf eigenem Zweig; die Änderungen landen auf einem eigenen Zweig, die App lädt nichts hoch. Befehle des Modells und Skripte des Projekts können trotzdem auf das Netz und, außer unter Windows, auf andere Ordner zugreifen. Skills aus dem Projekt laufen dabei nur, wenn du sie vorher freigegeben hast.
-- **Nachtschicht:** Ein geplanter Auftrag auf eigenem Zweig läuft regelmäßig oder einmalig in der nächsten Nacht mit festem Ende. Auf Wunsch beginnt er bis zu dreimal frisch, wenn ein Versuch abbricht, seine Tests scheitern, er nichts ändert oder seine Tests auch ohne die Änderung bestehen. Übernehmen oder verwerfen kannst du das Ergebnis mit einem Klick. Ob eine fertige Lösung richtig ist, erkennt die App nicht, bitte sieh sie dir vorher an.
-- **Ohne Oberfläche:** `aica.cmd -p "Auftrag" --project PFAD` für Skripte, Ergebnis als Text oder mit `--format json`. Standard ist nur lesen; `--write` erlaubt Änderungen, `--commands` Befehle. Dazu `--model`, `--timeout`, `--max-steps` und `--log-dir` für Messwerte und Verlauf. Unter Windows laufen Befehle mit Schreibschutz; `--no-protection` schaltet ihn ab. Rückgabewert 0 heißt fertig, alles andere ist in `--help` und im Ergebnis erklärt.
-- **Schutz vor Versehen (Versuch, nur Windows, anfangs aus):** Befehle des Modells können außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen, es ist also kein Schutz gegen gezielte Angriffe. Grenzen und Messwerte: [docs/ABSCHOTTUNG.md](ABSCHOTTUNG.md).
-- **Linux zum Testen (freiwillig):** Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus statt direkt auf deinem PC. Es sieht dort nur eine Kopie des Projekts und kommt nur ins Internet, wenn du es jedes Mal erlaubst. Einrichten mit einem Klick in den Einstellungen; Windows braucht dafür WSL, vorhandenes Docker geht auch. Grenzen: [docs/LINUX.md](LINUX.md).
-- **Während der Arbeit eingreifen:** Schreib einfach weiter. **Enter** („Jetzt mitgeben“) gibt dem Modell den Hinweis vor seinem nächsten Schritt, **„Danach“** macht daraus einen eigenen Auftrag im Anschluss.
-- **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
-- **Änderungen:** Am Ende steht ein Kasten mit einer Zeile je Punkt: Ergebnis, geänderte Dateien, Aussagekraft der Tests. Ein Klick auf die Zeile zeigt die Einzelheiten. Dort kannst du die Änderungen **ansehen** oder **rückgängig machen**.
-- **Projekt wählen:** Oben links. Das Menü zeigt deine letzten Projekte, „Ohne Projekt“ (einfach chatten, die App sieht keine Dateien), „Ordner öffnen“, „Von GitHub holen“ und „Neues leeres Projekt“.
+- **Plan zuerst:** Bei größeren Aufträgen schlägt das Modell vor der Arbeit einen nummerierten Plan vor. Du sagst „Los“, änderst ihn oder machst ohne Plan weiter. Unter Einstellungen → Arbeitsweise stellst du ein, ob das bei jedem Änderungsauftrag oder nie geschieht.
 - **Was darf die App?** Das wählst du direkt am Eingabefeld, auch mitten in einer Unterhaltung:
   - *Nur lesen*: beantwortet Fragen zum Projekt und ändert nichts (Strg+Umschalt+M schaltet um)
   - *Vor Änderungen fragen*: zeigt jede Änderung und jeden Befehl und wartet auf dein OK
   - *Dateien ändern*: ändert Dateien direkt und fragt vor Befehlen
   - *Alles ohne Nachfrage*: auch Befehle, Internet-Recherche und Hochladen, das du verlangt hast, laufen sofort. Vor riskanten Schritten fragt die App weiter
+- **Projekt wählen:** Oben links. Das Menü zeigt deine letzten Projekte, „Ohne Projekt“ (einfach chatten, die App sieht keine Dateien), „Ordner öffnen“, „Von GitHub holen“ und „Neues leeres Projekt“.
+- **Unterhaltungen (links):** Jeder Chat wird automatisch gespeichert und erscheint in der Seitenleiste unter seinem Projekt (oder unter „Ohne Projekt“), das zuletzt benutzte Projekt oben. Mit „+“ am Projekt beginnst du dort einen neuen Chat. Ein Klick öffnet ihn wieder, samt Projekt und Verlauf, und du kannst einfach weiterschreiben. Über „⋯“ lässt sich ein Chat umbenennen oder löschen (deine Projektdateien bleiben dabei unverändert). „＋ Neuer Chat“ (Strg+N) beginnt eine neue Unterhaltung dort, wo du gerade bist. Auch „Rückgängig“ funktioniert nach einem Neustart noch.
+- **Dateien nennen:** Tippe `@` und wähle eine Datei. Ihr Inhalt geht dann gezielt mit dem Auftrag mit.
+- **Screenshots und Dateien anhängen:** Büroklammer neben dem Eingabefeld, **Strg+V** (z. B. ein Screenshot aus der Zwischenablage) oder Datei ins Fenster ziehen. Ein Klick auf ein Bild zeigt es groß. Bei mehreren Bildern blätterst du mit den Pfeiltasten. Textdateien wie Logs, Code oder CSV liest das Modell direkt mit. Bilder sieht nur ein Modell mit dem Merkmal **„sieht Bilder“** (🧠 Modelle). Kann dein Modell das nicht, **liest AI Code Assistant den Text aus dem Bild** (Texterkennung von Windows, dieselbe wie im Snipping Tool; ohne Zusatzinstallation, alles bleibt auf deinem Rechner) und gibt ihn dem Modell. Das reicht für Fehlermeldungen, Logs und Code auf Screenshots; Aufbau, Farben und Grafiken gehen dabei verloren. Der erkannte Text ist im Chat aufklappbar. Abschalten: ⚙ → Arbeitsweise → „Text in Bildern erkennen“. Anhänge bleiben auf deinem Rechner (Datenordner `anhaenge/`, nach 60 Tagen gelöscht) und landen nicht im Projekt.
+- **Dateien aus dem Projekt speichern:** „Gib mir die Datei“ oder „Biete mir das Paket hier an“ legt die Datei als Karte in den Chat. **Speichern unter …** kopiert sie an einen Ort deiner Wahl, **Im Ordner zeigen** öffnet ihren Ordner. Das geht mit Dateien aus dem Projektordner, einen ganzen Ordner packt das Modell vorher als ZIP. Gespeichert wird der Stand beim Klick.
+- **Während der Arbeit eingreifen:** Schreib einfach weiter. **Enter** („Jetzt mitgeben“) gibt dem Modell den Hinweis vor seinem nächsten Schritt, **„Danach“** macht daraus einen eigenen Auftrag im Anschluss.
+- **Mehrere Aufträge:** Weitere Aufträge kommen in die Warteschlange und laufen nacheinander. Während ein Auftrag läuft, kannst du andere Unterhaltungen lesen und dort schon den nächsten Auftrag geben.
+- **Nachrichten zwischen Unterhaltungen:** Auf deine Bitte gibt das Modell ein Ergebnis an eine andere Unterhaltung weiter. Die Nachricht wartet dort, bis du sie bearbeiten lässt; von allein startet nichts, und sie ersetzt keine Freigabe. Nenne das Ziel beim Namen oder wähle mit `@` ein Projekt oder eine Unterhaltung aus. In ein anderes Projekt geht sie nur nach einer Rückfrage. Gibst du den Wortlaut vor („Schick der Unterhaltung Login diese Nachricht: …“), verschickt die App ihn sofort und ohne Modell.
+- **Notizen zum Projekt:** Das Modell merkt sich kurze Erkenntnisse, zum Beispiel welcher Testbefehl funktioniert, und kennt sie im nächsten Chat. Du siehst jede neue Notiz und kannst sie ändern, löschen oder die Funktion abschalten. In geplante Läufe gehen nur Notizen, die du geschrieben oder übernommen hast. Notizen liegen auf deinem Rechner, nicht im Projekt; was nach Zugangsdaten aussieht, wird nicht gespeichert.
+- **Meldung, wenn fertig:** Windows meldet sich, wenn ein Auftrag fertig ist oder eine Rückfrage wartet. Nur, wenn das Fenster im Hintergrund ist, und abschaltbar.
+
+### Oberfläche und Modelle
+
+- **Umgebung (rechts, Knopf ◫ oben):** Bereiche zum Auf- und Zuklappen, über das Zahnrad frei anordbar, zweite Spalte über „Erweitert“. Zeigt den Plan des Modells, Hintergrundaufgaben, das Projekt mit Git-Zweig und offenen Änderungen, das aktive Modell, was der laufende oder letzte Auftrag geändert und getestet hat (Klick auf eine Datei zeigt den Unterschied, frühere Aufträge sind eingeklappt), und wie voll der Kontext ist. Optional zeigt der Bereich „System“ alle 2,5 Sekunden Auslastung und Takt des Prozessors, Arbeitsspeicher (auch den Anteil von Ollama), Grafikkarte, Grafikspeicher und freien Festplattenplatz. Temperatur, Leistung und Lüfter der Grafikkarte kommen vom NVIDIA- oder AMD-Treiber. Den Git-Zweig wechselst du dort mit einem Klick.
+- **Modell wechseln:** oben rechts auf den Modellnamen klicken.
+- **🧠 Modelle (links unten):** zeigt alle installierten Modelle mit Größe, Fähigkeiten (z. B. „denkt nach“) und ob sie gerade im Grafikspeicher liegen. Dort kannst du Modelle verwenden, aus dem Speicher nehmen, löschen und neue herunterladen (mit Fortschritt und „Abbrechen“). Eine Liste empfohlener Modelle zeigt, ob sie in deine Grafikkarte passen. Für das aktive Modell stellst du Kontextgröße und Nachdenken ein.
+- **Kontextanzeige:** Unter dem Eingabefeld steht, wie viel vom Kontext belegt ist (z. B. „Gedächtnis 34 %“).
+- **Kontext passend zum Grafikspeicher:** Passt ein Modell mit der eingestellten Kontextgröße nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant den Kontext automatisch (bis minimal 8.192 Token) und sagt das an. Teilweise auf dem Prozessor schreibt ein Modell mehrfach langsamer.
+- **Gestoppt oder Fehler?** Unter dem Auftrag erscheint „↻ Fortsetzen“ bzw. „↻ Erneut senden“. Enter stoppt nie einen laufenden Auftrag, nur der ■-Knopf.
+
+### Änderungen ansehen und zurücknehmen
+
+- **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
+- **Änderungen:** Am Ende steht ein Kasten mit einer Zeile je Punkt: Ergebnis, geänderte Dateien, Aussagekraft der Tests. Ein Klick auf die Zeile zeigt die Einzelheiten. Dort kannst du die Änderungen **ansehen** oder **rückgängig machen**.
+- **Zeilen kommentieren:** In der Änderungsansicht eine Zeile anklicken, Kommentar schreiben, mehrere sammeln und zusammen als einen Auftrag abschicken.
+- **Ab hier neu:** An jeder eigenen Nachricht kannst du die Unterhaltung, den Code oder beides auf den Stand davor zurücksetzen oder dort einen neuen Chat abzweigen. Was du selbst geändert hast, zeigt die App vorher.
+
+### Ergebnis prüfen
+
 - **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach. Gibt es keine Tests, prüft er, ob sich das Projekt übersetzen lässt – bei Python zusätzlich, ob alle benutzten Namen definiert oder importiert sind (fängt den häufigen „Import vergessen“-Fehler ab, bevor er beim Ausführen auffällt). Außerdem bittet er das Modell, seine Änderung mit einem kurzen **Selbsttest-Skript** (`_selbsttest…`) auszuprobieren; das Skript wird danach automatisch gelöscht. Dafür zerlegt die App den Auftrag selbst (ohne Modell) in nummerierte Regeln; das Prüfskript muss jede Regel mit einem Kommentar wie `# R3` abdecken, sonst fordert die App die fehlenden Regeln gezielt nach. Abschaltbar unter Einstellungen → Arbeitsweise → Ergebnis prüfen.
+- **Linter und Typprüfer:** Nach jeder Änderung laufen die Prüfprogramme mit, die im Projekt oder auf deinem PC vorhanden sind, zum Beispiel ruff, mypy, tsc, eslint, go vet und Sprachserver. Nur neue Fehler gehen ans Modell zurück. Programme aus dem Projektordner laufen nur mit „Alles ohne Nachfrage“ oder nach deiner Freigabe.
 - **Aussagekraft der Tests:** Nach bestandenen Tests prüft die App im Hintergrund und ohne Modell, wie viel diese Tests aussagen. In einer Kopie des Projekts sollen sie mit dem alten Code scheitern und absichtlich eingebaute Fehler bemerken. Der Befund („hoch“, „mittel“, „gering“) steht unter der Ergebniskarte und in neuen Pull-Requests. Er bewertet nur die Tests. Ob das Modell den Auftrag richtig verstanden hat, zeigt er nicht, denn meist hat es die Tests selbst geschrieben: In einer Messung mit schweren Aufgaben war trotz des besten Befunds nur etwa die Hälfte der Lösungen richtig (18 von 35). Eingebaute Fehler gibt es bisher nur für Python unter Windows, weil sie einen Schreibschutz brauchen. Überall sonst endet der Befund höchstens bei „mittel“.
 
   | Sprache | Tests | Ohne Tests: Übersetzen |
@@ -120,20 +124,89 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   | PHP | `composer test` / `phpunit` | – |
 
   Die Werkzeuge der jeweiligen Sprache müssen auf deinem Rechner installiert sein.
-- **Dateien aus dem Projekt speichern:** „Gib mir die Datei“ oder „Biete mir das Paket hier an“ legt die Datei als Karte in den Chat. **Speichern unter …** kopiert sie an einen Ort deiner Wahl, **Im Ordner zeigen** öffnet ihren Ordner. Das geht mit Dateien aus dem Projektordner, einen ganzen Ordner packt das Modell vorher als ZIP. Gespeichert wird der Stand beim Klick.
-- **Screenshots und Dateien anhängen:** Büroklammer neben dem Eingabefeld, **Strg+V** (z. B. ein Screenshot aus der Zwischenablage) oder Datei ins Fenster ziehen. Ein Klick auf ein Bild zeigt es groß. Bei mehreren Bildern blätterst du mit den Pfeiltasten. Textdateien wie Logs, Code oder CSV liest das Modell direkt mit. Bilder sieht nur ein Modell mit dem Merkmal **„sieht Bilder“** (🧠 Modelle). Kann dein Modell das nicht, **liest AI Code Assistant den Text aus dem Bild** (Texterkennung von Windows, dieselbe wie im Snipping Tool; ohne Zusatzinstallation, alles bleibt auf deinem Rechner) und gibt ihn dem Modell. Das reicht für Fehlermeldungen, Logs und Code auf Screenshots; Aufbau, Farben und Grafiken gehen dabei verloren. Der erkannte Text ist im Chat aufklappbar. Abschalten: ⚙ → Arbeitsweise → „Text in Bildern erkennen“. Anhänge bleiben auf deinem Rechner (Datenordner `anhaenge/`, nach 60 Tagen gelöscht) und landen nicht im Projekt.
-- **Umbenennen ohne Modell:** „Benenne `getUser` in `fetchUser` um“ (oder „Rename getUser to fetchUser“) erledigt ein festes Werkzeug in Sekunden statt Minuten: im ganzen Projekt, in allen gängigen Sprachen, ohne Texte in Anführungszeichen, Kommentare oder längere Namen (`user` in `username`) anzufassen. Danach laufen die Tests, und wie immer gibt es „Rückgängig“. Geändert wird nur, was gemeint ist: Gibt es den Namen mehrfach, fragt die App, welcher es sein soll, und unklare Stellen nennt sie, statt sie zu ändern. Am genauesten ist das bei Python und JavaScript/TypeScript mit Sprachserver („Werkzeuge einrichten“). Gibt es den neuen Namen schon, wird nichts geändert und das Modell fragt nach. Bei anderen Aufträgen kann das Modell das Werkzeug ebenfalls benutzen.
+
+- **Nachschlagen statt erfinden:** Das Modell sieht nach, ob es eine Funktion, einen Hook oder eine Eigenschaft wirklich gibt. Dafür liest es ohne Internet die Pakete, die für dein Projekt installiert sind. Für WordPress und verbreitete WordPress-Plugins, schema.org, OpenUI5 und SAP-Standardklassen lädt die App die Namen auf Wunsch einmal herunter („Werkzeuge einrichten“).
 - **Kleine Fehler ohne Modell:** Fehlt nach einer Änderung in Python oder TypeScript ein Import und gibt es genau eine Quelle dafür, trägt die App ihn selbst ein. In Python entfernt sie am Ende auch Importe, die erst die Änderung überflüssig gemacht hat. Dateien, die vorher nach den Regeln des Projekts formatiert waren (ruff, black, prettier, ESLint), formatiert sie wieder so. Danach prüft sie noch einmal und nimmt die Korrektur zurück, wenn etwas Neues rot wird.
-- **Adapter in ioBroker prüfen:** „Prüfe den Adapter in einer ioBroker-Instanz“ startet den aktuellen Stand im Linux zum Testen in einem echten ioBroker und zeigt Zustand, Protokoll, Datenpunkte und ein Bild der Einstellungsseite. Einzelheiten und Grenzen: [LINUX.md](LINUX.md).
-- **ioBroker-Adapter:** Liegt im Projekt eine `io-package.json`, trägt AICA eine neue Version samt Neuerungen in elf Sprachen und Changelog in einem Schritt ein („Erhöhe die Version auf Minor“), prüft die Adapter-Dateien nach jeder Änderung und startet auf Wunsch den ioBroker-Repository-Checker („Starte den Repository-Checker“), zum Beispiel vor einer Veröffentlichung. Der Checker prüft den Stand auf GitHub, wird bei jedem Lauf über `npx` in der neuesten Fassung geholt und braucht Node.js und Internet. Laufen auf GitHub noch Prüfungen, würde er bis zu zehn Minuten auf sie warten. AICA startet ihn dann nicht und sagt das sofort.
-- **Ins offizielle ioBroker-Repository:** `/precheck` sieht den Adapter nach der [offiziellen Prüfanleitung](https://github.com/iobroker-bot-orga/myClaude) durch, die bei jedem Lauf aktuell geladen wird. Der Bericht liegt im Datenordner unter `iobroker/`. `/precheck fast` prüft nur die früheren Funde, `/precheck export.json` zusätzlich einen Objekt-Export. Das kostet viele Modellaufrufe und braucht ein Modell, das Werkzeuge bedienen kann. `/submit` prüft npm, Wartezeit, Forum-Thread und den Repository-Checker und bereitet dann den Antrag für „latest“ oder „stable“ vor. Spricht etwas dagegen, stellt AICA ihn nur mit `/submit trotzdem`. Veröffentlicht wird immer erst nach deinem Ja, dafür entsteht eine Kopie (Fork) des Repositorys in deinem GitHub-Konto. Bei neuen Adaptern hängst du den Objekt-Export selbst im Browser an, das kann AICA nicht.
-- **In WordPress ausprobieren:** „Teste das Plugin in WordPress“ aktiviert den aktuellen Stand eines Plugins oder Themes im Linux zum Testen in einem echten WordPress, startet das offizielle Plugin Check, öffnet Seiten und zeigt PHP-Fehler und ein Bild. Einzelheiten und Grenzen: [LINUX.md](LINUX.md).
-- **WordPress-Projekte:** Nach jeder Änderung meldet AICA ungeschützte Ausgaben und SQL-Abfragen, Formulare ohne Nonce, REST-Routen ohne Rechteprüfung und Angaben, die nicht zusammenpassen, etwa die Version in Plugin-Kopf und `readme.txt`. Gemeldet wird nur, was an der Stelle selbst zu sehen ist. Eine Zeile mit `phpcs:ignore` bleibt ohne Meldung.
-- **Was hängt daran? (`/impact`)** `/impact getUser` zeigt ohne Modell, welche Dateien eine Änderung direkt und über andere Funktionen trifft und welche Tests sie erreichen. `/impact` allein nennt Importe im Kreis und wahrscheinlich unbenutzten Code, gelöscht wird nichts. Ausgewertet werden Python, JavaScript/TypeScript, PHP, C#, Java/Kotlin, Go, SQL und ABAP. Aufrufe über Objekte (`kunde.speichern()`) und durch ein Rahmenwerk sieht die Auswertung nicht.
 - **Alt gegen neu nach einem Umbau (Python, Windows):** Die App ruft die alte und die neue Fassung geänderter Funktionen mit denselben Eingaben auf und meldet Unterschiede mit einem Beispiel. `/snapshot preis` hält das heutige Verhalten einer Funktion als Test fest. Beides gilt nur für Funktionen, die rechnen und nichts lesen, speichern oder senden, und läuft mit Schreibschutz. Ob das alte Verhalten richtig war, zeigt es nicht.
-- **Funktionen verschieben und auslagern ohne Modell:** „Verschiebe die Funktion `preis` aus `a.py` nach `b.py`“ passt alle Importe an, „Lagere die Zeilen 10-20 in `a.py` in die Funktion `rabatt` aus“ macht daraus eine eigene Funktion. Beides geht in Python und mit Sprachserver in TypeScript. Könnte sich das Verhalten ändern, bleibt alles, wie es ist, und die App nennt den Grund. Tests, die etwas über den alten Ort ersetzen, nennt sie zum Nachsehen.
+- **Anhalten statt im Kreis drehen:** Bleiben die Tests trotz mehrerer Änderungen gleich rot, soll das Modell einen anderen Weg suchen. Hilft das nicht, hält die App an und das Modell fasst zusammen, was noch offen ist.
+- **Gründliche Prüfung:** `/review` prüft offene Änderungen, Dateien oder einen Zweig, `/security` sucht nach Sicherheitslücken. Jeder Fund hat Schwere, Datei und Zeile und wird am Code nachgeprüft. Beide ändern nichts.
+- **Webseite ansehen und bedienen:** Das Modell öffnet lokale Seiten deines Projekts in einem unsichtbaren Browser und sieht Bildschirmfoto, Konsolenfehler und fehlgeschlagene Anfragen. Braucht Edge, Chrome, Chromium oder Brave; Internet-Adressen sind dabei gesperrt. Auf Wunsch klickt es, füllt Felder aus und drückt Tasten; das bestätigst du vorher, außer bei „Alles ohne Nachfrage“. Bei „Nur lesen“ ist es gesperrt.
+
+### Umbauen ohne Modell
+
+- **Umbenennen ohne Modell:** „Benenne `getUser` in `fetchUser` um“ (oder „Rename getUser to fetchUser“) erledigt ein festes Werkzeug in Sekunden statt Minuten: im ganzen Projekt, in allen gängigen Sprachen, ohne Texte in Anführungszeichen, Kommentare oder längere Namen (`user` in `username`) anzufassen. Danach laufen die Tests, und wie immer gibt es „Rückgängig“. Geändert wird nur, was gemeint ist: Gibt es den Namen mehrfach, fragt die App, welcher es sein soll, und unklare Stellen nennt sie, statt sie zu ändern. Am genauesten ist das bei Python und JavaScript/TypeScript mit Sprachserver („Werkzeuge einrichten“). Gibt es den neuen Namen schon, wird nichts geändert und das Modell fragt nach. Bei anderen Aufträgen kann das Modell das Werkzeug ebenfalls benutzen.
 - **Verschieben ohne Modell:** „Verschiebe `app/util.py` nach `lib/helpers.py`“ (oder „Move src/a.js to src/lib/“) verschiebt die Datei und passt alle Importe an – in Python (absolute und relative Importe, `import paket.modul`, `from paket import modul`) und JavaScript/TypeScript (relative `import`/`require`/`import()`). Die Importe der verschobenen Datei selbst werden mitgerechnet, ein fehlendes `__init__.py` im Zielordner wird angelegt. Danach laufen die Tests, „Rückgängig“ stellt alles wieder her. Verweise in anderen Sprachen und in Texten (README) werden nicht angepasst.
+- **Funktionen verschieben und auslagern ohne Modell:** „Verschiebe die Funktion `preis` aus `a.py` nach `b.py`“ passt alle Importe an, „Lagere die Zeilen 10-20 in `a.py` in die Funktion `rabatt` aus“ macht daraus eine eigene Funktion. Beides geht in Python und mit Sprachserver in TypeScript. Könnte sich das Verhalten ändern, bleibt alles, wie es ist, und die App nennt den Grund. Tests, die etwas über den alten Ort ersetzen, nennt sie zum Nachsehen.
 - **Parameter umbenennen ohne Modell (Python):** „Benenne den Parameter `satz` der Funktion `brutto` in `steuersatz` um“ ändert den Parameter im Funktionskopf, im Rumpf und überall dort, wo er als Schlüsselwort übergeben wird (`brutto(100, satz=0.07)`). Texte, Kommentare, `self.satz` und gleichnamige Schlüsselwörter anderer Aufrufe bleiben unberührt. Gibt es mehrere Funktionen dieses Namens, wird die genommen, die den Parameter hat. Bei „Repariere den Fehler“ führt AI Code Assistant die Tests zuerst selbst aus und gibt dem Modell die Fehlermeldung samt den geprüften Programmdateien mit (z. B. `CalcTest.java` → `Calc.java`, `calc.test.ts` → `calc.ts`).
+- **Was hängt daran? (`/impact`)** `/impact getUser` zeigt ohne Modell, welche Dateien eine Änderung direkt und über andere Funktionen trifft und welche Tests sie erreichen. `/impact` allein nennt Importe im Kreis und wahrscheinlich unbenutzten Code, gelöscht wird nichts. Ausgewertet werden Python, JavaScript/TypeScript, PHP, C#, Java/Kotlin, Go, SQL und ABAP. Aufrufe über Objekte (`kunde.speichern()`) und durch ein Rahmenwerk sieht die Auswertung nicht.
+
+### Pull-Requests
+
+- **Pull-Request im Blick:** Rote Prüfungen und neue Kommentare zum geöffneten Zweig erscheinen in der App. „Beheben“ macht daraus einen Auftrag im Chat; hochgeladen wird nur, wenn du es bestätigst.
+- **Pull-Requests als Link:** Nennt eine Antwort einen Pull-Request („PR 12“, „#13“, `besitzer/name#7`), öffnet ein Klick ihn auf GitHub. Gemeint ist das Repository des Projekts oder das aus dem Auftrag. Kommen mehrere in Frage, etwa bei einem Fork, bleibt die Nummer normaler Text. Ob es den Pull-Request gibt, prüft die App dabei nicht.
+- **Pull-Requests beobachten:** `/watch 12` oder `/watch` mit der Adresse, auch für fremde Repositorys. Die App meldet sich in der Unterhaltung, wenn Prüfungen fertig sind, Kommentare kommen oder der Pull-Request zusammengeführt wird. Rote Prüfungen an eigenen Pull-Requests in eigenen Repositorys behebt sie von selbst (abschaltbar), fragt dabei vor jedem Befehl und lädt nichts hoch. Kommentare lösen nie etwas aus.
+- **Pull-Request prüfen:** `/review 674` oder „Prüfe PR 674“ prüft genau diesen Pull-Request, auch einen fremden, ohne den Zweig zu wechseln. `/security 674` sucht darin nach Sicherheitslücken. Der Bericht nennt auch rote Prüfungen und Konflikte. „Poste die Funde auf GitHub“ veröffentlicht die bestätigten Funde als Kommentare an den Zeilen. Vorher siehst du den ganzen Text und bestätigst ihn, auch bei „Alles ohne Nachfrage“. Zugestimmt oder abgelehnt wird der Pull-Request dabei nie.
+
+### Unbeaufsichtigt arbeiten
+
+- **Geplante Aufträge:** täglich, an Wochentagen oder alle paar Stunden, solange die App läuft. Nur lesend oder in einer getrennten Kopie auf eigenem Zweig; die Änderungen landen auf einem eigenen Zweig, die App lädt nichts hoch. Befehle des Modells und Skripte des Projekts können trotzdem auf das Netz und, außer unter Windows, auf andere Ordner zugreifen. Skills aus dem Projekt laufen dabei nur, wenn du sie vorher freigegeben hast.
+- **Nachtschicht:** Ein geplanter Auftrag auf eigenem Zweig läuft regelmäßig oder einmalig in der nächsten Nacht mit festem Ende. Auf Wunsch beginnt er bis zu dreimal frisch, wenn ein Versuch abbricht, seine Tests scheitern, er nichts ändert oder seine Tests auch ohne die Änderung bestehen. Übernehmen oder verwerfen kannst du das Ergebnis mit einem Klick. Ob eine fertige Lösung richtig ist, erkennt die App nicht, bitte sieh sie dir vorher an.
+- **Ohne Oberfläche:** `aica.cmd -p "Auftrag" --project PFAD` für Skripte, Ergebnis als Text oder mit `--format json`. Standard ist nur lesen; `--write` erlaubt Änderungen, `--commands` Befehle. Dazu `--model`, `--timeout`, `--max-steps` und `--log-dir` für Messwerte und Verlauf. Unter Windows laufen Befehle mit Schreibschutz; `--no-protection` schaltet ihn ab. Rückgabewert 0 heißt fertig, alles andere ist in `--help` und im Ergebnis erklärt.
+
+### Zusätzlicher Schutz
+
+- **Schutz vor Versehen (Versuch, nur Windows, anfangs aus):** Befehle des Modells können außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen, es ist also kein Schutz gegen gezielte Angriffe. Grenzen und Messwerte: [docs/ABSCHOTTUNG.md](ABSCHOTTUNG.md).
+- **Linux zum Testen (freiwillig):** Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus statt direkt auf deinem PC. Es sieht dort nur eine Kopie des Projekts und kommt nur ins Internet, wenn du es jedes Mal erlaubst. Einrichten mit einem Klick in den Einstellungen; Windows braucht dafür WSL, vorhandenes Docker geht auch. Grenzen: [docs/LINUX.md](LINUX.md).
+
+### Fachgebiete (Plugins)
+
+- **Plugins:** AICA bringt Fachgebiete mit, die nur in passenden Projekten mitarbeiten, bisher ioBroker-Adapter, SAP (ABAP, SQLScript und UI5), Office-Add-ins mit VSTO, WordPress und Webseiten mit HTML und CSS. Unter Einstellungen › Plugins siehst du, was sie können, und schaltest sie ab. Wie du selbst eines schreibst, steht in [PLUGINS.md](PLUGINS.md).
+- **Webseiten:** In Projekten mit eigenen HTML- oder CSS-Dateien meldet AICA nach jeder Änderung neue Fehler, die Browser stillschweigend übergehen, dazu tote Links, fehlende Bilder, CSS-Klassen ohne Regel und Mängel bei der Barrierefreiheit. Es kann eine Seite in einem Schritt in den Breiten von Handy, Tablet und PC ansehen und nennt das Element, wegen dem sie seitlich scrollt.
+- **SAP:** ABAP wird nach jeder Änderung auf Syntaxfehler geprüft (braucht abaplint). ABAP-Unit-Tests laufen in einer Nachbildung ohne SAP-System. SQLScript prüft AICA auch in AMDP-Methoden. In UI5 erkennt es erfundene Controls, Eigenschaften und Ereignisse. Unbekannte SAP-Namen in ABAP nennt es nur „nicht nachprüfbar“, denn ohne SAP-System sind die freien Quellen unvollständig.
+- **ioBroker-Adapter:** Liegt im Projekt eine `io-package.json`, trägt AICA eine neue Version samt Neuerungen in elf Sprachen und Changelog in einem Schritt ein („Erhöhe die Version auf Minor“), prüft die Adapter-Dateien nach jeder Änderung und startet auf Wunsch den ioBroker-Repository-Checker („Starte den Repository-Checker“), zum Beispiel vor einer Veröffentlichung. Der Checker prüft den Stand auf GitHub, wird bei jedem Lauf über `npx` in der neuesten Fassung geholt und braucht Node.js und Internet. Laufen auf GitHub noch Prüfungen, würde er bis zu zehn Minuten auf sie warten. AICA startet ihn dann nicht und sagt das sofort.
+- **Adapter in ioBroker prüfen:** „Prüfe den Adapter in einer ioBroker-Instanz“ startet den aktuellen Stand im Linux zum Testen in einem echten ioBroker und zeigt Zustand, Protokoll, Datenpunkte und ein Bild der Einstellungsseite. Einzelheiten und Grenzen: [LINUX.md](LINUX.md).
+- **Ins offizielle ioBroker-Repository:** `/precheck` sieht den Adapter nach der [offiziellen Prüfanleitung](https://github.com/iobroker-bot-orga/myClaude) durch, die bei jedem Lauf aktuell geladen wird. Der Bericht liegt im Datenordner unter `iobroker/`. `/precheck fast` prüft nur die früheren Funde, `/precheck export.json` zusätzlich einen Objekt-Export. Das kostet viele Modellaufrufe und braucht ein Modell, das Werkzeuge bedienen kann. `/submit` prüft npm, Wartezeit, Forum-Thread und den Repository-Checker und bereitet dann den Antrag für „latest“ oder „stable“ vor. Spricht etwas dagegen, stellt AICA ihn nur mit `/submit trotzdem`. Veröffentlicht wird immer erst nach deinem Ja, dafür entsteht eine Kopie (Fork) des Repositorys in deinem GitHub-Konto. Bei neuen Adaptern hängst du den Objekt-Export selbst im Browser an, das kann AICA nicht.
+- **WordPress-Projekte:** Nach jeder Änderung meldet AICA ungeschützte Ausgaben und SQL-Abfragen, Formulare ohne Nonce, REST-Routen ohne Rechteprüfung und Angaben, die nicht zusammenpassen, etwa die Version in Plugin-Kopf und `readme.txt`. Gemeldet wird nur, was an der Stelle selbst zu sehen ist. Eine Zeile mit `phpcs:ignore` bleibt ohne Meldung.
+- **In WordPress ausprobieren:** „Teste das Plugin in WordPress“ aktiviert den aktuellen Stand eines Plugins oder Themes im Linux zum Testen in einem echten WordPress, startet das offizielle Plugin Check, öffnet Seiten und zeigt PHP-Fehler und ein Bild. Einzelheiten und Grenzen: [LINUX.md](LINUX.md).
+- **Office-Add-ins mit VSTO:** AICA übersetzt sie mit dem MSBuild aus Visual Studio, ohne sie in Office einzutragen. Dafür muss dort die Office-Entwicklung installiert sein. Es meldet neue Dateien, die in der Projektdatei fehlen, und Knöpfe im Menüband, deren Methode fehlt oder falsch gebaut ist.
+
+### Excel und Datenbanken
+
+- **Geschäftsregeln aus Excel:** `/excel preise.xlsx` erklärt Formeln und Makros einer Arbeitsmappe als Regeln mit ihrer Fundstelle, `/excel preise.xlsx als Python` schreibt sie als Code und vergleicht dessen Ergebnisse mit den Werten in der Datei. Liest .xlsx und .xlsm. Makros (VBA) werden nur gelesen, nie ausgeführt.
+- **Eigene Datenbank:** Unter Einstellungen → Datenbank verbindest du SQL Server, MySQL/MariaDB, PostgreSQL, SAP HANA oder andere Quellen über ODBC sowie SQLite-Dateien. Das Modell sieht Tabellen nach und führt nur lesende Abfragen aus. Vor jedem Zugriff fragt die App, auch bei „Alles ohne Nachfrage“. Gelesene Zeilen stehen danach in der Unterhaltung und gehen bei einem Cloud-Modell auch an den Anbieter.
+
+### Anpassen und erweitern
+
+- **Projektregeln:** In `.aica/regeln.md` stehen Regeln, die bei jedem Auftrag im Projekt gelten, zum Beispiel „Tests mit `pytest -q` ausführen“. Du bearbeitest sie in der App unter „Umgebung“. `AGENTS.md` und `CLAUDE.md` liest AICA auch.
+- **Regeln je Unterordner:** `AGENTS.md` und `CLAUDE.md` gelten auch in Unterordnern, sobald dort gelesen oder geändert wird. Der tiefere Ordner gewinnt.
+- **Eigene Befehle:** Eine Datei `.aica/befehle/changelog.md` wird zu `/changelog`. Sie enthält den Auftrag, `$ARGUMENTE` steht für den Text hinter dem Befehl. Im Ordner `befehle` des Datenordners gelten sie für alle Projekte.
+- **Automatische Befehle:** Unter „Umgebung“ legst du Befehle fest, die nach jeder Änderung (`.aica/nach_aenderung.txt`), vor einem Befehl des Modells (`.aica/vor_befehl.txt`, darf ihn ablehnen) oder am Ende eines Auftrags laufen (`.aica/auftragsende.txt`). Sie gelten erst nach deiner Freigabe, nach jeder Änderung der Datei erneut.
+- **Skills:** Ordner mit einer Anleitung (`SKILL.md`) aus `.claude/skills`, `.agents/skills`, `.aica/skills` oder für alle Projekte. Das Modell lädt sie bei Bedarf, du rufst sie mit `/name` auf; Skills aus einem Projekt gelten erst nach deiner Freigabe.
+- **Eigene Helfer-Rollen:** Markdown-Datei mit `name`, `description` und einem Auftrag in `.aica/agents`, `.claude/agents` oder im Ordner für alle Projekte. Helfer lesen nur; Rollen aus einem Projekt gelten erst nach deiner Freigabe.
+- **MCP-Server im Netz:** mit festem Schlüssel oder Anmeldung im Browser (OAuth). Die Zugangsdaten bleiben auf diesem PC, unter Windows verschlüsselt.
+
+### Befehle mit „/“
+
+Tippe `/` ins Eingabefeld, dann erscheint die Liste.
+
+| Befehl | Wirkung |
+|---|---|
+| `/review`, `/security` | Änderungen, Dateien, einen Zweig oder einen Pull-Request prüfen |
+| `/test` | bleibende Tests schreiben und ausführen |
+| `/explain` | Code verständlich erklären |
+| `/impact` | zeigen, was an einer Stelle hängt (ohne Modell) |
+| `/snapshot` | heutiges Verhalten einer Python-Funktion als Test festhalten |
+| `/excel` | Geschäftsregeln aus einer Excel-Datei auslesen |
+| `/commit` | offene Änderungen mit passender Nachricht committen |
+| `/issue` | ein Issue von GitHub lösen, ohne Nummer die offenen zeigen |
+| `/watch` | Pull-Request beobachten, mit `stop` beenden, mit `list` auflisten |
+| `/compact` | bisherige Unterhaltung zusammenfassen und Platz im Kontext schaffen |
+| `/precheck`, `/submit` | nur bei ioBroker-Adaptern: Vorprüfung und Antrag auf Aufnahme |
+
+Dazu kommen deine eigenen Befehle und Skills.
+
+### Messen und vergleichen
+
 - **📊 Messwerte & Vergleich** (Seitenleiste) hat drei Reiter: Modellvergleich, Tempo und Fehlerbericht.
 - **Modellvergleich:** Mehrere installierte Modelle lösen dieselben Aufgaben, automatische Prüfungen bewerten sie. Die Prüfungen bekommt das Modell nicht zu sehen. Dein eigenes Projekt bleibt unberührt. Diese Umfänge gibt es:
 
@@ -157,10 +230,10 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   **Wie weit das Ergebnis trägt:** Es sind wenige Aufgaben, und Modelle antworten nicht jedes Mal gleich. Darum sind drei Durchläufe voreingestellt. Ab fünf Aufgaben nennt die App einen klaren Sieger, aber nur, wenn der Abstand kaum Zufall sein kann. Gemessen wird das Modell zusammen mit dieser App auf deinem Rechner. Mit öffentlichen Ranglisten lässt sich das nicht vergleichen.
 
   **Ergebnis teilen …** macht daraus eine Tabelle für Reddit, GitHub oder Foren, mit Version, Grafikkarte, Kontext und Zeitlimit. Code, Pfade, Aufgabentitel und Aufträge stehen nicht darin. Beim nächsten Lauf mit demselben Modell und gleich vielen Versuchen zeigt die App den Unterschied.
+
 - **Projekt-Eichung** (Modellvergleich → „Mein Projekt“): macht aus Commits deines Projekts, die Programm und Tests ändern, bis zu zehn Aufgaben und misst damit deine Modelle. Die Aufträge bestätigst du vorher, die Tests bekommt das Modell nicht zu sehen. Ab fünf Aufgaben gibt es eine Empfehlung, einen klaren Sieger aber nur bei deutlichem Abstand. Python-Tests laufen mit dem installierten Python, Pakete aus einer virtuellen Umgebung (`.venv`) findet die Suche nicht. Beim Suchen führt die App Tests früherer Stände in einer Kopie aus, mit deinen Benutzerrechten. Mit lokalen Modellen bleibt alles auf deinem PC.
 - **Tempo:** Der Geschwindigkeitstest misst in etwa 30 Sekunden, wie schnell das Modell liest und schreibt, erst mit einer ganz einfachen Anfrage, dann Schritt für Schritt so, wie AI Code Assistant fragt. So zeigt sich, ob es an der Grafikkarte, an Ollama oder an AI Code Assistant hakt. Darunter steht, wofür in dieser Sitzung die Zeit gebraucht wurde (Lesen, Schreiben, Werkzeuge).
 - **Fehlerbericht speichern** (auch unter Einstellungen → Über und Hilfe): legt Verläufe, Messwerte, Vergleichsprotokolle und das Fehlerprotokoll als ZIP-Datei in „Downloads“ ab. Erkannte Schlüssel und Passwörter werden entfernt, Dateipfade und Code aus deinen Aufgaben bleiben enthalten. Häng die Datei deshalb nicht an öffentliche Beiträge an.
-- **Kontext passend zum Grafikspeicher:** Passt ein Modell mit der eingestellten Kontextgröße nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant den Kontext automatisch (bis minimal 8.192 Token) und sagt das an. Teilweise auf dem Prozessor schreibt ein Modell mehrfach langsamer.
 
 ## Was AI Code Assistant schon schneller macht als ein „nacktes“ lokales Modell
 
@@ -179,7 +252,9 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 
 AI Code Assistant sucht beim Start auf GitHub nach einer neuen Version und installiert sie selbst. Danach erscheint oben
 „AI Code Assistant wurde auf Version … aktualisiert – **Jetzt neu starten**“. Ohne Klick wird die neue Version beim nächsten
-Start aktiv. Ersetzt werden nur die Programmdateien. Einstellungen, Messwerte und die Python-Umgebung bleiben.
+Start aktiv. Ersetzt werden nur die Programmdateien. Einstellungen, Messwerte und die Python-Umgebung bleiben. Seit 0.42.3 bringt das
+Installationsprogramm Python 3.14 mit. Läuft deine App noch mit einem älteren Python, steht in den Einstellungen ein Hinweis:
+Lade das Installationsprogramm dann einmal herunter und installiere es darüber.
 Nach dem Neustart zeigt das Fenster **„Was ist neu“** einmal die Änderungen seit deiner letzten Version.
 
 Die Versionen kommen aus dem öffentlichen Repository https://github.com/Exc3pt10n/ai-code-assistant (Releases).
@@ -205,7 +280,7 @@ Danach findest du alles im **GitHub-Fenster** (Knopf „GitHub“ oben neben dem
 - **Hochladen:** kurze Beschreibung eingeben, AI Code Assistant speichert die Änderungen (Commit) und lädt sie hoch. Die Zahl am Knopf (z. B. ↑2) zeigt, was noch nicht hochgeladen ist, ↓1 einen neueren Stand auf GitHub.
 - **Als Pull-Request oder direkt:** Beim Hochladen wählst du, ob die Änderung direkt auf den Hauptzweig (`main`) geht oder als **Pull-Request** auf einem eigenen Zweig (z. B. `ai/calm-river-fix`). Beim Pull-Request bleibt `main` unverändert, bis du ihn auf GitHub prüfst und zusammenführst. Das Fenster zeigt dann den Zweig, einen Link zum Pull-Request und **„Zurück zu main“**. Die Wahl wird gemerkt.
 - **Eigener Zweig je Aufgabe:** In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig `ai/…` an, `main` bleibt unverändert. Ist der Pull-Request zusammengeführt, holt **„Aufräumen“** den neuesten Stand und löscht den erledigten Zweig auf deinem PC. Abschaltbar in den Einstellungen.
-- **Committen und hochladen in einem Auftrag:** „Behebe das und öffne einen Pull-Request“ geht in einem Schritt. Vor dem Hochladen prüft die App die Änderung mit den Tests des Projekts und committet sie. Sind die Tests rot, wird nichts hochgeladen. Hat das Projekt keine Tests, wird ungeprüft committet, und das Modell soll es dir sagen. Das Hochladen bestätigst du immer.
+- **Committen und hochladen in einem Auftrag:** „Behebe das und öffne einen Pull-Request“ geht in einem Schritt. Vor dem Hochladen prüft die App die Änderung mit den Tests des Projekts und committet sie. Sind die Tests rot, wird nichts hochgeladen. Hat das Projekt keine Tests, wird ungeprüft committet, und das Modell soll es dir sagen. Das Hochladen bestätigst du vorher. Nur bei „Alles ohne Nachfrage“ entfällt das, wenn dein Auftrag es ausdrücklich verlangt.
 - **Issues lösen (`/issue`):** `/issue 591` oder „Behebe Issue 591 und öffne einen PR“ liest das Issue samt Kommentaren und gibt es dem Modell als Auftrag. Es prüft das Problem zuerst am Code. Trifft es zu, ändert es den Code auf einem eigenen Zweig und öffnet einen Pull-Request, den du vorher bestätigst. „Fixes #591“ ergänzt die App selbst. Hinter der Nummer kannst du einen Wunsch angeben, zum Beispiel `/issue 591 ändere die Einstellungen nicht`. `/issue` allein zeigt die offenen Issues, ohne Modell. Vor Internet-Zugriffen und Hochladen fragt die App dabei auch bei „Alles ohne Nachfrage“. Bei einem Fork gelten die Issues des ursprünglichen Repositorys, wenn es im Fork keine passenden gibt. In geplanten Aufträgen geht das nicht, denn der Text der Issues kommt von Fremden.
 - **Issues und Pull-Requests lesen:** „Welche Issues sind offen?“ oder „Worum geht es in PR 13?“ beantwortet das Modell mit deinem GitHub-Konto, auch in privaten Repositories. Gehört das private Repository nicht zum offenen Projekt, fragt die App vorher.
 - **Kommentieren, schließen, mergen:** „Schließ Issue 9 mit einer kurzen Begründung“ oder „Merge PR 13“ erledigt AI Code Assistant mit deinem GitHub-Konto. Jeder einzelne Schritt fragt vorher und zeigt Titel und vollen Text, auch bei „Alles ohne Nachfrage“. Vor dem Mergen siehst du, ob Prüfungen rot oder noch nicht fertig sind. Gemergt wird genau der Stand, den du bestätigt hast. Entwürfe und Pull-Requests mit Konflikten werden nicht gemergt.
@@ -243,6 +318,7 @@ Die Einstellungen sind in Seiten gegliedert: Allgemein, Modell, Arbeitsweise, In
 
 - **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).
 - **Modell und Kontextgröße:** in der Modellverwaltung (🧠 Modelle). Die Kontextgröße bestimmt, wie viel AI Code Assistant gleichzeitig „im Kopf“ hat; auf 8 GB sind 24 576 Token ein guter Wert. Cloud-Modelle bekommen automatisch so viel, wie das Modell kann.
+- **Cloud-Nutzung:** Bei Cloud-Modellen von Ollama steht unter dem Eingabefeld, wie viel du verbraucht hast oder wie viel Guthaben noch da ist.
 - **Kosten je Chat:** Bei Cloud-Modellen steht unter dem Eingabefeld neben dem Guthaben, was dieser Chat bisher gekostet hat. Das ist eine Schätzung aus den Token und Ollamas Preisliste, denn Ollama nennt keine Kosten je Anfrage. Verbindlich ist die Abrechnung auf ollama.com.
 - **Werkzeug-Aufrufe:** *automatisch* nutzt die eingebaute Werkzeug-Unterstützung des Modells. Fehlt sie, schaltet AI Code Assistant selbst auf ein Textprotokoll um (Suchen/Ersetzen-Blöcke, funktioniert mit jedem Modell).
 
@@ -279,7 +355,10 @@ AI Code Assistant merkt sich Größe, Position und ob das Fenster maximiert war,
 | Update-Prüfung | nur die Abfrage der neuesten Version | GitHub |
 | GitHub verbunden | was du ausdrücklich hoch- oder herunterlädst | GitHub |
 | Internet-Recherche (falls eingeschaltet) | Suchbegriffe und Webadressen. Die formuliert das Modell; sie können Teile aus dem Projekt enthalten. Bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, werden sie nicht gesendet | gewählter Suchdienst |
-| Sprachwerkzeuge nachinstallieren | nur die Paket-Downloads, die du anstößt | npm / NuGet / GitHub |
+| Werkzeuge und Nachschlagewerke laden | nur die Downloads, die du anstößt | Seiten der Hersteller, npm, NuGet, GitHub, wordpress.org |
+| Linux zum Testen (falls eingerichtet) | Downloads beim Einrichten. Danach nur Befehle, denen du einzeln Internet erlaubst; sie erreichen auch die Kopie deines Projekts | Docker Hub, PyPI, je nach Befehl |
+| Datenbank oder MCP-Server (falls eingerichtet) | Abfragen und Angaben des Modells, jeweils nach deiner Zustimmung | der Server, den du einträgst |
+| ioBroker: `/precheck`, `/submit`, Repository-Checker | Abrufe öffentlicher Seiten; den Antrag erst nach deinem Ja | GitHub, npm, ioBroker-Forum |
 
 Es gibt keine Telemetrie und keine Nutzungsstatistik. Ein Fehlerbericht entsteht nur, wenn du ihn selbst speicherst,
 und du entscheidest, wem du ihn schickst.
@@ -295,7 +374,7 @@ und du entscheidest, wem du ihn schickst.
 - **Sperrliste:** Manche Befehle führt AI Code Assistant nie aus, auch nicht bei „Alles ohne Nachfrage“: Löschen außerhalb des Projektordners, Laufwerke formatieren, Rechner herunterfahren, Registrierung ändern, Skripte aus dem Internet direkt ausführen, `sudo`. Das Modell bekommt dann die Meldung „gesperrt“. Die App erkennt das am Text des Befehls; verschleierte Befehle und Skripte erfasst sie nicht.
 - **Riskante Befehle** werden immer nachgefragt und lassen sich nicht dauerhaft erlauben: z. B. ganze Ordner löschen, `git push` (vor allem `--force`; ein normales Hochladen fragt bei „Alles ohne Nachfrage“ nicht, wenn dein Auftrag es nennt und nichts nach Zugangsdaten aussieht), `git reset --hard`, `git clean`, `gh`-Befehle, die etwas ändern, Pakete veröffentlichen, globale Installationen.
 - **Sicherungspunkt vor jeder Aufgabe:** AI Code Assistant hält vor jeder Aufgabe den Stand aller Projektdateien fest (in einem eigenen Speicher im Datenordner, das Projekt selbst wird nicht angefasst). Haben Befehle Dateien verändert, erscheint im Chat **„Stand vor dieser Aufgabe“** – damit setzt du die Dateien dieses Auftrags zurück; die App zeigt sie vorher an und sichert den jetzigen Stand. Per `.gitignore` ausgeschlossene Dateien und Bau-/Paketordner (`node_modules`, `build`, …) werden nicht gesichert.
-- Die Regeln sind eine Schutzschicht gegen typische Fehlgriffe eines Modells, keine vollständige Abschottung. Bei fremden, unbekannten Projekten bleib bei „Immer fragen“.
+- Die Regeln sind eine Schutzschicht gegen typische Fehlgriffe eines Modells, keine vollständige Abschottung. Bei fremden, unbekannten Projekten bleib bei „Vor Änderungen fragen“.
 - Daten liegen unter `%LOCALAPPDATA%\AI Code Assistant` (Windows) bzw. `~/.kern`:
   - `settings.json`: Einstellungen (Schlüssel verschlüsselt). Ist die Datei beschädigt, wird sie als
     `settings.json.defekt-<Zeit>` gesichert und die App startet mit Standardwerten.
@@ -331,54 +410,83 @@ und du entscheidest, wem du ihn schickst.
 ```
 kern/
   __main__.py   Start, Fenster (pywebview → Edge/Chrome-App-Modus → Browser)
-  server.py     lokaler HTTP-Server, Token-Schutz, Live-Ereignisse (SSE)
-  agent.py      Agenten-Schleife, Textprotokoll, Schutzmechanismen, Messung
-  tools.py      Werkzeuge: Übersicht, Symbolsuche, Suche, Lesen, Ändern, Befehle; Rückgängig
-  project.py    Dateiindex, Inhalts-Hashes, Übersichten-Cache, Projektkarte
-  outline.py    Übersichten (Deklarationen) für Python, JS/TS, Java/C#/Kotlin, Go, Rust, C/C++ u. a.
-  compact.py    Verdichtung von Werkzeug-Ausgaben
-  backends.py   Ollama (nativ) und OpenAI-kompatible Server
-  speed.py      Geschwindigkeitstest
-  compare.py    Modellvergleich (Beispielprojekt: beispielprojekt.json), Verlauf über Versionen
-  beweis.py     Aussagekraft der Tests: scheitern sie ohne die Änderung? (ohne Modell)
-  testschutz.py Schutz vorhandener Tests: umbenennen nur auf Wunsch, geänderte Erwartungen nennen
-  eichung.py    Projekt-Eichung: Aufgaben aus der Git-Historie, Empfehlung, Projektprofil
-  wach.py       Rechner wach halten, solange Nachtschicht oder Eichung läuft
-  regeln.py     Regel-Checkliste und Randfall-Hinweise für den Selbsttest (ohne Modell)
-  pycheck.py    fehlende Namen/Importe in Python finden
-  codemod.py    feste Werkzeuge: Datei verschieben, Parameter umbenennen, Fundstellen im Code
-  umbenennen.py Umbenennen nach Bedeutung: welche Stellen gehören zum gemeinten Namen?
-  kleinfehler.py fehlende und überflüssige Importe, Format: Eindeutiges selbst beheben
-  verschieben.py, auslagern.py, pyfluss.py   Funktionen verschieben, Zeilen in eine Funktion auslagern
-  altneu.py     alte und neue Fassung einer Funktion mit gleichen Eingaben vergleichen, /snapshot
-  plugins/      Fachgebiete, die nur in passenden Projekten mitarbeiten; schnittstelle.py beschreibt, was ein Plugin liefern kann
-    iobroker/   ioBroker-Adapter: Version eintragen, Adapter-Dateien prüfen, Repository-Checker, Prüflauf im Wegwerf-Linux, Vorprüfung und Antrag
-    sap/        ABAP (Syntax, ABAP-Unit, SAP-Namen), SQLScript und UI5
-    wordpress/  WordPress: unsichere Stellen, Plugin-Kopf und readme.txt, Prüflauf mit Plugin Check im Wegwerf-Linux
-  wirkung.py    /impact: Ketten von Abhängigkeiten, betroffene Tests, Importkreise, unbenutzter Code
-  web.py, browsersuche.py   Internet-Recherche (Ollama-Websuche, SearXNG, lokales Browserfenster)
-  diagnose.py   Fehlerbericht als ZIP (ohne Schlüssel)
-  changelog.py  liest CHANGELOG.md (englisch: kern/CHANGELOG.en.md) für „Was ist neu“ und die Release-Notizen
-  aufgaben/     Aufgabensammlung: je Aufgabe aufgabe.json, start/ (Startprojekt), pruefung/ (versteckte Prüfung)
-  lizenzen/     Lizenz der App (AICA.md, AGPL-3.0) und Vorlagen (proprietär, MIT, Apache 2.0 – Originaltext, per Prüfsumme getestet)
-  sessions.py   gespeicherte Unterhaltungen (Datenordner/sitzungen)
-  updater.py    Auto-Update von GitHub
-  unterschrift.py  Unterschrift für Updates prüfen, freigeben.py: Versionen unterschreiben (nur Herausgeber)
-  issues.py     /issue: Issues auflisten, lesen und als Auftrag mitgeben
-  prpruefung.py /review mit der Nummer eines Pull-Requests, Funde auf GitHub veröffentlichen
-  github.py     GitHub-Verbindung (Repos auflisten, lesen, klonen, anlegen, umziehen), Zugangsdaten-Prüfung,
-                Bau-Status, Lizenzen
+  server.py     lokaler HTTP-Server, Zugangsschutz, Live-Ereignisse (SSE)
+  config.py     Einstellungen, Ablageorte, empfohlene Modelle
+  sprache.py    Deutsch und Englisch (Texte: texte_en.json, ui/en.json)
   ui/           Oberfläche (HTML/CSS/JS ohne Abhängigkeiten)
+
+  Agent und Werkzeuge
+  agent.py      Agenten-Schleife, Textprotokoll, Schutzmechanismen, Messung
+  tools.py      Werkzeuge: Übersicht, Suche, Lesen, Ändern, Befehle, Rückgängig
+  backends.py   Ollama (nativ) und OpenAI-kompatible Server
+  kontext.py    Kontextgröße nach freiem Grafikspeicher
+  project.py, outline.py, suche.py, compact.py   Dateiindex, Übersichten, Suche, Verdichten von Ausgaben
+  absicht.py, ohneauftrag.py   Frage oder Auftrag? Rückfrage, wenn das Modell ohne Auftrag handelt
+  befehle.py, skills.py, rollen.py, projektregeln.py, hooks.py, hook_ereignisse.py   Anpassungen je Projekt
+  nachschlagen.py, schemaorg.py   gibt es diesen Namen wirklich?
+
+  Prüfen
+  lint.py, sprachserver.py, pycheck.py   Linter, Typprüfer, fehlende Namen in Python
+  selbsttest.py, regeln.py   Selbsttest ohne Projekttests, Regel-Checkliste
+  beweis.py     Aussagekraft der Tests: scheitern sie ohne die Änderung? (ohne Modell)
+  testschutz.py, stillstand.py   Schutz vorhandener Tests, Anhalten bei gleich roten Tests
+  review.py, prpruefung.py   /review und /security, auch für Pull-Requests
+  altneu.py     alte und neue Fassung einer Funktion vergleichen, /snapshot
+
+  Umbauen ohne Modell
+  umbenennen.py, codemod.py, verschieben.py, auslagern.py   Umbenennen, Verschieben, Auslagern
+  kleinfehler.py   fehlende und überflüssige Importe, Format
+  wirkung.py, abhaengigkeiten.py   /impact
+
+  Git und GitHub
+  gitsicher.py  die eine Stelle, über die die App Git startet
+  gitchat.py, zweig.py, zweigname.py   Commit, eigener Zweig je Aufgabe, Aufräumen
+  github.py     Verbindung, Repositories, Zugangsdaten-Prüfung, Bau-Status, Lizenzen
+  issues.py, prwache.py, beobachtung.py   /issue, Pull-Request im Blick, /watch
+
+  Schutz
+  guard.py, freigaben.py   Regeln für Befehle, „Immer erlauben“
+  abschottung.py, linux.py   Schutz vor Versehen (Windows), Linux zum Testen
+  geheim.py, geheimdateien.py, fremdtext.py   Schlüssel, Zugangsdaten im Projekt, fremder Text
+  checkpoint.py, zurueck.py   Sicherungspunkte, „Ab hier neu“
+
+  Unbeaufsichtigt
+  geplant.py, lauf.py, kommandozeile.py, warteschlange.py   geplante Aufträge, ohne Oberfläche, Warteschlange
+
+  Daten und Netz
+  excel.py, vba.py, datenbank.py   Excel-Regeln, Makros lesen, Datenbank nur lesend
+  web.py, browsersuche.py, webansicht.py, webbedienung.py   Internet-Recherche, lokale Seiten ansehen und bedienen
+  mcp.py, mcp_http.py, mcp_oauth.py   MCP-Server
+
+  Messen
+  compare.py, eichung.py, verlaesslich.py, speed.py   Modellvergleich, Projekt-Eichung, Verlässlichkeit, Tempo
+  aufgaben/     je Aufgabe aufgabe.json, start/ (Startprojekt), pruefung/ (versteckte Prüfung)
+  diagnose.py   Fehlerbericht als ZIP (ohne bekannte Schlüssel)
+
+  Updates
+  updater.py, unterschrift.py   Update von GitHub, Unterschrift prüfen
+  freigeben.py  Versionen unterschreiben und veröffentlichen (nur Herausgeber)
+  changelog.py  liest CHANGELOG.md und kern/CHANGELOG.en.md für „Was ist neu“ und die Release-Notizen
+
+  plugins/      Fachgebiete; schnittstelle.py beschreibt, was ein Plugin liefern kann
+    iobroker/ sap/ vsto/ web/ wordpress/
+  lizenzen/     Lizenz der App (AICA.md, AGPL-3.0) und Vorlagen für deine Projekte
 installer/      Windows-Installationsprogramm (Inno Setup, eingebettetes Python)
-tests/          automatische Tests:  python -m pytest -q
+tests/          automatische Tests:  python -m pytest -q tests
 ```
+
+Das ist eine Auswahl. Wozu eine Datei da ist, steht in ihrer ersten Zeile.
 
 Der Paketname im Code ist aus Kompatibilitätsgründen weiter `kern` (Auto-Updates bestehender Installationen).
 
-**Installationsprogramm:** Bei jeder Änderung auf `main` baut GitHub Actions
-(`.github/workflows/windows-installer.yml`) auf einem Windows-Rechner das Setup, installiert es testweise,
-startet es, deinstalliert es wieder und stellt es als Release `v<Version>` bereit. Lokal bauen:
-`.\installer\build.ps1 -Version 0.1.5` (braucht Python 3.14 und Inno Setup 6).
+**Neue Version:** Die Nummer steht in `kern/__init__.py`, dazu gehört je ein Abschnitt in `CHANGELOG.md` und
+`kern/CHANGELOG.en.md`. Nach einer Änderung auf `main` baut GitHub Actions (`.github/workflows/windows-installer.yml`) das
+Installationsprogramm auf einem Windows-Rechner, installiert, startet und deinstalliert es zur Probe und legt die Version als
+Entwurf ab. Veröffentlicht wird sie erst, wenn der Herausgeber sie in der App auf seinem eigenen Rechner unterschreibt
+(Einstellungen → Allgemein). Was vorher zu prüfen ist, steht in [PRUEFLISTE_WINDOWS.md](PRUEFLISTE_WINDOWS.md) und
+[VERLAESSLICHKEIT.md](VERLAESSLICHKEIT.md).
+
+Lokal bauen: `.\installer\build.ps1 -Version 0.42.3` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

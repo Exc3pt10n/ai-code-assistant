@@ -1,3 +1,8 @@
+# Arbeitsprotokoll der Sprints 1 bis 24 (bis 0.30.0)
+
+> Dieses Dokument ist abgeschlossen und wird nicht mehr fortgeschrieben. „Offen“ und „in Arbeit“ geben den Stand von damals
+> wieder. Was danach kam, steht in [CHANGELOG.md](CHANGELOG.md), was noch geplant ist, in [ROADMAP.md](ROADMAP.md).
+
 # Sprint 1 – „Seriös entwickeln“
 
 Ziel: AI Code Assistant so absichern und erweitern, dass man damit an echten Projekten arbeiten kann,

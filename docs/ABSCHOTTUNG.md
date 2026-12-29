@@ -1,6 +1,8 @@
 # Abschottung unter Windows: Machbarkeit (Sprint 21, I1)
 
-Stand: 22.12.2026. Frage: Lassen sich Befehle, die das Modell startet, so ausführen, dass sie nur im Projektordner und in
+Messungen und Bewertung vom 22.12.2026, seitdem nicht wiederholt. Was davon in der App ist, steht unter „Stand in der App“.
+
+Frage: Lassen sich Befehle, die das Modell startet, so ausführen, dass sie nur im Projektordner und in
 einem Temp-Ordner schreiben können – ohne Administratorrechte, ohne neue Pakete, und ohne dass git, Python, Node, .NET und
 PHP kaputtgehen?
 
@@ -16,7 +18,9 @@ Für „immer an“ reicht es nicht, vor allem aus zwei Gründen:
 
 In der App sollte sie „Schutz vor Versehen“ heißen, nicht „sicher“. Lesen und Netz bleiben offen.
 
-**Stand 0.26.0:** eingebaut als Option „Schutz vor Versehen“, anfangs aus. Der Abschnitt „Einbauplan“ unten ist damit für die
+**Stand in der App (0.42.3):** eingebaut seit 0.26.0 als Option „Schutz vor Versehen“, anfangs aus (Einstellungen → Arbeitsweise →
+Schutz für deinen PC). Aufträge ohne Oberfläche (`aica.cmd -p`) und geplante Aufträge laufen unter Windows von selbst damit, ebenso die Prüfung der
+Tests mit eingebauten Fehlern und der Vergleich alt gegen neu. Der Abschnitt „Einbauplan“ unten ist damit für die
 Punkte 1 bis 9 umgesetzt; bei Punkt 6 wird nicht vorab erkannt, sondern nach dem Scheitern gefragt, bei Punkt 9 steht es nur hier.
 Nicht erfasst sind Prüfungen, die die App selbst startet (Linter, Sprachserver, ABAP-Unit), und deine eigenen Befehle nach
 Änderungen und bei Auftragsende.
@@ -157,9 +161,8 @@ eingeschränkt. Dateien gehen dadurch nicht verloren. Getestet ist ein Abbruch d
 
 **Aus dem Code gelesen, nicht vorgeführt**
 
-- Der eigene Server der App liefert sein Zugangs-Token auf der Startseite aus (`do_GET` in `kern/server.py`, Pfad `/`). Ein
-  Befehl kann `127.0.0.1` erreichen, das Token holen und die App beauftragen, etwas *ohne* Abschottung zu tun. **Das muss
-  vor dem Einbau geschlossen werden.**
+- Behoben vor dem Einbau: Der Server der App lieferte sein Zugangs-Token auf der Startseite an jedes Programm auf dem Rechner
+  aus. Ein Befehl hätte die App so beauftragen können, etwas *ohne* Abschottung zu tun. Jetzt braucht die Startseite den Zugang.
 - Was ein Befehl im Projekt ändert, führt der Nutzer oder die App später vielleicht ohne Abschottung aus (Tests, Skripte).
 
 **Vermutet oder nicht geprüft**
@@ -169,7 +172,7 @@ eingeschränkt. Dateien gehen dadurch nicht verloren. Getestet ist ein Abbruch d
   gespeicherter Anmeldung, Java, Docker, Yarn, pnpm, uv.
 - Die Liste der Umwege ist nicht vollständig. Es gab keine Sicherheitsprüfung durch Fachleute.
 
-## Einbauplan (grob)
+## Einbauplan (grob, umgesetzt)
 
 1. **Zuerst die Lücke schließen:** Token der App nicht mehr auf `/` ausliefern, sondern nur dem eigenen Fenster geben.
 2. **Einstellung** „Befehle nur im Projekt schreiben lassen (Versuch)“, aus als Vorgabe, je Projekt abschaltbar.

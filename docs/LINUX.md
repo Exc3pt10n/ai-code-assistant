@@ -21,8 +21,8 @@ nichts davon mit.
 2. Der Befehl läuft dort ohne Verwalterrechte und ohne Netz.
 3. Was er an Dateien anlegt oder ändert, bleibt im Linux. Das Modell bekommt nur die Namen genannt.
 
-Der Container bleibt zwischen den Befehlen bestehen, damit Installiertes und gestartete Server erhalten bleiben. Nach 15
-Minuten ohne Befehl beendet er sich selbst, auch wenn die App abgestürzt ist.
+Der Container bleibt zwischen den Befehlen bestehen, damit Installiertes und gestartete Server erhalten bleiben. Er endet
+mit der App. Nach 15 Minuten ohne Befehl beendet er sich selbst, auch wenn die App abgestürzt ist.
 
 **Internet** gibt es nur für einzelne Befehle, zum Beispiel `npm ci`, und nur nach Rückfrage, auch bei „Alles ohne Nachfrage“.
 Ein solcher Befehl läuft in einem zweiten Container. Das Installierte wandert danach in den ohne Netz.

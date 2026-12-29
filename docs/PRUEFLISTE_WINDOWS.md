@@ -1,34 +1,35 @@
-# Prüfliste für Windows (Release 0.2.0)
+# Prüfliste vor einer Veröffentlichung
 
-Diese Punkte lassen sich nur auf einem echten Windows-Rechner mit Grafikkarte prüfen. Abhaken, Auffälliges mit
-**Einstellungen → Über und Hilfe → Fehlerbericht speichern** festhalten und die ZIP-Datei weitergeben.
+Stand: Version 0.42.3. Die automatischen Tests decken das meiste ab. Diese Liste nennt, was vor der Freigabe grün sein muss und
+was nur ein echter Rechner zeigen kann. Auffälliges mit **Einstellungen → Über und Hilfe → Fehlerbericht speichern** festhalten.
 
-## Vor jeder Veröffentlichung
-- [ ] Testreihe „Verlässlichkeit“ mit echtem Modell bestanden, drei Durchläufe ([VERLAESSLICHKEIT.md](VERLAESSLICHKEIT.md))
+## Automatisch, muss grün sein
 
-## Installation und Update
-- [ ] Update von 0.1.x auf 0.2.0 kommt automatisch, nach „Jetzt neu starten“ läuft 0.2.0
-- [ ] Fenster „Was ist neu“ erscheint einmal; nach „Verstanden“ beim nächsten Start nicht mehr
-- [ ] Fenstergröße und Maximierung bleiben nach dem Neustart erhalten
+- [ ] „Tests unter Linux“ auf der letzten Fassung
+- [ ] „Tests unter Windows“ auf der letzten Fassung. An einem Pull-Request startet dieser Lauf nur von Hand.
+- [ ] Bau des Installationsprogramms auf `main`: Er installiert, startet und deinstalliert die App zur Probe und legt den Entwurf an.
 
-## Chat und Selbsttest
-- [ ] Projekt ohne Tests: nach einer Änderung erscheint „prüft seine Änderung … Regel für Regel“
-- [ ] Prüfskript wird danach gelöscht (kein `_selbsttest…` / `selbsttest…` im Projekt)
-- [ ] Hinweis „Das Prüfskript deckt die Regeln … noch nicht ab“ erscheint, wenn Regeln fehlen (nicht bei jedem Auftrag)
-- [ ] Befehle wie `rm datei` oder `cat datei` des Modells laufen (Schritt zeigt „adapted from: …“)
-- [ ] Screenshot per Strg+V anhängen; bei Modell ohne Bilderkennung wird Text erkannt (Texterkennung)
+## Freigabe, nur auf dem Rechner des Herausgebers
 
-## Internet
-- [ ] Websuche ohne Schlüssel: Frage mit Recherche liefert Treffer (unsichtbares Browserfenster, Bing)
-- [ ] Bei einer Sicherheitsabfrage der Suchmaschine öffnet sich das Fenster sichtbar und schließt danach wieder
+- [ ] Nummer in `kern/__init__.py` erhöht, Abschnitte in `CHANGELOG.md` und `kern/CHANGELOG.en.md` vorhanden
+- [ ] Entwurf in der App unterschreiben und veröffentlichen (Einstellungen → Allgemein). Nie von Hand auf GitHub: Ohne
+      Unterschrift lehnt der Updater die Version ab.
+- [ ] Das Update kommt in einer installierten App an, „Was ist neu“ erscheint einmal
 
-## GitHub
-- [ ] Repository öffnen, Änderung „Als Pull-Request“ hochladen, Pull-Request erscheint auf GitHub
-- [ ] Bau-Status und Lizenz werden im GitHub-Fenster angezeigt
+## Mit echtem Modell
 
-## Modellvergleich (Abnahme Sprint 3)
-- [ ] „Schwere Aufgaben“, nur `qwen3.5:9b`, 3 Durchläufe: Fortschrittsbalken und letzter Schritt bewegen sich
-- [ ] Ergebnis: mindestens **6 / 15 gelöst** und **12 / 15 Punkte**, höchstens **40 min** (vorher 3 / 15, ca. 10,8 Punkte, 36 min)
-- [ ] Unter dem Ergebnis steht der Vergleich mit dem letzten Lauf
-- [ ] „Aufgabensammlung“ mit `qwen3.5:9b`: mindestens 33 / 39 (kein Rückschritt)
-- [ ] Fehlerbericht speichern → ZIP in „Downloads“, im Explorer markiert
+- [ ] Testreihe „Verlässlichkeit“, drei Durchläufe ([VERLAESSLICHKEIT.md](VERLAESSLICHKEIT.md)), wenn sich am Umgang mit Aufträgen
+      und Rückfragen etwas geändert hat
+- [ ] Modellvergleich „Schwere Aufgaben“ und „Aufgabensammlung“, wenn sich am Ablauf des Agenten etwas geändert hat. Vergleichswerte
+      mit `qwen3.5:9b` auf 8 GB: 3 von 15 und 33 von 39
+
+## Nur auf einem echten Windows-Rechner zu sehen
+
+- [ ] Grafikkarte: Modell liegt ganz im Grafikspeicher, Anzeige unter „Umgebung“ stimmt
+- [ ] Eigenes Fenster: Größe und Position bleiben nach dem Neustart, „Speichern unter …“ und „Im Ordner zeigen“ an einer Datei im Chat
+- [ ] Websuche ohne Schlüssel im unsichtbaren Browserfenster, auch mit einer Sicherheitsabfrage der Suchmaschine
+- [ ] Text aus einem Screenshot, wenn das Modell keine Bilder sieht
+- [ ] Meldung von Windows bei fertigem Auftrag im Hintergrund
+- [ ] Linux zum Testen über WSL einrichten und benutzen
+- [ ] Office-Add-in mit Visual Studio und laufendem Office
+- [ ] Cloud-Modell: Anzeige von Nutzung und Kosten
