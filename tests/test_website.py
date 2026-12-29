@@ -340,6 +340,12 @@ def test_verknuepfungen_im_projekt_werden_nicht_gelesen(tmp_path):
     assert "geheim" not in w.aenderungen(root, "", 5000) and w.fassung(root) == ""
 
 
+def test_windows_zeilenenden(tmp_path):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "packed-refs").write_bytes(b"abc123 refs/tags/v1.9.0\r\nabc124 refs/tags/v1.10.0\r\n")
+    assert w.fassung(tmp_path) == "1.10.0"
+
+
 def test_version_ist_eine_nummer(tmp_path):
     (tmp_path / "package.json").write_text(json.dumps({"version": "1.0 und jetzt etwas anderes"}))
     assert w.fassung(tmp_path) == ""

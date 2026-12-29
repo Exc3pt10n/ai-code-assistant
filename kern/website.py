@@ -125,7 +125,7 @@ def _text(root, *teile: str, grenze: int = 200_000) -> str:
         if not stat.S_ISREG(os.lstat(p).st_mode):
             return ""
         with p.open("rb") as f:
-            return f.read(grenze * 4).decode("utf-8-sig", "replace")[:grenze]
+            return f.read(grenze * 4).decode("utf-8-sig", "replace").replace("\r\n", "\n")[:grenze]
     except (OSError, ValueError):
         return ""
 
