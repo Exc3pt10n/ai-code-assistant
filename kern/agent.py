@@ -4322,6 +4322,7 @@ class Agent:
             self.toolbox.allow_test_removal = testschutz.entfernen_verlangt(text)
             self.toolbox.tests_vorher = {}
             self.toolbox.selbst = self.selbst   # von der App gestartet: Befehle und Internet fragen immer
+            self.toolbox.pakete_gezeigt = set()
             self.toolbox.turn_allowed = set()   # „Erlauben“ gilt für diesen Auftrag – ab dem ersten Testlauf
             pre, tests_fail = self._pretest(tid, text, None if chat_mode else self.project.detect_test_command(),
                                             tool_stats)
