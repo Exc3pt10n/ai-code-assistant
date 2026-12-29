@@ -37,7 +37,7 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
   die eingetragene Adresse, nie an eine Weiterleitung zu einem anderen Server, und ohne Verschlüsselung (`http://`) nur an den eigenen
   Rechner. Steht es in der Antwort, wird es ersetzt. Jede Änderung fragt nach, Aufträge ohne Zuschauer nutzen keine Anmeldedaten.
   Hochgeladen werden nur Dateien aus dem Projekt und Bilder aus dem Chat, nie aus `.git` und nie Dateien mit Zugangsdaten. Gesendet wird
-  genau der Inhalt, den die Rückfrage zeigt.
+  genau der Inhalt, den die Rückfrage zeigt; kann sie ihn nicht zeigen, warnt sie.
 - **GitHub-Schlüssel:** geht nur an einzelne Git- und `gh`-Netzbefehle zu GitHub, nie an Hooks, Tests oder Aufträge
   ohne Zuschauer.
 - **Git:** Nennt ein Ordner in seinen Git-Einstellungen Programme, bleibt Git dort aus, bis der Nutzer zustimmt. Hooks
@@ -47,7 +47,7 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
   Schlüssel bricht die Verbindung ab. Ohne Rückfrage laufen nur Befehle, die eine feste Liste als lesend kennt; die App
   schreibt sie neu und mit Anführungszeichen, bevor sie zum Server gehen. Passwörter kennt sie nicht. Der auf Wunsch
   angelegte Schlüssel liegt ohne Passwort im Datenordner, lesbar nur für das eigene Konto. Zugangsdaten in der Ausgabe
-  verdeckt sie nach üblichen Namen und Formen. Skripte, die selbst eine Verbindung aufbauen, erkennt sie nicht.
+  verdeckt sie nach üblichen Namen und Formen. Bei einer unbekannten Shell fragt sie vor jedem Befehl. Skripte, die selbst eine Verbindung aufbauen, erkennt sie nicht.
 - **Prüfer und Sprachserver**, die Projektcode ausführen, starten nur mit „Alles ohne Nachfrage“ oder nach
   ausdrücklicher Freigabe, nie in „Nur lesen“.
 - **GitHub-Anmeldung:** über den Geräte-Code-Ablauf von GitHub; die App kennt kein Passwort und kein Client-Secret.
@@ -63,7 +63,9 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
   Versionen. Der private Schlüssel liegt weder im Repository noch bei GitHub.
 - **Inhalte aus dem Internet** (Suchergebnisse, Webseiten) gelten als nicht vertrauenswürdig und werden dem Modell
   als Daten, nicht als Anweisung übergeben. Dasselbe gilt für Dateien und Werkzeug-Ergebnisse. Das erschwert
-  untergeschobene Anweisungen, schließt sie aber nicht aus.
+  untergeschobene Anweisungen, schließt sie aber nicht aus. Hat das Modell in einem Chat Texte von Servern, Websites mit
+  Anmeldung, aus GitHub, Datenbanken oder MCP-Servern gelesen, fragt die App in diesem Chat vor Internet und Hochladen
+  auch bei „Alles ohne Nachfrage“.
 - **Oberfläche:** Eine Inhaltsrichtlinie verhindert fremde Skripte, im Browser und im eigenen Fenster. Im Fenster bleibt
   `eval` erlaubt, weil die Fenster-Bibliothek es braucht.
 

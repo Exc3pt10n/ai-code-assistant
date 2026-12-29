@@ -25,11 +25,13 @@ from .backends import is_cloud_model
 MASKE = geheim.MASKE
 MAX_BYTES = 2_000_000
 NICHT_HINEIN = {"node_modules", ".git", "vendor", ".venv", "venv", "__pycache__"}      # was das Modell dort liest, meldet `_gelesene`
+_BINAER = re.compile(r".+\.(?:pfx|p12|kdbx?|jks|keystore)", re.I)                     # Schlüsselspeicher: darin steht kein lesbarer Text
+_SICHERUNG = re.compile(r"(?:\.(?:bak|backup|old|orig|save|sav|swp|swo|tmp|copy|kopie|\d{1,8})|~)$", re.I)
 _VORLAGE = re.compile(r"(?:^|[._-])(?:example|sample|template|dist|beispiel|vorlage|muster)(?:[._-]|$)", re.I)
 _NAME = re.compile(
     r"\.env(?:rc|[._-][\w.-]+)?|[\w-]+\.env|[\w.-]+\.tfvars(?:\.json)?|appsettings(?:\.[\w-]+)?\.json|wp-config\.php|"
     r"\.(?:npmrc|pypirc|netrc|pgpass|htpasswd|git-credentials)|_netrc|id_(?:rsa|dsa|ecdsa|ed25519)|"
-    r".+\.(?:pem|key|ppk)|"
+    r".+\.(?:pem|key|ppk|pfx|p12|kdbx?|jks|keystore|ovpn)|"
     r"(?:[\w.-]*[._-])?(?:credentials?|secrets?|zugang(?:sdaten)?|zugaenge|passw[oö]e?rt(?:er)?|passwords?|service[-_]?account|"
     r"tokens?|api[-_]?keys?)(?:[._-][\w.-]*)?\.(?:json|ya?ml|toml|ini|conf|cfg|txt|properties|xml|php)", re.I)
 _ZEILE = re.compile(r"""^[\s,{]*(?:export\s+|set\s+|-\s+)?["'$]?([\w.\-/:@]+?)["']?\s*(?:=>|[=:])\s*(.+)$""")
@@ -44,8 +46,16 @@ _NICHTS = re.compile(r"(?i)true|false|null|none|yes|no|on|off|ja|nein|an|aus|loc
 
 
 def ist_geheimdatei(rel: str) -> bool:
-    name = rel.replace("\\", "/").rsplit("/", 1)[-1]
-    return bool(_NAME.fullmatch(name) or _PFAD.search(rel.replace("\\", "/"))) and not _VORLAGE.search(name)
+    rel = rel.replace("\\", "/").rstrip(" .")
+    for _ in range(4):                                    # .env.bak, id_rsa.old~ sind so geheim wie das Original
+        name = rel.rsplit("/", 1)[-1]
+        if _NAME.fullmatch(name) or _PFAD.search(rel) or name.startswith(".") and name.endswith(".swp") and ist_geheimdatei(name[1:-4]):
+            return not _VORLAGE.search(name)
+        kurz = _SICHERUNG.sub("", rel)
+        if kurz == rel:
+            return False
+        rel = kurz
+    return False
 
 
 def _zufaellig(v: str) -> bool:
@@ -174,7 +184,7 @@ class Verdecker:
                 alt = self._stand.get(rel)
                 if alt and alt[0] == key:
                     neu[rel] = alt
-                elif st.st_size <= MAX_BYTES:
+                elif st.st_size <= MAX_BYTES and not _BINAER.fullmatch(_SICHERUNG.sub("", p.name)):
                     werte = _aus_text(p.name, _lesen(p))
                     if alt:                           # der alte Wert steht noch im Verlauf
                         werte = (werte[0] | alt[1][0], werte[1] | alt[1][1])

@@ -501,8 +501,13 @@ def test_merge_takes_only_the_confirmed_version(app, fake, uhr):
     for falsch in ({"sha": "x", "art": "merge"}, {"sha": B, "art": "../x"}):
         with pytest.raises(ValueError):
             mergen(**falsch)
-    assert len(fake.gemergt) == 1
+    with pytest.raises(ValueError, match="neuer Commit"):      # die Kachel zeigt noch den alten Stand
+        mergen()
+    assert not fake.gemergt
     fake.check(12, "success")
+    runde(app, uhr)
+    with pytest.raises(ValueError, match="noch einmal"):       # nie ohne die Rückfrage davor
+        mergen(sha=B, art="merge")
     assert mergen(sha=mergen()["sha"], art="merge") == {"gemergt": True}
     assert fake.gemergt[-1] == (PR + "/merge", {"sha": B, "merge_method": "merge"})
     assert w["ende"] == "merged" and [p["art"] for p in kachel(app)["punkte"]] == ["merged"] and not kachel(app)["mergen"]
@@ -519,6 +524,33 @@ def test_merge_that_cannot_work_does_not_ask(app, fake, pr, text):
     with pytest.raises(ValueError, match=text):
         app.beobachtung.mergen(w["id"])
     assert not fake.gemergt
+
+
+def _ziel(f): f.pr["base"] = {**f.pr["base"], "ref": "release"}
+def _rot(f): f.check(13, "failure", name="Security")
+def _laeuft(f): f.runs.append({"id": 5, "name": "Bau", "status": "queued", "conclusion": None})
+def _sperre(f): f.pr["mergeable_state"] = "blocked"
+
+
+@pytest.mark.parametrize("was", [_ziel, _rot, _laeuft, _sperre])
+def test_merge_stops_when_something_changed_after_the_question(app, fake, uhr, was):
+    fake.check(11, "success")
+    w = app.beobachtung.start("7")
+    m = app.beobachtung.mergen(w["id"])
+    was(fake)
+    with pytest.raises(ValueError, match="Nicht gemergt"):
+        app.beobachtung.mergen(w["id"], m["sha"], m["art"])
+    assert not fake.gemergt and not w["ende"]
+
+
+def test_merge_question_names_origin_and_objections(app, fake):
+    fake.check(11, "success"), fake.check(12, "skipped", name="Stil")
+    fake.runs.append({"id": 5, "name": "Bau", "status": "completed", "conclusion": "action_required"})
+    fake.reviews += [{"id": 1, "state": "CHANGES_REQUESTED", "user": {"login": "anna"}}, {"id": 2, "state": "CHANGES_REQUESTED", "user": {"login": "ben"}},
+                     {"id": 3, "state": "APPROVED", "user": {"login": "ben"}}]
+    fake.pr["mergeable_state"] = "blocked"
+    m = app.beobachtung.mergen(app.beobachtung.start("7")["id"])
+    assert (m["gruen"], m["egal"], m["offen"], m["gesperrt"], m["aenderungen"], m["autor"], m["fork"]) == (1, 1, ["Bau"], True, ["anna"], "fremd", "ich")
 
 
 # ---------------------------------------------------------------- Rote Prüfungen selbst beheben

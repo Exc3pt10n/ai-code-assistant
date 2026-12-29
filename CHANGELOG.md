@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.47.1 – 29.12.2026
+
+**Sicherheit**
+- **Neue Funktionen gehärtet:** Server (SSH), Anmeldedaten, Website-Pflege, Hochladen und Mergen wurden unabhängig auf Sicherheit geprüft und verbessert. Wer diese Funktionen nutzt, sollte aktualisieren.
+- **Server (SSH):** Die Liste der Befehle, die ohne Rückfrage lesen, ist strenger. Meldet sich dein Benutzer mit einer ungewöhnlichen Shell an, fragt AICA vor jedem Befehl. Beim Kopieren sagt die Rückfrage, wenn das Ziel eine Verknüpfung ist.
+- **Anmeldedaten:** „Immer erlauben“ gilt bei WordPress für die Schnittstelle, sonst nur noch für die eine Seite. Klingt eine Adresse danach, dass schon das Abrufen etwas ändert, warnt AICA und fragt jedes Mal.
+- **Hochladen:** Die Rückfrage zeigt den Inhalt von mehr Textdateien und warnt, wenn sie ihn nicht zeigen kann. Mehr Arten von Schlüsseldateien und deren Sicherungskopien gehen nie hoch.
+- **Website:** Die Rückfrage sagt, wenn eine Seite geplant, privat oder nicht mit dem Projekt verknüpft ist.
+- **Mergen:** Die Rückfrage nennt Autor, Zahl der Commits, Fork, übersprungene Prüfungen und verlangte Änderungen. Hat sich seit der Anzeige etwas geändert, wird nicht gemergt.
+- **Internet und Hochladen nach fremden Texten:** Hat das Modell in einem Chat etwas von einem Server, einer Website mit Anmeldung, aus GitHub, einer Datenbank oder einem MCP-Server gelesen, fragt AICA in diesem Chat vor Internet und Hochladen wieder, auch bei „Alles ohne Nachfrage“. Steht das Internet auf „Erlaubt“, fragt es nur nach Servern, Websites mit Anmeldung und Datenbanken, und dort einmal je Adresse.
+
 ## 0.47.0 – 29.12.2026
 
 **Neu**

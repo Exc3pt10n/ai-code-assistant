@@ -307,4 +307,6 @@ def test_issue_task_and_its_continuation_keep_asking(repo, tmp_path):
     assert ag.toolbox.auftrag.von_github
     be.script = ["Gern."]
     ag.run_turn("Erkläre mir preis.py")
-    assert not ag.toolbox.auftrag.von_github                    # eine neue Aufgabe ohne Issue
+    assert ag.toolbox.auftrag.von_github                        # der Text des Issues steht weiter im Chat
+    ag, _, be = lauf(root, tmp_path, ["Gern."], "Erkläre mir preis.py", web_access="fragen")
+    assert not ag.toolbox.auftrag.von_github                    # ein neuer Chat ohne Issue

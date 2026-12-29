@@ -1743,7 +1743,7 @@ function settingsPage(tab) {
     return setBlock(T("Internet-Recherche"), `<div class="set-pad">${setChoice("sWeb", st.web_access || "fragen",
         [["aus", T("Aus"), T("Das Modell arbeitet nur mit deinem Projekt.")],
           ["fragen", T("Nachfragen (empfohlen)"), T("Vor jeder Suche und jedem Seitenabruf siehst du, was abgerufen wird. Bei „Alles ohne Nachfrage“ nur bei sehr langen Angaben.")],
-          ["erlaubt", T("Erlaubt"), T("Suchen und Seiten lesen ohne Rückfrage.")]])}
+          ["erlaubt", T("Erlaubt"), T("Suchen und Seiten lesen ohne Rückfrage. Hat das Modell im selben Chat etwas von einem Server, einer Website mit Anmeldung oder aus einer Datenbank gelesen, fragt die App einmal je Adresse.")]])}
         <div class="set-help">${T("Ins Internet gehen nur Suchbegriffe und Adressen. Die formuliert das Modell; bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, sendet die App sie nicht. Adressen im lokalen Netz sind gesperrt.")}</div></div>`)
       + setBlock(T("Suchdienst"),
         setSelect("sEngine", st.web_engine || "bing", [["bing", T("Bing (Standard)")], ["google", "Google"], ["duckduckgo", "DuckDuckGo"], ["ecosia", "Ecosia"], ["aus", T("DuckDuckGo ohne Browserfenster")]],
@@ -4737,14 +4737,18 @@ async function checkMerged() {
 window.addEventListener("focus", checkMerged);
 
 // Was gemergt wird: für die Rückfrage des Modells (github_action) und den Knopf in der Kachel (beobachten.js)
-const mergeHeikel = (m) => !!((m.rot || []).length || (m.offen || []).length || !m.bekannt);
+const mergeHeikel = (m) => !!((m.rot || []).length || (m.offen || []).length || !m.bekannt || m.gesperrt || (m.aenderungen || []).length || m.workflows);
 function mergeHtml(m) {
   const pruef = !m.bekannt ? T("Die Prüfungen ließen sich nicht abrufen.")
     : (m.rot || []).length ? T`Rote Prüfungen: ${m.rot.map(klar).join(", ")}`
     : (m.offen || []).length ? T`Noch nicht fertige Prüfungen: ${m.offen.map(klar).join(", ")}`
-    : m.gruen ? T`Alle ${m.gruen} Prüfungen sind grün.` : T("Für diesen Stand gibt es keine Prüfungen.");
-  return T`<div class="explain">Zweig <code>${klar(m.head)}</code> → <code>${klar(m.base)}</code>, Stand <code>${klar(m.sha.slice(0, 7))}</code>, Art: ${klar(m.art)}. Das lässt sich nicht einfach zurücknehmen und kann eine Veröffentlichung auslösen.</div>
-          <div class="explain${mergeHeikel(m) ? " warn" : ""}">${mergeHeikel(m) ? ic("alert") : ""} ${pruef}</div>`;
+    : (m.gruen ? T`Alle ${m.gruen} Prüfungen sind grün.` : T("Für diesen Stand gibt es keine Prüfungen."))
+      + (m.egal ? " " + T`${m.egal} weitere wurden übersprungen.` : "");
+  const mehr = [m.gesperrt && T("GitHub sperrt diesen Pull-Request: Eine Pflichtprüfung oder ein Review fehlt. Mit Sonderrechten könnte er trotzdem durchgehen."),
+    (m.aenderungen || []).length && T`Änderungen verlangt: ${m.aenderungen.map(klar).join(", ")}`,
+    m.workflows && T("Der Beitrag kommt aus einem Fork und ändert Dateien unter .github. Damit kann der Autor bestimmen, was die Prüfungen tun.")].filter(Boolean);
+  return T`<div class="explain">${m.autor ? T`Von <b>${klar(m.autor)}</b>${m.commits ? T`, ${m.commits} Commits` : ""}. ` : ""}Zweig <code>${m.fork ? klar(m.fork) + ":" : ""}${klar(m.head)}</code>${m.fork ? T(" (Fork)") : ""} → <code>${klar(m.base)}</code>, Stand <code>${klar(m.sha.slice(0, 7))}</code>, Art: ${klar(m.art)}. Das lässt sich nicht einfach zurücknehmen und kann eine Veröffentlichung auslösen.</div>
+          <div class="explain${mergeHeikel(m) ? " warn" : ""}">${mergeHeikel(m) ? ic("alert") : ""} ${pruef}</div>${mehr.map((x) => `<div class="explain warn">${ic("alert")} ${x}</div>`).join("")}`;
 }
 
 // ---------- H3: Pull-Request beobachten – rote Prüfungen und neue Kommentare. Wie oft GitHub gefragt wird, entscheidet der Server

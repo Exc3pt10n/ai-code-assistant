@@ -13,6 +13,7 @@ function sshFrage(ev) {
   const was = ev.quelle
     ? T`<div style="margin-top:6px"><code>${klar(ev.quelle)}</code> (${groesse(ev.groesse)}) → <code>${klar(ev.nach)}</code></div>
       <div class="explain">${ev.ersetzt === null ? T("Dort gibt es diese Datei noch nicht.") : T`<b>Dort liegt schon eine Datei (${groesse(ev.ersetzt)}). Sie wird überschrieben.</b>`}</div>
+      ${ev.verweis ? T`<div class="explain warn">${ic("alert")} Das Ziel ist eine Verknüpfung. Geändert wird die Datei dahinter: <code>${klar(ev.verweis)}</code></div>` : ""}
       ${ev.geheim ? T`<div class="explain warn">${ic("alert")} In dieser Datei stehen wahrscheinlich Zugangsdaten.</div>` : ""}`
     : klarBox(ev.command) + (ev.riskant ? `<div class="explain warn">${ic("alert")} <b>${klar(ev.riskant.charAt(0).toUpperCase() + ev.riskant.slice(1))}.</b></div>` : "");
   return T`<div class="card-title">${ic("server")} ${kopf}</div>${was}

@@ -35,8 +35,13 @@ KLEIN = 12288                 # bis zu dieser Gedächtnisgröße gibt es das Wer
 _lock = threading.RLock()
 
 # Werkzeuge, deren Ergebnis fremder Text ist (dazu alle MCP-Werkzeuge)
-FREMDE_WERKZEUGE = {"server_run", "web_search", "web_fetch", "open_repository", "db_query", "login_request", "website_pages", "website_read", "website_edit", "github_clone", "github_read",
+FREMDE_WERKZEUGE = {"server_run", "web_search", "web_fetch", "open_repository", "db_query", "login_request", "website_pages", "website_read", "website_edit", "github_clone", "github_read", "github_issue", "github_action",
                     "view_page", "read_excel", "check_excel"}
+# Davon: Nach diesen fragt die App auch bei „Alles ohne Nachfrage“ vor Internet und Hochladen, solange der Chat läuft. Suche und Seiten
+# aus dem Internet zählen nicht (Entscheidung Sebastian 28.12.2026: Internet läuft dort ohne Rückfrage).
+RUECKFRAGE_NACH = {"server_run", "login_request", "website_pages", "website_read", "website_edit", "github_read", "github_issue", "db_query"}
+# Und davon: aus nicht öffentlichen Quellen. Danach fragt die App auch, wenn das Internet auf „Erlaubt“ steht.
+VERTRAULICH = {"server_run", "login_request", "website_pages", "website_read", "website_edit", "db_query"}
 _FREMDER_BEFEHL = re.compile(r"https?://(?!localhost|127\.0\.0\.1)|\b(curl|wget|iwr|irm|invoke-webrequest|"
                              r"invoke-restmethod)\b|(^|[\s;&|])gh\s", re.I)
 # Klingt nach Anweisung, Herunterladen oder Rechten statt nach einer Tatsache
@@ -267,6 +272,22 @@ SPEC = {"type": "function", "function": {
                                                   "delete that note"},
         "id": {"type": "integer", "description": "Optional: number of the existing note to correct"}},
         "required": ["text"]}}}
+
+
+def rueckfrage_nach(name: str) -> bool:
+    return name in RUECKFRAGE_NACH or name.startswith("mcp__") or name in plugins.namen("fremd")
+
+
+def quellen(nachrichten: list) -> set[str]:
+    """Werkzeuge im Verlauf, nach denen die App wieder fragt (rueckfrage_nach). Eine Zusammenfassung merkt sie sich in „_fremd“."""
+    out: set[str] = set()
+    for m in nachrichten:
+        namen = [str(m.get("name") or "")] if m.get("role") == "tool" else []
+        namen += [str(c.get("name") or "") for c in m.get("tool_calls") or []]
+        if m.get("role") == "user" and not m.get("_summary"):
+            namen += re.findall(r'^<tool_result name="([^"]+)">', str(m.get("content") or ""))
+        out |= {n for n in namen if rueckfrage_nach(n)} | set(m.get("_fremd") or ())
+    return out
 
 
 class ChatNotizen:

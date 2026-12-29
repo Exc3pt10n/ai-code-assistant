@@ -601,34 +601,79 @@ class GitHub:
         repo, sha = p["base"].get("repo") or {}, p["head"]["sha"]
         art = next((a for a, feld in (("merge", "allow_merge_commit"), ("squash", "allow_squash_merge"), ("rebase", "allow_rebase_merge"))
                     if repo.get(feld)), "merge")
-        rot, offen, gruen = [], [], 0
+        rot, offen, gruen, egal, bekannt = [], [], 0, 0, True
         try:
-            runs, seite = [], 1
-            while seite <= 5:
-                d, _ = self._req("GET", f"/repos/{full_name}/commits/{sha}/check-runs?per_page=100&page={seite}")
-                runs += d.get("check_runs") or []
-                if len(runs) >= (d.get("total_count") or 0) or not d.get("check_runs"):
-                    break
-                seite += 1
-            for r in runs:
-                if r.get("status") != "completed":
+            for r in self._alle_seiten(f"/repos/{full_name}/commits/{sha}/check-runs", "check_runs"):
+                if r.get("status") != "completed" or r.get("conclusion") == "action_required":
                     offen.append(r["name"])
-                elif r.get("conclusion") in ("success", "neutral", "skipped"):
+                elif r.get("conclusion") == "success":
                     gruen += 1
+                elif r.get("conclusion") in ("neutral", "skipped"):
+                    egal += 1
                 else:
                     rot.append(r["name"])
-            s, _ = self._req("GET", f"/repos/{full_name}/commits/{sha}/status")
-            for x in s.get("statuses") or []:
+            for x in self._alle_seiten(f"/repos/{full_name}/commits/{sha}/status", "statuses"):
                 if x.get("state") == "success":
                     gruen += 1
                 else:
                     (offen if x.get("state") == "pending" else rot).append(x.get("context") or "?")
-            bekannt = True
         except GitHubError:
             bekannt = False                             # ohne Recht auf die Prüfungen: sagen statt verschweigen
+        try:        # Läufe, die noch keine Prüfung angelegt haben: eingereiht oder bei einem Fork auf Freigabe wartend
+            for r in self._alle_seiten(f"/repos/{full_name}/actions/runs?head_sha={sha}", "workflow_runs"):
+                name = str(r.get("name") or "GitHub Actions")
+                if r.get("conclusion") == "action_required" or r.get("status") == "waiting" or r.get("status") != "completed" and not offen:
+                    offen.append(name)
+                elif r.get("conclusion") in ("failure", "startup_failure", "timed_out") and not rot:
+                    rot.append(name)
+        except GitHubError:
+            pass                                        # dafür braucht der Schlüssel ein eigenes Recht, viele haben es nicht
+        kopf = p["head"].get("repo")
+        von = str((kopf or {}).get("full_name") or "").split("/")[0]
+        fremd = "repo" in p["head"] and str((kopf or {}).get("full_name") or "").lower() != str(repo.get("full_name") or full_name).lower()
+        aenderungen, workflows = [], False
+        try:
+            urteil: dict[str, str] = {}                 # das letzte Urteil je Person zählt
+            for r in self._alle_seiten(f"/repos/{full_name}/pulls/{int(number)}/reviews"):
+                if r.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+                    urteil[str((r.get("user") or {}).get("login") or "?")] = r["state"]
+            aenderungen = [k for k, v in urteil.items() if v == "CHANGES_REQUESTED"]
+            if fremd:                                   # dann bestimmt der Autor mit, was die Prüfungen tun
+                workflows = any(str(f.get("filename") or "").startswith(".github/")
+                                for f in self._alle_seiten(f"/repos/{full_name}/pulls/{int(number)}/files"))
+        except GitHubError:
+            pass
         return {"state": p.get("state") or "", "merged": bool(p.get("merged") or p.get("merged_at")), "sha": sha, "head": p["head"]["ref"], "base": p["base"]["ref"], "draft": bool(p.get("draft")),
-                "konflikt": p.get("mergeable") is False, "art": art, "rot": rot, "offen": offen, "gruen": gruen,
-                "bekannt": bekannt, "commits": p.get("commits") or 0}
+                "konflikt": p.get("mergeable") is False, "art": art, "rot": rot, "offen": offen, "gruen": gruen, "egal": egal,
+                "bekannt": bekannt, "commits": p.get("commits") or 0, "gesperrt": p.get("mergeable_state") == "blocked",
+                "aenderungen": aenderungen, "autor": str((p.get("user") or {}).get("login") or ""),
+                "fork": (von or "?") if fremd else "", "workflows": workflows}
+
+    def _alle_seiten(self, pfad: str, feld: str = "", hoechstens: int = 10) -> list[dict]:
+        out: list[dict] = []
+        for seite in range(1, hoechstens + 1):
+            d, _ = self._req("GET", f"{pfad}{'&' if '?' in pfad else '?'}per_page=100" + (f"&page={seite}" if seite > 1 else ""))
+            zeilen = (d.get(feld) if isinstance(d, dict) else None) if feld else d
+            zeilen = zeilen if isinstance(zeilen, list) else []
+            out += zeilen
+            if len(zeilen) < 100:
+                break
+        return out
+
+    @staticmethod
+    def merge_abweichung(alt: dict, neu: dict) -> str:
+        """Ist seit der Rückfrage etwas anders, das der Nutzer vor dem Mergen wissen muss? Dann was, sonst „“."""
+        if neu["sha"] != alt["sha"]:
+            return sprache.t("ein neuer Commit")
+        if neu["base"] != alt["base"]:
+            return sprache.t("ein anderer Zielzweig: {0}", neu["base"])
+        if neu["state"] != "open" and alt["state"] == "open" or neu["draft"] or neu["konflikt"]:
+            return sprache.t("er ist geschlossen, ein Entwurf oder hat Konflikte")
+        if schlecht := [x for x in neu["rot"] if x not in alt["rot"]] or [x for x in neu["offen"] if x not in alt["offen"]]:
+            return sprache.t("Prüfungen: {0}", ", ".join(schlecht[:3]))
+        if neu["gesperrt"] and not alt["gesperrt"] or set(neu["aenderungen"]) - set(alt["aenderungen"]) or alt["bekannt"] and not neu["bekannt"]:
+            return sprache.t("GitHub sperrt ihn, oder jemand verlangt Änderungen")
+        return ""
 
     def kommentieren(self, full_name: str, number: int, text: str) -> str:
         d, _ = self._req("POST", f"/repos/{full_name}/issues/{int(number)}/comments", {"body": text})

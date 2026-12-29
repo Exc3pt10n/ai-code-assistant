@@ -5,9 +5,13 @@ danach in einfachen Anführungszeichen, wenn es nicht ohnehin harmlos ist. So ka
 Erlaubt ist nur, was ausdrücklich hier steht: Programm, Schalter und Art der Angaben. Ein unbekannter Schalter genügt, und die App
 fragt. Gefragt wird auch bei Dateien, in denen üblicherweise Zugangsdaten stehen, und bei Geräten (/dev), denn dort kann schon das
 Öffnen etwas auslösen.
+
+Wichtig bei neuen Schaltern: Hat ein Schalter einen freiwilligen Wert („journalctl -n“), hält das Programm das nächste Wort vielleicht
+für einen eigenen Schalter. Darum darf ein Wert nie mit „-“ beginnen, Zahlen ausgenommen.
 """
 from __future__ import annotations
 
+import posixpath
 import re
 from typing import Callable, NamedTuple
 
@@ -103,6 +107,8 @@ def _schreiben(w: Wort) -> str:
         return t
     if re.search(r"\\(?:'|\\|$)", t):
         raise Unklar("backslash")                   # deuten nicht alle Shells gleich
+    if t == "~":
+        return t
     if t.startswith("~/"):
         return "~/" + (_schreiben(Wort(t[2:])) if t[2:] else "")
     return "'" + t.replace("'", "'\"'\"'") + "'"
@@ -113,10 +119,10 @@ _PROC = re.compile(r"/proc/(?:cpuinfo|meminfo|loadavg|uptime|version|mdstat|stat
                    r"net/(?:dev|route|arp|tcp6?|udp6?|wireless)|\d+/(?:status|limits|stat|statm))")
 _SYS = re.compile(r"/sys/(?:class/(?:thermal|hwmon|net|power_supply)|devices/system/cpu)/[\w./*:-]*")
 _GEHEIM = re.compile(
-    r"(?:^|/)(?:g?shadow-?|sudoers(?:\.d(?:/.*)?)?|ssh_host_\w+_key|\.(?:bash|zsh|sh|ash|mysql|psql|python|node_repl|sqlite)_?history|"
+    r"(?:^|/)(?:g?shadow(?:[-.~][\w.~-]*)?|master\.passwd[\w.~-]*|s?pwd\.db|sudoers(?:\.d(?:/.*)?)?|ssh_host_\w+_key|\.(?:bash|zsh|sh|ash|mysql|psql|python|node_repl|sqlite)_?history|"
     r"\.ssh/(?!(?:authorized_keys|known_hosts)$).*|\.gnupg(?:/.*)?|\.aws(?:/.*)?|\.kube(?:/.*)?|\.config/gh(?:/.*)?|kubeconfig|"
     r"\.docker/config\.json|\.my\.cnf|\.mylogin\.cnf|\.pw|passwd-?\.\w+|wpa_supplicant[\w.-]*|system-connections(?:/.*)?|"
-    r"wireguard(?:/.*)?|wg\d*\.conf|\.vault[\w-]*|krb5\.keytab|environment|run/secrets/.*|local\.php|settings\.php|configuration\.php|config\.inc\.php)$", re.I)
+    r"debian\.cnf|rclone\.conf|keyrings?(?:/.*)?|\.password-store(?:/.*)?|\.netrc|\.git-credentials|\.pgpass|wireguard(?:/.*)?|wg\d*\.conf|\.vault[\w-]*|krb5\.keytab|environment|run/secrets/.*|local\.php|settings\.php|configuration\.php|config\.inc\.php)$", re.I)
 
 
 def _log(p: str) -> bool:
@@ -129,17 +135,22 @@ def _pfad(w: Wort, ort: str, inhalt: bool = True) -> None:
     p = w.text
     if not p or p.startswith("~") and not (p == "~" or p.startswith("~/")) or ".." in p.split("/") or p.startswith("-"):
         raise Unklar("path")
-    voll = re.sub(r"/(?:\./)+|/{2,}", "/", p if p.startswith(("/", "~")) else f"{ort}/{p}")
+    # „/.//proc“ und „//proc“ meinen /proc: erst ganz vereinfachen, dann prüfen
+    voll = re.sub(r"^/{2,}", "/", posixpath.normpath(p if p.startswith(("/", "~")) else f"{ort}/{p}"))
     if w.muster:
         ordner, _, name = voll.rpartition("/")
         if re.search(r"[*?]", ordner) or name[0] in "*?" and not p.startswith(("/", "~/", "./")):
             raise Unklar("pattern")                 # „*“ allein könnte einen Namen einsetzen, der wie ein Schalter aussieht
+        if inhalt and name[0] == ".":
+            raise Unklar("pattern")                 # „.*“ kann auch „..“ oder „.env“ sein
         if inhalt and not (_log(voll) or re.search(r"\.log(?:[.*?\d]|$)", name)):
             raise Unklar("pattern")
     if not inhalt:
         return
     if re.match(r"/dev(?:/|$)", voll) and voll != "/dev/null":
         raise Unklar("device")
+    if re.match(r"/inet[46]?(?:/|$)", voll):        # für gawk keine Datei, sondern eine Verbindung ins Netz
+        raise Unklar("network connection")
     if re.match(r"/proc(?:/|$)", voll) and not _PROC.fullmatch(voll) or re.match(r"/sys(?:/|$)", voll) and not _SYS.fullmatch(voll):
         raise Unklar("kernel interface")
     if _GEHEIM.search(voll) or geheimdateien.ist_geheimdatei(voll):
@@ -155,6 +166,7 @@ class P(NamedTuple):
     langwert: str = ""
     angaben: Callable[[list[Wort], set[str], str], None] | None = None
     zahl: bool = False              # „-20“
+    zahlwert: str = ""              # Schalter mit freiwilligem Wert: Nur eine Zahl dahinter gehört sicher dazu
 
 
 def _nichts(rest, _s, _o) -> None:
@@ -164,7 +176,8 @@ def _nichts(rest, _s, _o) -> None:
 
 def _dateien(rest, _s, ort) -> None:
     for w in rest:
-        _pfad(w, ort)
+        if w.text != "-":                           # die Ausgabe des Befehls davor
+            _pfad(w, ort)
 
 
 def _namen(rest, _s, ort) -> None:
@@ -267,7 +280,7 @@ PROGRAMME: dict[str, P] = {
     "vmstat": P("sdanw", angaben=_passt(r"\d{1,2}")), "sensors": P("fuAj", angaben=_nichts),
     "vcgencmd": P(angaben=_passt(r"measure_temp|measure_volts|measure_clock|get_throttled|version|arm|core")),
     "ps": P("efFlALHyT", "opuUCgG", "--forest --no-headers", "--sort --format --pid --user", _ps),
-    "pgrep": P("aflxcon", "u", angaben=_text), "top": P("bciHS", "nopuw", angaben=_top),
+    "pgrep": P("aflxcon", "u", angaben=_text), "top": P("bciHS", "nopuw", angaben=_top, zahlwert="-w"),
     # Netz
     "ss": P("tulnpaemiso460xwrH", angaben=_nichts), "netstat": P("tulnpariesW46", angaben=_nichts),
     "ifconfig": P("a", angaben=_nichts), "arp": P("na", angaben=_nichts), "route": P("n", angaben=_braucht("-n", _nichts)),
@@ -288,7 +301,7 @@ PROGRAMME: dict[str, P] = {
     # Protokolle
     "journalctl": P("xerkaqb", "unpotSUg", "--no-pager --boot --dmesg --reverse --list-boots --disk-usage --user --system --utc --no-hostname "
                     "--catalog --quiet --all --pager-end", "--since --until --unit --lines --priority --output --grep --identifier --boot --user-unit",
-                    _passt(r"[A-Z_]+=[\w.@/-]+"), True),
+                    _passt(r"[A-Z_]+=[\w.@/-]+"), True, "-n --lines"),
     "dmesg": P("TxkurtP", "lf", "--ctime --kernel --decode --nopager", "--level --facility", _nichts),
     # Pakete und Aufträge
     "apt-cache": P(angaben=_passt(r"[\w.+:-]+")), "dpkg": P("lLsS", angaben=_text), "rpm": P("qailR", angaben=_text),
@@ -307,8 +320,8 @@ _DOCKER = {
     "compose ps": P("aq", lang="--all", angaben=_passt(r"[\w.-]+")), "compose ls": P("a", angaben=_nichts),
     "compose logs": P("t", "n", "--timestamps --no-color --no-log-prefix", "--tail --since --until", _passt(r"[\w.-]+")),
 }
-_SYSTEMCTL = ("laq", "tpno", "--no-pager --all --full --user --plain --no-legend --failed --quiet",
-              "--type --state --property --lines --value --output")
+_SYSTEMCTL = ("laq", "tpno", "--no-pager --all --full --user --plain --no-legend --failed --quiet --value",
+              "--type --state --property --lines --output")
 _IP = _passt(r"show|list|ls|dev|up|get|[\w.:/@-]*[\d.:@/][\w.:/@-]*|lo|[a-z]+\d+")
 UNTER: dict[str, dict[str, P]] = {
     "systemctl": {u: P(*_SYSTEMCTL, _EINHEIT) for u in ("status", "is-active", "is-enabled", "is-failed", "list-units", "list-unit-files",
@@ -335,6 +348,22 @@ def endlos(befehl: str) -> bool:
     return bool(_ENDLOS.search(befehl)) and not re.search(r"\btimeout\s", befehl)
 
 
+_ZAHLWERT = re.compile(r"[+-]?\d+[A-Za-z]?", re.ASCII)
+
+
+def _wert(p: P, name: str, worte: list[Wort], i: int, rest: list[Wort]) -> None:
+    """Das Wort hinter einem Schalter: Ist es wirklich dessen Wert und nicht ein eigener Schalter oder eine Datei?"""
+    if i >= len(worte) or worte[i].muster:
+        raise Unklar("value missing")
+    t = worte[i].text
+    if _ZAHLWERT.fullmatch(t):
+        return
+    if t.startswith("-") or p.zahlwert and name in p.zahlwert.split():
+        raise Unklar(f"value of {name}")
+    if rest and p.angaben in (_dateien, _grep, _sed, _awk, _jq):
+        raise Unklar("option after a file")         # auf BSD enden die Schalter mit der ersten Datei, der Wert wäre dort auch eine
+
+
 def _schalter(p: P, worte: list[Wort], ort: str) -> None:
     """Jeden Schalter gegen die Liste halten; was übrig bleibt, prüft das Programm selbst."""
     lang, langwert = set(p.lang.split()), set(p.langwert.split())
@@ -356,8 +385,7 @@ def _schalter(p: P, worte: list[Wort], ort: str) -> None:
             if gleich and name in langwert or not gleich and name in lang:
                 da.add(name)
             elif not gleich and name in langwert:
-                if i >= len(worte) or worte[i].muster:
-                    raise Unklar("value missing")
+                _wert(p, name, worte, i, rest)
                 da.add(name)
                 i += 1
             else:
@@ -369,15 +397,12 @@ def _schalter(p: P, worte: list[Wort], ort: str) -> None:
             if c in p.wert:
                 da.add("-" + c)
                 if k == len(t) - 1:
-                    if i >= len(worte) or worte[i].muster:
-                        raise Unklar("value missing")
+                    _wert(p, "-" + c, worte, i, rest)
                     i += 1
                 break
             if c not in p.kurz:
                 raise Unklar(f"option -{c}")
             da.add("-" + c)
-    if any(w.text == "-" for w in rest):
-        rest = [w for w in rest if w.text != "-"]
     if p.angaben:
         p.angaben(rest, da, ort)
 
@@ -409,7 +434,7 @@ def _ip(worte: list[Wort]) -> None:
         raise Unklar("ip")
 
 
-def _pruefe(worte: list[Wort], ort: str, zusatz: dict[str, tuple[str, ...]]) -> None:
+def _pruefe(worte: list[Wort], ort: str, zusatz: dict[str, tuple[str, ...]], system: str) -> None:
     name, rest = worte[0].text, worte[1:]
     if worte[0].muster:
         raise Unklar("program")
@@ -430,7 +455,7 @@ def _pruefe(worte: list[Wort], ort: str, zusatz: dict[str, tuple[str, ...]]) -> 
         return _ip(rest)
     if name == "ps" and texte and re.fullmatch(r"-aux[wf]*", texte[0]):       # die Schreibweise ist verbreitet und meint „ps aux“
         return _schalter(PROGRAMME["ps"], rest[1:], ort)
-    if name == "ps" and any(re.search(r"env", t, re.I) for t in texte):
+    if name == "ps" and (any(re.search(r"env", t, re.I) for t in texte) or "BSD" in system and any(re.match(r"-\w*e", t) for t in texte)):
         raise Unklar("environment")
     if name == "command":
         if len(rest) == 2 and texte[0] == "-v" and re.fullmatch(r"[\w.+-]+", texte[1], re.ASCII):
@@ -459,7 +484,7 @@ def _pruefe(worte: list[Wort], ort: str, zusatz: dict[str, tuple[str, ...]]) -> 
     _schalter(PROGRAMME[name], rest, ort)
 
 
-def pruefen(befehl: str, zusatz: dict[str, tuple[str, ...]] | None = None) -> str:
+def pruefen(befehl: str, zusatz: dict[str, tuple[str, ...]] | None = None, system: str = "Linux") -> str:
     """Der Befehl, wie er zum Server geht, wenn er sicher nur liest; sonst Unklar mit dem Grund (englisch, fürs Modell)."""
     befehl = str(befehl).strip()
     if len(befehl) > MAX or re.search(r"[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]", befehl):
@@ -470,9 +495,11 @@ def pruefen(befehl: str, zusatz: dict[str, tuple[str, ...]] | None = None) -> st
             # nur am Anfang und mit &&: Sonst stünde nicht fest, in welchem Ordner der Rest läuft
             if nr or len(teile) < 2 or teile[1][0] != "&&" or len(worte) != 2 or worte[1].muster or not re.match(r"/|~/|~$", worte[1].text):
                 raise Unklar("cd")
+            if any(t not in ("&&", "|") for t, _, _ in teile[1:]):
+                raise Unklar("; or || after cd")      # gibt es den Ordner nicht, liefe der Rest woanders
             _pfad(worte[1], ort, False)
             ort = worte[1].text.rstrip("/")
         else:
-            _pruefe(worte, ort, zusatz or {})
+            _pruefe(worte, ort, zusatz or {}, system)
         out.append((f" {trenner} " if trenner not in ("", ";") else "; " if trenner else "") + " ".join(map(_schreiben, worte)) + um)
     return "".join(out)
