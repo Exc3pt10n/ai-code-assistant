@@ -2311,5 +2311,9 @@
  "er ist geschlossen, ein Entwurf oder hat Konflikte": "it is closed, a draft or has conflicts",
  "Prüfungen: {0}": "checks: {0}",
  "GitHub sperrt ihn, oder jemand verlangt Änderungen": "GitHub blocks it, or someone requests changes",
- "In diesem Chat stehen Texte von anderen, und der Befehl geht mit {0} ins Internet. Schon die Adresse kann Daten hinaustragen.": "This chat contains text by others, and the command goes to the internet with {0}. The address alone can carry data out."
+ "In diesem Chat stehen Texte von anderen, und der Befehl geht mit {0} ins Internet. Schon die Adresse kann Daten hinaustragen.": "This chat contains text by others, and the command goes to the internet with {0}. The address alone can carry data out.",
+ "Die gespeicherten Server lassen sich nicht lesen: {0}": "The saved servers cannot be read: {0}",
+ "Die gespeicherten Datenbanken lassen sich nicht lesen: {0}": "The saved databases cannot be read: {0}",
+ "Die verknüpften Seiten lassen sich nicht lesen: {0}": "The linked pages cannot be read: {0}",
+ "Den Ordner {0} gibt es auf dem Server nicht.": "The folder {0} does not exist on the server."
 }

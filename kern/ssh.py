@@ -40,6 +40,8 @@ UNIX = ("Linux", "Darwin", "FreeBSD", "OpenBSD", "NetBSD")
 SHELLS = ("sh", "bash", "dash", "ash", "zsh", "ksh", "mksh")
 _ALGORITHMEN = "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256"
 
+_lock = threading.RLock()
+
 
 class SshError(Exception):
     pass
@@ -83,10 +85,15 @@ def _norm(e: dict) -> dict:
             "system": str(e.get("system") or "") if hostkey else "", "shell": clean_name(e.get("shell")) if hostkey else ""}
 
 
-def load() -> list[dict]:
+def load(streng: bool = False) -> list[dict]:
+    """streng: vor dem Ändern. Eine unlesbare Datei gilt dann als Fehler und nicht als leer, sonst gingen alle Server verloren."""
     try:
         d = json.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as e:
+        if streng:
+            raise ValueError(sprache.t("Die gespeicherten Server lassen sich nicht lesen: {0}", _file())) from e
         return []
     out = []
     for e in d if isinstance(d, list) else []:
@@ -119,7 +126,12 @@ def upsert(entry: dict) -> dict:
     """Eintrag speichern. Der bestätigte Schlüssel des Servers bleibt nur bei gleicher Adresse gültig; von der Oberfläche kommt er nie."""
     neu = _norm({**entry, "hostkey": "", "system": "", "shell": ""})
     alt_name = clean_name(entry.get("old_name")) or neu["name"]
-    da = load()
+    with _lock:
+        return _einsetzen(entry, neu, alt_name)
+
+
+def _einsetzen(entry: dict, neu: dict, alt_name: str) -> dict:
+    da = load(streng=True)
     alt = next((e for e in da if _gleich(e["name"], alt_name)), None)
     if any(_gleich(e["name"], neu["name"]) and e is not alt for e in da) or alt and not entry.get("old_name"):
         raise ValueError(sprache.t("Es gibt schon einen Server mit dem Namen „{0}“.", neu["name"]))
@@ -134,7 +146,8 @@ def upsert(entry: dict) -> dict:
 
 
 def _aendern(name: str, **werte) -> None:
-    save([{**e, **werte} if _gleich(e["name"], name) else e for e in load()])
+    with _lock:
+        save([{**e, **werte} if _gleich(e["name"], name) else e for e in load(streng=True)])
 
 
 def set_enabled(name: str, on: bool) -> None:
@@ -142,7 +155,8 @@ def set_enabled(name: str, on: bool) -> None:
 
 
 def remove(name: str) -> None:
-    save([e for e in load() if not _gleich(e["name"], name)])
+    with _lock:
+        save([e for e in load(streng=True) if not _gleich(e["name"], name)])
 
 
 def eintrag(name: str) -> dict:
@@ -510,8 +524,9 @@ def vorhanden(e: dict, ziel: str, stop=None) -> str:
     return "" if t == "neu" else t
 
 
-def kopieren(e: dict, quelle: Path, ziel: str, zeit: float = ZEIT_MAX, stop=None) -> None:
-    """Datei erst vollständig neben das Ziel legen und prüfen, dann übernehmen. Eine vorhandene behält Besitzer und Rechte."""
+def kopieren(e: dict, quelle: Path, ziel: str, zeit: float = ZEIT_MAX, stop=None, vertraulich: bool = False) -> None:
+    """Datei erst vollständig neben das Ziel legen und prüfen, dann übernehmen. Eine vorhandene behält Besitzer und Rechte.
+    vertraulich: Eine neue Datei darf auf dem Server nur der angemeldete Benutzer lesen."""
     with tempfile.TemporaryFile() as f:             # fester Stand: Ändert sich die Datei währenddessen, stimmt die Prüfsumme trotzdem
         summe = hashlib.sha256()
         with open(quelle, "rb") as h:
@@ -520,13 +535,15 @@ def kopieren(e: dict, quelle: Path, ziel: str, zeit: float = ZEIT_MAX, stop=None
                 f.write(stueck)
         groesse = f.tell()
         f.seek(0)
-        z, t = _q(ziel), _q(f"{ziel}.aica-{os.urandom(4).hex()}")
-        skript = (f"umask 077; cat > {t} && [ \"$(wc -c < {t} | tr -d ' ')\" = {groesse} ] && "
+        z, t, o = _q(ziel), _q(f"{ziel}.aica-{os.urandom(4).hex()}"), _q(posixpath.dirname(ziel) or "/")
+        skript = (f"[ -d {o} ] || {{ echo ordner fehlt; exit 3; }}; umask 077; cat > {t} && [ \"$(wc -c < {t} | tr -d ' ')\" = {groesse} ] && "
                   f"{{ ! command -v sha256sum >/dev/null 2>&1 || [ \"$(sha256sum < {t} | cut -c1-64)\" = {summe.hexdigest()} ]; }} && "
-                  f"if [ -e {z} ]; then cat {t} > {z} && rm -f {t}; else chmod 644 {t} && mv {t} {z}; fi || {{ rm -f {t}; exit 1; }}")
+                  f"if [ -e {z} ]; then cat {t} > {z} && rm -f {t}; else chmod {600 if vertraulich else 644} {t} && mv {t} {z}; fi || {{ rm -f {t} 2>/dev/null; exit 1; }}")
         r = ausfuehren(e, skript, zeit, stop, eingabe=f)
     if r.status:
         raise SshError(sprache.t("abgebrochen") if r.status == "stopp" else sprache.t("Zeitlimit {0} s überschritten", int(zeit)))
+    if r.code == 3 and "ordner fehlt" in r.aus:
+        raise SshError(sprache.t("Den Ordner {0} gibt es auf dem Server nicht.", posixpath.dirname(ziel) or "/"))
     if r.code:
         raise SshError(sprache.t("Kopieren fehlgeschlagen: {0}", verdecken(r.fehler.strip())[:300] or f"Exit {r.code}"))
 

@@ -6263,7 +6263,7 @@ class Agent:
             seiten = website.merkzettel(self.project.root)["pages"]
             if seiten and all((p.get("url"), p["ref"]) in box.website_gelesen for p in seiten):
                 website.abgeglichen(self.project.root)
-        except OSError as e:
+        except (OSError, website.ZugangFehler) as e:
             protokoll.error("Stand der Website merken", e)
 
     def _wirkung(self, was: str) -> str:

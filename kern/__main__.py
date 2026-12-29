@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -64,6 +65,7 @@ def _schutz_aufraeumen():
 def _cleanup(app: App | None):
     """Vor dem Beenden: Programme beenden, die das Modell gestartet hat (A2), und das Modell entladen."""
     from . import backends, programme, protokoll
+    helfer = programme.helfer_beenden()
     try:
         programme.stop_everything()
     except Exception:  # noqa: BLE001 – das Entladen soll trotzdem laufen
@@ -73,6 +75,7 @@ def _cleanup(app: App | None):
         gone = backends.unload_used()
         if gone:
             protokoll.LOG.info("Beim Schließen entladen: %s", ", ".join(gone))
+    helfer.join(8)
 
 
 def _quit(app: App | None = None):
@@ -92,6 +95,32 @@ def _quit(app: App | None = None):
         _cleanup(app)
     finally:
         os._exit(0)
+
+
+def _signale(app: App) -> None:
+    """Linux und macOS: Beim Abmelden, Herunterfahren und Schließen des Terminals beendet das System die App mit SIGTERM oder SIGHUP.
+    Ohne das hier wäre sie sofort weg, und ein laufender Container der Testumgebung oder ein geladenes Modell bliebe zurück."""
+    if os.name == "nt":
+        return
+    codes = [s for s in (signal.SIGTERM, signal.SIGHUP) if signal.getsignal(s) is signal.SIG_DFL]       # nohup schaltet SIGHUP ab, das bleibt so
+    if not codes:
+        return
+    lesen, schreiben = os.pipe()
+    os.set_blocking(schreiben, False)
+
+    def warten():
+        while True:
+            try:
+                if os.read(lesen, 1)[0] in codes:
+                    _quit(app)
+            except (OSError, IndexError):
+                return
+    # Das Fenster hält den Hauptthread fest, dort kommt eine Python-Funktion vielleicht nie dran. Die Nummer des Signals schreibt
+    # Python dagegen sofort in die Leitung.
+    signal.set_wakeup_fd(schreiben, warn_on_full_buffer=False)
+    for s in codes:
+        signal.signal(s, lambda *_: None)
+    threading.Thread(target=warten, daemon=True).start()
 
 
 def _exit_when_window_closed(app: App):
@@ -196,6 +225,7 @@ def main(argv=None):
     protokoll.setup()                       # Fehler aus allen Threads landen im Fehlerprotokoll (R2)
     protokoll.LOG.info("Start AI Code Assistant %s", __version__)
     app = App()
+    _signale(app)
     httpd = serve(app, args.port)
     base = f"http://127.0.0.1:{httpd.server_address[1]}/"
     url = f"{base}?token={app.token}"        # ohne Zugang liefert der Server nichts aus
@@ -223,8 +253,7 @@ def main(argv=None):
             while True:
                 time.sleep(3600)
         except KeyboardInterrupt:
-            app.geplant.beenden()
-            return
+            _quit(app)
 
     if not args.browser:
         try:

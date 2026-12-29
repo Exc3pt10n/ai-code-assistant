@@ -179,7 +179,7 @@ def pruefungen(gh, full: str, sha: str) -> list[dict]:
         return []
     out = []
     try:
-        runs = _check_runs(gh, full, sha)
+        runs = gh.ohne_abgeloeste(full, sha, _check_runs(gh, full, sha))
     except github.RateLimited:
         raise
     except github.GitHubError as e:

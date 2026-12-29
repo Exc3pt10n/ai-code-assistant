@@ -603,7 +603,7 @@ class GitHub:
                     if repo.get(feld)), "merge")
         rot, offen, gruen, egal, bekannt = [], [], 0, 0, True
         try:
-            for r in self._alle_seiten(f"/repos/{full_name}/commits/{sha}/check-runs", "check_runs"):
+            for r in self.ohne_abgeloeste(full_name, sha, self._alle_seiten(f"/repos/{full_name}/commits/{sha}/check-runs", "check_runs")):
                 if r.get("status") != "completed" or r.get("conclusion") == "action_required":
                     offen.append(r["name"])
                 elif r.get("conclusion") == "success":
@@ -620,7 +620,11 @@ class GitHub:
         except GitHubError:
             bekannt = False                             # ohne Recht auf die Prüfungen: sagen statt verschweigen
         try:        # Läufe, die noch keine Prüfung angelegt haben: eingereiht oder bei einem Fork auf Freigabe wartend
-            for r in self._alle_seiten(f"/repos/{full_name}/actions/runs?head_sha={sha}", "workflow_runs"):
+            laeufe = self._alle_seiten(f"/repos/{full_name}/actions/runs?head_sha={sha}", "workflow_runs")
+            alt = self._abgeloest(laeufe)
+            for r in laeufe:
+                if r.get("check_suite_id") in alt:
+                    continue
                 name = str(r.get("name") or "GitHub Actions")
                 if r.get("conclusion") == "action_required" or r.get("status") == "waiting" or r.get("status") != "completed" and not offen:
                     offen.append(name)
@@ -648,6 +652,31 @@ class GitHub:
                 "bekannt": bekannt, "commits": p.get("commits") or 0, "gesperrt": p.get("mergeable_state") == "blocked",
                 "aenderungen": aenderungen, "autor": str((p.get("user") or {}).get("login") or ""),
                 "fork": (von or "?") if fremd else "", "workflows": workflows}
+
+    @staticmethod
+    def _abgeloest(laeufe: list[dict]) -> set:
+        """Kennungen der Läufe, nach denen derselbe Workflow zum selben Commit noch einmal lief (check_suite_id)."""
+        neueste: dict[tuple, dict] = {}
+        for r in laeufe:
+            k = (r.get("workflow_id"), r.get("event"))
+            if r.get("workflow_id") and r.get("conclusion") not in ("cancelled", "skipped") and int(r.get("id") or 0) > int(neueste.get(k, {}).get("id") or 0):
+                neueste[k] = r
+        return {r["check_suite_id"] for r in laeufe if r.get("check_suite_id") and r.get("conclusion") != "action_required"
+                and int(r.get("id") or 0) < int(neueste.get((r.get("workflow_id"), r.get("event")), {}).get("id") or 0)}
+
+    def ohne_abgeloeste(self, full_name: str, sha: str, pruefungen: list[dict]) -> list[dict]:
+        """Startet jemand einen roten Workflow von Hand neu, nennt GitHub beide Ergebnisse. Es zählt nur das letzte, sonst bliebe der
+        Pull-Request rot. Nachgefragt wird nur, wenn es eine rote Prüfung mit gleichem Namen mehrfach gibt."""
+        namen = [r.get("name") for r in pruefungen]
+        if not any(r.get("conclusion") in ("failure", "timed_out", "startup_failure", "cancelled") and namen.count(r.get("name")) > 1 for r in pruefungen):
+            return pruefungen
+        try:
+            alt = self._abgeloest(self._alle_seiten(f"/repos/{full_name}/actions/runs?head_sha={sha}", "workflow_runs"))
+        except RateLimited:
+            raise
+        except GitHubError:
+            return pruefungen
+        return [r for r in pruefungen if (r.get("check_suite") or {}).get("id") not in alt]
 
     def _alle_seiten(self, pfad: str, feld: str = "", hoechstens: int = 10) -> list[dict]:
         out: list[dict] = []

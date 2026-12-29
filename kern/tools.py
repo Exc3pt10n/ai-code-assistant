@@ -2575,10 +2575,11 @@ class Toolbox:
                 return ToolResult(f"Error: {ziel} exists on the server and is not a file.", sprache.t("Am Ziel liegt schon etwas anderes"), ok=False)
             verweis = ssh.verweist(e, ziel, self.should_stop)
             rel = p.name if paket else self.project.rel(p)
+            vertraulich = geheimdateien.ist_geheimdatei(rel) or ".git" in rel.lower().split("/")
             if refused := self._server_fragen(e, {"quelle": rel, "verweis": verweis, "nach": ziel, "groesse": groesse, "ersetzt": int(da) if da else None,
-                                                  "geheim": geheimdateien.ist_geheimdatei(rel) or ".git" in rel.lower().split("/")}):
+                                                  "geheim": vertraulich}):
                 return refused
-            ssh.kopieren(e, p, ziel, stop=self.should_stop)
+            ssh.kopieren(e, p, ziel, stop=self.should_stop, vertraulich=vertraulich)
         except ssh.SshError as x:
             return ToolResult(f"Error: {x}\nThe file was not copied.", str(x)[:200], ok=False)
         return ToolResult(f"Copied {path} to {ziel} on {e['name']} ({groesse} bytes, checked)." + (" The old file was replaced." if da else ""),

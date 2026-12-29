@@ -2,6 +2,16 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.47.3 – December 29, 2026
+
+**Fixed**
+- **Nothing is left running when you quit:** MCP servers that do not notice the end of AICA kept running. AICA now stops them, and the language servers too, also when it restarts after an update.
+- **Linux and macOS:** when you log out, shut down or close the terminal, AICA now cleans up just as it does when you close the window. Until now, the container of the Linux test environment, for example, stayed around for a while.
+- **Servers, databases and linked web pages:** if the saved list could not be read, the next entry overwrote it and all others were gone. Now AICA reports the error and leaves the file as it is.
+- **Copying a file to a server:** a new file with credentials can now only be read by your user there. If the target folder does not exist, AICA says so clearly.
+- **Watching and merging pull requests:** if you restarted a red check on GitHub and it turned green, only the new result counts. Until now, the pull request stayed red in AICA.
+- **Updating the website:** AICA did not find the version in `pyproject.toml` and `Cargo.toml` if a list came before it, for example the authors.
+
 ## 0.47.2 – December 29, 2026
 
 **Security**

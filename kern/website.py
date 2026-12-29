@@ -44,10 +44,15 @@ def _file() -> Path:
     return data_dir() / "websites.json"
 
 
-def _alle() -> dict:
+def _alle(streng: bool = False) -> dict:
+    """streng: vor dem Ändern. Eine unlesbare Datei gilt dann als Fehler und nicht als leer, sonst gingen alle Verknüpfungen verloren."""
     try:
         d = json.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        if streng:
+            raise ZugangFehler(sprache.t("Die verknüpften Seiten lassen sich nicht lesen: {0}", _file())) from e
         return {}
     return d if isinstance(d, dict) else {}
 
@@ -67,7 +72,7 @@ def merkzettel(root) -> dict:
 
 def _merken(root, zettel: dict) -> None:
     with _lock:
-        d = _alle()
+        d = _alle(streng=True)
         if zettel["pages"]:
             d[_key(root)] = zettel
         else:
@@ -156,7 +161,7 @@ def _fassung(root) -> str:
         if isinstance(d, dict) and isinstance(d.get("version"), str) and re.match(r"\d", d["version"]):
             return d["version"].strip()[:40]
     for name in ("pyproject.toml", "Cargo.toml"):
-        if m := re.search(r"^\[(?:project|tool\.poetry|package|workspace\.package)\][^\[]*?^version\s*=\s*[\"']([^\"']+)", _text(root, name), re.M | re.S):
+        if m := re.search(r"^\[(?:project|tool\.poetry|package|workspace\.package)\](?:(?!^\[).)*?^version\s*=\s*[\"']([^\"']+)", _text(root, name), re.M | re.S):
             return m[1].strip()[:40]
     try:
         oben = sorted(root.iterdir())[:400]
