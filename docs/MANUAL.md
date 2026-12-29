@@ -22,7 +22,7 @@ Without a suitable graphics card you can use an Ollama cloud model (its name end
 leaves your computer (see “Privacy”).
 Optional, only for the respective language: Git, Node.js, .NET SDK, PHP. **Settings → Programming languages** shows what is missing.
 Under “Set up tools” the app downloads it for you after you agree, without administrator rights. It also shows the command to install it yourself.
-If there is a newer version of a tool downloaded this way, it appears there under “Newer versions” and can be renewed with one click.
+If there is a newer version of a tool downloaded this way, it appears there under “Newer versions” and can be renewed with one click. If a program from the old version is still running, AICA only deletes that version on a later start.
 
 ## Installation (Windows 10/11)
 

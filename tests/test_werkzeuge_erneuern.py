@@ -135,6 +135,46 @@ def test_gesperrter_ordner(b, monkeypatch):
     assert "benutzt" in r[0]["text"] and (p / "inhalt").read_text() == "alt"
 
 
+def test_laufendem_programm_nichts_wegnehmen(b, monkeypatch):
+    p = _da(b, "node", "Node.js v22.1.0")
+    (p / "node.exe").write_text("läuft")
+    echt, laeuft = Path.open, [True]
+
+    def oeffnen(self, mode="r", *a, **k):
+        if laeuft[0] and self.name == "node.exe" and mode == "r+b":
+            raise PermissionError("läuft")
+        return echt(self, mode, *a, **k)
+    monkeypatch.setattr(Path, "open", oeffnen)
+    _lader(monkeypatch, "node", "Node.js v24.12.0")
+    for n in (1, 2):                              # auch ein zweites Mal, solange die erste noch liegt
+        assert w.install(["node"], log=lambda m: None, neu=True)[0]["ok"]
+        (p / "node.exe").write_text("läuft")
+        assert len(list(b.glob("node.*.weg"))) == n
+    w.aufraeumen()
+    assert (b / "node.0.weg/inhalt").read_text() == "alt" and (p / "inhalt").read_text() == "neu"
+    laeuft[0] = False
+    w.aufraeumen()
+    assert sorted(x.name for x in b.iterdir()) == ["fassungen.json", "node"]
+
+
+def test_abgeloeste_kommt_nicht_zurueck(b, monkeypatch):
+    p = _da(b, "node", "Node.js v22.1.0")
+    _lader(monkeypatch, "node", "Node.js v24.12.0")
+    echt = w._tauschen
+
+    def klemmt(von, nach):
+        if nach.suffix == ".weg":
+            raise PermissionError("in Benutzung")
+        echt(von, nach)
+    monkeypatch.setattr(w, "_tauschen", klemmt)
+    assert w.install(["node"], log=lambda m: None, neu=True)[0]["ok"] and (b / "node.alt").is_dir()
+    w.aufraeumen()
+    assert (p / "inhalt").read_text() == "neu"
+    monkeypatch.setattr(w, "_tauschen", echt)
+    w.aufraeumen()
+    assert (p / "inhalt").read_text() == "neu" and not (b / "node.alt").exists()
+
+
 def test_selbst_installierte_werkzeuge_nie(b):
     r = w.install(["git"], log=lambda m: None, neu=True)
     assert not r[0]["ok"] and "nicht selbst geladen" in r[0]["text"] and not list(b.iterdir())

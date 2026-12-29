@@ -23,7 +23,7 @@ dann verlässt dein Code allerdings den Rechner (siehe „Datenschutz“).
 Optional, nur für die jeweilige Sprache: Git, Node.js, .NET SDK, PHP. Was fehlt, zeigt
 **Einstellungen → Programmiersprachen**. Unter „Werkzeuge einrichten“ lädt die App es dort nach deiner Zustimmung selbst,
 ohne Administratorrechte. Den Befehl zum selbst Installieren zeigt sie auch. Gibt es zu einem so geladenen Werkzeug eine neuere
-Fassung, steht sie dort unter „Neuere Fassungen“ und lässt sich mit einem Klick erneuern.
+Fassung, steht sie dort unter „Neuere Fassungen“ und lässt sich mit einem Klick erneuern. Läuft gerade noch ein Programm aus der alten Fassung, löscht AICA sie erst bei einem späteren Start.
 
 ## Installation (Windows 10/11)
 

@@ -92,11 +92,25 @@ jobs:
           print("ALT", w.veraltet())
           assert set(ids) >= {"node", "sprachserver", "git", "csharp-ls", "abapunit"}, ids
           subprocess.run([str(w.base() / "python/tools/python.exe"), "-m", "pip", "install", "-q", "--no-deps", "colorama"], check=True)
-          node = subprocess.Popen([str(w.base() / "node/node.exe"), "-e", "setTimeout(() => {}, 1e8)"])
+          warte = [str(w.base() / "node/node.exe"), "-e", "setTimeout(() => {}, 1e8)"]
+          # ein Programm arbeitet in dem Ordner: Windows lässt ihn nicht umbenennen, die alte Fassung bleibt
+          node = subprocess.Popen(warte, cwd=w.base() / "node")
           r = w.install(["node"], neu=True)
           print("GESPERRT", r)
           assert not r[0]["ok"] and (w.base() / "node/node.exe").exists() and w._gemerkt()["node"] == "18.0.0"
           node.kill(); node.wait()
+          # ein Programm läuft nur daraus: Es läuft weiter und behält alle seine Dateien
+          def dateien(d): return sorted(str(p.relative_to(d)) for p in d.rglob("*"))
+          vorher = dateien(w.base() / "node")
+          node = subprocess.Popen(warte)
+          r = w.install(["node"], neu=True)
+          print("LAEUFT", r, [p.name for p in w.base().iterdir()])
+          assert r[0]["ok"] and node.poll() is None and dateien(w.base() / "node.0.weg") == vorher
+          w.aufraeumen()
+          assert dateien(w.base() / "node.0.weg") == vorher
+          node.kill(); node.wait()
+          w.aufraeumen()
+          assert not (w.base() / "node.0.weg").exists()
           res = w.install([*dict.fromkeys([*ids, "python"])], neu=True)
           for x in res: print("ERNEUERT", json.dumps(x, ensure_ascii=False))
           assert all(x["ok"] for x in res)

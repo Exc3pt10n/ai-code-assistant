@@ -530,6 +530,7 @@ ORDNER = {"node": "node", "sprachserver": "npm", "python": "python", "php": "php
           "csharp-ls": "dotnet-tools"}
 # Eigene Skripte und Pakete des Nutzers überleben nur innerhalb derselben Reihe (3.14, 8.4 …)
 MIT_REIHE = ("python", "php", "dotnet")
+FERTIG = "abgeloest"                            # Datei in einer alten Fassung, die sich noch nicht umbenennen ließ
 
 
 def _plugin_bausteine() -> dict:
@@ -653,7 +654,7 @@ def _eigenes(cid: str, alt: Path, neu: Path) -> None:
 
 
 def _tauschen(von: Path, nach: Path) -> None:
-    """Umbenennen; unter Windows geht das erst, wenn kein Programm mehr aus dem Ordner läuft."""
+    """Umbenennen; unter Windows geht das erst, wenn kein Programm mehr in dem Ordner arbeitet."""
     for i in range(10):
         try:
             von.rename(nach)
@@ -664,14 +665,40 @@ def _tauschen(von: Path, nach: Path) -> None:
             time.sleep(0.3)
 
 
+def _loeschen(weg: Path) -> None:
+    """Abgelöste Fassung löschen. Läuft noch ein Programm daraus, bleibt sie ganz, bis die App wieder startet: Windows sperrt nur
+    das Programm selbst, den Rest nähme man ihm im Betrieb weg."""
+    try:
+        for exe in weg.rglob("*.exe"):
+            with exe.open("r+b"):               # geht bei einem laufenden Programm nicht
+                pass
+    except OSError:
+        return
+    shutil.rmtree(weg, ignore_errors=True)
+
+
+def _abloesen(alt: Path) -> None:
+    """Die neue Fassung ist geprüft: Die alte heißt ab jetzt .weg, denn .alt steht für ein Erneuern, das nicht fertig wurde."""
+    weg = next(w for i in range(1000) if not (w := alt.with_suffix(f".{i}.weg")).exists())
+    try:
+        _tauschen(alt, weg)
+    except OSError:
+        (alt / FERTIG).touch()                  # sonst käme sie beim nächsten Start zurück
+        return
+    _loeschen(weg)
+
+
 def aufraeumen() -> None:
     """Beim Start: Brach ein Erneuern mittendrin ab, kommt die alte Fassung zurück. Reste verschwinden."""
     if not base().is_dir():
         return
     for p in base().glob("*.weg"):
-        shutil.rmtree(p, ignore_errors=True)
+        _loeschen(p)
     for alt in base().glob("*.alt"):
         try:
+            if (alt / FERTIG).exists():
+                _abloesen(alt)
+                continue
             shutil.rmtree(alt.with_suffix(""), ignore_errors=True)
             _tauschen(alt, alt.with_suffix(""))
         except OSError:
@@ -681,13 +708,14 @@ def aufraeumen() -> None:
 def erneuern(cid: str, log=print, progress=None) -> str:
     """Neue Fassung laden und prüfen. Die alte verschwindet erst, wenn die neue startet; bei jedem Fehler kommt sie zurück."""
     ziel = _ordner(cid)
-    alt, weg = ziel.with_name(ziel.name + ".alt"), ziel.with_name(ziel.name + ".weg")
+    alt = ziel.with_name(ziel.name + ".alt")
     if not ziel.is_dir():
         raise ToolError(sprache.t("Dieses Werkzeug hat die App nicht selbst geladen."))
     from . import sprachserver
     sprachserver.close_all()                    # die laufen womöglich aus genau diesem Ordner
-    shutil.rmtree(weg, ignore_errors=True)
     try:
+        if (alt / FERTIG).exists():
+            _abloesen(alt)
         _tauschen(ziel, alt)
     except OSError:
         raise ToolError(sprache.t("Das Werkzeug wird gerade benutzt. Beende laufende Programme und MCP-Server und versuche es noch einmal.")) from None
@@ -707,10 +735,9 @@ def erneuern(cid: str, log=print, progress=None) -> str:
         raise
     merken(cid, text)
     try:
-        _tauschen(alt, weg)                     # .alt steht immer für ein Erneuern, das nicht fertig wurde
-        shutil.rmtree(weg, ignore_errors=True)
-    except OSError:
-        shutil.rmtree(alt, ignore_errors=True)
+        _abloesen(alt)
+    except OSError as e:
+        log(str(e))
     return text
 
 
