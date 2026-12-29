@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.42.5 – 29.12.2026
+
+**Sicherheit**
+- **Bausteine bleiben aktuell:** Das Projekt führt jetzt eine Liste aller festen Fassungen, vom mitgelieferten Python bis zu den Werkzeugen, die AICA nachlädt. GitHub sucht jede Woche nach neuen Fassungen und schlägt sie zwei Wochen nach Erscheinen als Pull-Request vor, wichtige Korrekturen sofort. Zusammengeführt wird nichts von selbst.
+
 ## 0.42.4 – 29.12.2026
 
 **Behoben**

@@ -1,0 +1,69 @@
+# Sucht jeden Montag neue Fassungen der festen Bausteine (.github/bausteine.json) und öffnet dafür einen Pull-Request.
+# Regeln stehen in .github/scripts/bausteine.py. Zusammengeführt wird nie von selbst.
+# Pull-Requests aus einem Workflow starten von allein keine Tests, deshalb startet der letzte Schritt beide Testreihen.
+name: Bausteine
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bausteine
+
+jobs:
+  erneuern:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write          # nur für den Zweig bausteine/neu
+      pull-requests: write
+      actions: write           # Testreihen starten
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ZWEIG: bausteine/neu
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.14"
+
+      - name: Werkzeug für die Sperrlisten
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r .github/uv.lock
+
+      - name: Suchen und erneuern
+        run: python .github/scripts/bausteine.py --erneuern "$RUNNER_TEMP/text.md"
+
+      - name: Pull-Request öffnen
+        run: |
+          set -euo pipefail
+          if [ ! -s "$RUNNER_TEMP/text.md" ]; then exit 0; fi
+          bot="41898282+github-actions[bot]@users.noreply.github.com"
+          offen="$(gh pr list --head "$ZWEIG" --base main --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$offen" ] && git log --format=%ae "origin/main..origin/$ZWEIG" | grep -qvxF "$bot"; then
+            echo "::warning::Im offenen Pull-Request $offen stehen Commits von anderen. Er bleibt, wie er ist."
+            exit 0
+          fi
+          git switch -q -C "$ZWEIG"
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="$bot" commit -q -m "Bausteine: neue Fassungen"
+          if [ -n "$offen" ] && git diff --quiet HEAD "origin/$ZWEIG"; then
+            echo "Pull-Request $offen ist auf dem neuesten Stand."
+            exit 0
+          fi
+          git push -q --force origin "HEAD:refs/heads/$ZWEIG"
+          if [ -n "$offen" ]; then
+            gh pr edit "$offen" --body-file "$RUNNER_TEMP/text.md"
+          else
+            gh pr create --base main --head "$ZWEIG" --title "Bausteine: neue Fassungen" --body-file "$RUNNER_TEMP/text.md"
+          fi
+          gh workflow run linux-tests.yml --ref "$ZWEIG"
+          gh workflow run windows-tests.yml --ref "$ZWEIG"

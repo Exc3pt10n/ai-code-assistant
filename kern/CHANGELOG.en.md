@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.42.5 – December 29, 2026
+
+**Security**
+- **Components stay up to date:** the project now keeps a list of all pinned versions, from the bundled Python to the tools AICA downloads later. GitHub looks for new versions every week and proposes them as a pull request two weeks after their release, important fixes immediately. Nothing is merged automatically.
+
 ## 0.42.4 – December 29, 2026
 
 **Fixed**
