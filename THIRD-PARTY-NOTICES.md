@@ -75,6 +75,21 @@ Funktion ausdrücklich einschaltest, oder nennt dir den Installationsbefehl:
 | Pygments 2.21.0 | Modellvergleich „Großes Projekt“ | BSD-2-Clause | https://github.com/pygments/pygments |
 | intelephense | Sprachserver PHP | eigene Lizenz (Grundfunktionen frei) | https://intelephense.com/ |
 
+## Nur beim Bauen und Prüfen (GitHub Actions)
+
+Diese Bausteine werden auf den Rechnern von GitHub Actions geladen. Sie landen nicht auf dem Rechner der Nutzer.
+Die vollständige Liste mit Fassung, Fundstelle und Quelle führt die App in `kern/bausteine.json`; ein Test prüft,
+dass jede feste Fassung im Code dort steht und keiner der mitgelieferten Bausteine unter GPL oder LGPL steht.
+
+| Komponente | Wofür | Lizenz | Quelle |
+|---|---|---|---|
+| uv | Sperrlisten (`installer/*.lock`) mit Prüfsummen neu erzeugen | MIT oder Apache-2.0 | https://github.com/astral-sh/uv |
+| rcedit | Name, Symbol und Fassung der Programmdatei setzen | MIT | https://github.com/electron/rcedit |
+| GitHub Actions (checkout, setup-python, setup-node, setup-dotnet, setup-php, cache, upload-artifact, download-artifact) | Bau- und Testläufe | MIT | https://github.com/actions, https://github.com/shivammathur/setup-php |
+| @abaplint/cli, @abaplint/transpiler-cli, @abaplint/runtime | Syntaxprüfung und ABAP-Unit in den Testläufen | MIT | https://github.com/abaplint |
+| intelephense, pyright, typescript, typescript-language-server | Sprachserver-Tests in den Testläufen | eigene Lizenz (Grundfunktionen frei) / MIT / Apache-2.0 | siehe oben |
+| .NET SDK, PHP | Selbsttests für C# und PHP in den Testläufen | MIT / PHP License 3.01 | https://github.com/dotnet/sdk, https://github.com/php/php-src |
+
 ## Nicht enthalten, sondern separat von dir installiert
 
 Ollama (MIT), Sprachmodelle (jeweils eigene

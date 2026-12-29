@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.42.3 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.43.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -263,6 +263,18 @@ sich beim ersten Start von Version 0.1.32 oder neuer selbst um.
 
 Automatische Updates lassen sich in ⚙ abschalten. Ist der Programmordner ein Git-Klon, aktualisiert AI Code Assistant per `git pull`.
 
+### Wie neue Fassungen der Bausteine ankommen
+
+Python, die Pakete des Installationsprogramms, die Werkzeuge (Node.js, Git, PHP, .NET, Sprachserver), die
+Nachschlagewerke der Plugins und die Bausteine der Testläufe stehen mit fester Fassung im Code. Damit keine davon
+unbemerkt alt wird, führt `kern/bausteine.json` jede mit Fassung, Fundstelle, Quelle und Wartezeit; ein Test schlägt
+fehl, sobald Code und Liste auseinanderlaufen. Der Workflow „Bausteine“ (`.github/workflows/bausteine.yml`) sieht
+jeden Montag bei den Quellen und bei OSV nach bekannten Sicherheitslücken nach. Eine neue Fassung wird erst zwei
+Wochen nach ihrem Erscheinen übernommen, eine dringende Sicherheitskorrektur sofort. Nur wenn sich dadurch etwas
+ändert, schreibt der Workflow Fassungen und Prüfsummen neu und öffnet einen Pull Request – zusammengeführt wird nie
+automatisch. Weil das Repository öffentlich ist, nennen Ausgaben, Commit und Pull Request keine offenen Lücken.
+Eine neue Python-Reihe (etwa 3.15) ist eine bewusste Entscheidung des Herausgebers und kommt nicht automatisch.
+
 ## GitHub
 
 Unter ⚙ → **Git und GitHub** verbindest du dein Konto:
@@ -467,6 +479,7 @@ kern/
   updater.py, unterschrift.py   Update von GitHub, Unterschrift prüfen
   freigeben.py  Versionen unterschreiben und veröffentlichen (nur Herausgeber)
   changelog.py  liest CHANGELOG.md und kern/CHANGELOG.en.md für „Was ist neu“ und die Release-Notizen
+  bausteine.py, bausteine.json   alle festen Fassungen mit Fundstelle, Quelle und Wartezeit
 
   plugins/      Fachgebiete; schnittstelle.py beschreibt, was ein Plugin liefern kann
     iobroker/ sap/ vsto/ web/ wordpress/
@@ -486,7 +499,7 @@ Entwurf ab. Veröffentlicht wird sie erst, wenn der Herausgeber sie in der App a
 (Einstellungen → Allgemein). Was vorher zu prüfen ist, steht in [PRUEFLISTE_WINDOWS.md](PRUEFLISTE_WINDOWS.md) und
 [VERLAESSLICHKEIT.md](VERLAESSLICHKEIT.md).
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.42.3` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.43.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.42.3 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.43.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -259,6 +259,17 @@ You do not need a GitHub connection for this.
 
 You can turn off automatic updates in ⚙. If the program folder is a Git clone, AI Code Assistant updates via `git pull`.
 
+### How new versions of the components arrive
+
+Python, the packages of the installer, the tools (Node.js, Git, PHP, .NET, language servers), the lookup libraries of
+the plugins and the building blocks of the test runs are pinned in the code. So that none of them silently gets old,
+`kern/bausteine.json` lists every one with version, place, source and waiting time; a test fails as soon as code and
+list drift apart. The workflow “Bausteine” (`.github/workflows/bausteine.yml`) asks the sources every Monday, and OSV
+for known vulnerabilities. A new version is adopted only two weeks after its release, an urgent security fix
+immediately. Only when something changes does the workflow rewrite versions and checksums and open a pull request – it
+never merges on its own. Because the repository is public, output, commit and pull request name no open gaps. A new
+Python series (say 3.15) is a deliberate decision of the publisher and never arrives automatically.
+
 ## GitHub
 
 Connect your account under ⚙ → **Git and GitHub**:
@@ -409,7 +420,8 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Translations: the German text in the code is the key. English texts are in `kern/ui/en.json` (interface) and `kern/texte_en.json` (messages); every version also needs a section in `kern/CHANGELOG.en.md`.
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
-- Build the installer locally: `.\installer\build.ps1 -Version 0.42.3` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.43.0` (needs Python 3.14 and Inno Setup 6)
+- Fixed versions of all components: `kern/bausteine.json`, checked by `kern/bausteine.py` and the weekly workflow `.github/workflows/bausteine.yml` (Python `.github/scripts/bausteine.py`)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

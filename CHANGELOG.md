@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.43.0 – 30.12.2026
+
+**Neu**
+- **Alle festen Fassungen an einer Stelle:** `kern/bausteine.json` nennt jeden Baustein mit Fassung, Fundstelle im Code, Quelle und Wartezeit – eingebettetes Python, die Pakete des Installationsprogramms, die Werkzeuge, die AICA selbst lädt, die Nachschlagewerke der Plugins, das Test-Linux und die Bausteine der GitHub-Workflows. Ein Test schlägt fehl, sobald eine feste Fassung im Code steht, die in der Liste fehlt.
+- **Wöchentlich nach neuen Fassungen und bekannten Sicherheitslücken suchen:** Der neue Workflow „Bausteine“ fragt jeden Montag die Quellen der Bausteine und OSV ab. Eine neue Fassung wird erst zwei Wochen nach ihrem Erscheinen übernommen, eine dringende Sicherheitskorrektur sofort. Nur wenn sich dadurch etwas ändert, aktualisiert der Workflow Fassungen und Prüfsummen und öffnet einen Pull Request; zusammengeführt wird nie automatisch. Weil das Repository öffentlich ist, nennen Ausgaben, Commit und Pull Request keine offenen Lücken und keine Kennungen.
+- **Bestandteile Dritter vollständig:** `THIRD-PARTY-NOTICES.md` nennt jetzt auch die Werkzeuge, die nur beim Bauen und Prüfen auf GitHub laufen (rcedit, uv, die GitHub-Actions). Ein Test prüft, dass jeder mitgelieferte Baustein dort steht und keiner unter GPL oder LGPL mitkommt.
+
 ## 0.42.3 – 29.12.2026
 
 **Sicherheit**

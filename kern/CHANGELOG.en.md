@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.43.0 – December 30, 2026
+
+**New**
+- **All fixed versions in one place:** `kern/bausteine.json` names every component with version, place in the code, source and waiting time – embedded Python, the packages of the installer, the tools AICA downloads itself, the lookup libraries of the plugins, the test Linux and the building blocks of the GitHub workflows. A test fails as soon as a fixed version sits in the code but not in the list.
+- **Weekly search for new releases and known vulnerabilities:** the new workflow “Bausteine” asks the sources of the components and OSV every Monday. A new version is adopted only two weeks after its release, an urgent security fix immediately. Only when something changes does the workflow update versions and checksums and open a pull request; it never merges on its own. Because the repository is public, output, commit and pull request name no open gaps and no identifiers.
+- **Third-party components complete:** `THIRD-PARTY-NOTICES.md` now also names the tools that only run while building and testing on GitHub (rcedit, uv, the GitHub actions). A test checks that every bundled component is listed there and that none is GPL or LGPL.
+
 ## 0.42.3 – December 29, 2026
 
 **Security**
