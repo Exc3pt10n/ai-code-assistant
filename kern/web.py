@@ -60,6 +60,13 @@ def enthaelt_schluessel(text: str) -> bool:
     return any(protokoll._TOKEN.search(t) or any(s in t for s in bekannt) for t in formen)
 
 
+def enthaelt_bekannten(roh: bytes) -> bool:
+    """Steckt ein gespeicherter Schlüssel in einer Datei, auch wenn sie kein lesbarer Text ist?"""
+    from . import protokoll
+    return any(s.encode(art, "ignore") in roh for s in list(protokoll._secrets) if len(s) >= protokoll.MIN_LEN and not s.isalpha()
+               for art in ("utf-8", "utf-16-le", "utf-16-be"))
+
+
 def _lokal(adresse: str) -> bool:
     ip = mcp_http.echte_adresse(adresse)
     return not ip.is_global or getattr(ip, "is_site_local", False) or ip.is_reserved or ip.is_multicast

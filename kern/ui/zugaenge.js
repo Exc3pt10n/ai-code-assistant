@@ -91,12 +91,16 @@ const zugangFrage = (ev) => {
   return T`<div class="card-title">${ic("key")} AI Code Assistant möchte mit „${klar(ev.login)}“ ${liest ? T("etwas abrufen") : ev.file ? T("eine Datei hochladen") : ev.method === "DELETE" ? T("etwas löschen") : T("etwas ändern")}</div>
     <div style="margin-top:6px"><code>${klar(ev.method)} ${klar(ev.url)}</code></div>
     ${ev.file ? T`<div class="explain">Datei <b>${klar(ev.file)}</b> (${fmtSize(ev.size)}) wird hochgeladen${ev.body ? ":" : "."}</div>` : ""}
+    ${ev.unlesbar ? T`<div class="explain warn">${ic("alert")} Den Inhalt dieser Datei kann die App nicht anzeigen. Erlaube das nur, wenn du die Datei kennst.</div>` : ""}
+    ${ev.suche ? T`<div class="explain">Gesucht wird in allen Arten von Seiten und Beiträgen nach: <b>${klar(ev.suche)}</b></div>` : ""}
+    ${ev.seiten ? T`<div class="explain">Abgerufen werden ${ev.seiten.length} Seiten:</div>${klarBox(ev.seiten.join("\n"))}` : ""}
     ${ev.bild ? `<img src="${esc(attUrl(ev.bild))}" alt="" style="max-width:100%;max-height:320px;margin-top:6px;border-radius:6px">` : ""}
     ${ev.body ? klarBox(ev.body) : ""}
+    ${ev.heikel ? T`<div class="explain warn">${ic("alert")} Diese Adresse klingt danach, dass schon das Abrufen etwas ändert.</div>` : ""}
     <div class="explain">${liest ? T("Die App meldet sich mit deinen gespeicherten Daten an. Das Passwort bekommt das Modell nicht.")
       : T("<b>Das wirkt sofort auf dem Server, und die App kann es nicht rückgängig machen.</b> Das Passwort bekommt das Modell nicht.")} ${ev.cloud
       ? T("<b>Du nutzt ein Cloud-Modell: Die Antwort des Servers geht an den Anbieter.</b>") : T("Die Antwort des Servers geht an dein Modell und steht danach in der Unterhaltung.")}</div>
     <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
-    ${ev.immer ? T`<button class="btn" data-a="immer">Abrufen mit „${klar(ev.login)}“ immer erlauben (bis zum Neustart)</button>` : ""}
+    ${ev.immer ? `<button class="btn" data-a="immer">${ev.nur_pfad ? T`Nur diese Seite immer abrufen lassen: ${klar(ev.nur_pfad)} (bis zum Neustart)` : T`Abrufen mit „${klar(ev.login)}“ immer erlauben (bis zum Neustart)`}</button>` : ""}
     <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
 };

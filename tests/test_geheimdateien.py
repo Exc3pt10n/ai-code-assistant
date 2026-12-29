@@ -54,7 +54,9 @@ def test_hidden_value_is_never_written_back(tmp_path, ollama):  # noqa: F811
 @pytest.mark.parametrize("name, ja", [
     (".env", True), (".env.local", True), ("app/.env.production", True), (".env.example", False), ("zugangsdaten.json", True),
     ("credentials.json", True), ("secrets.yaml", True), ("server.key", True), ("id_rsa", True), (".npmrc", True),
-    ("tokenizer.json", False), ("passwort.py", False), ("package.json", False), ("env.py", False), ("tokens.css", False)])
+    ("tokenizer.json", False), ("passwort.py", False), ("package.json", False), ("env.py", False), ("tokens.css", False),
+    (".env.bak", True), ("id_rsa.old", True), ("wp-config.php~", True), (".env.example.bak", False), ("firma.pfx", True), ("a/tresor.kdbx.1", True),
+    ("bericht.old", False), ("readme.md~", False)])
 def test_which_files(name, ja):
     assert g.ist_geheimdatei(name) is ja
 

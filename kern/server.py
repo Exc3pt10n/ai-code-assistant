@@ -279,6 +279,8 @@ class App:
         self.tools_alt: tuple | None = None      # (Zeitpunkt, Ergebnis von werkzeuge.veraltet)
         self.linux_job = {"running": False, "step": "", "ok": None, "text": ""}
         self.settings = settings or Settings()
+        from . import ssh
+        ssh.geheim_halten()              # der eigene Schlüssel für Server steht von Anfang an in keiner Ausgabe
         if not self.settings.get("chat_project_auto"):
             # 0.17.1: bis dahin war „Projekt einbeziehen“ im Chat aus – das führte zu „kein Projekt
             # angeschlossen“, obwohl eins offen war. Einmalig einschalten; „Freier Chat“ bleibt wählbar.
@@ -1105,7 +1107,8 @@ class App:
                 raise ValueError(sprache.t("Inzwischen ist eine andere Unterhaltung offen. Es wurde kein neuer Chat angelegt."))
             titel = next((m["title"] for m in self.sessions.list() if m["id"] == sid), "")
             self.new_chat()
-            self.agent.history = [{"role": "user", "content": SUMMARY_MARK + "\n" + text, "_summary": True, "_cut": True}]
+            self.agent.history = [{"role": "user", "content": SUMMARY_MARK + "\n" + text, "_summary": True, "_cut": True,
+                                   "_fremd": sorted(agent.toolbox.fremde_quellen | notizen.quellen(agent.history))}]
             self.bus.publish({"type": "uebergabe", "von": sid, "titel": titel, "text": text})
             self.save_session()
 

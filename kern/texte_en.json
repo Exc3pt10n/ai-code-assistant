@@ -2299,5 +2299,16 @@
  "Abgebrochen. Du bist weiter im bisherigen Chat.": "Cancelled. You are still in the previous chat.",
  "Die Kurzfassung hat nicht geklappt. „Neuer Chat“ in der Seitenleiste geht auch ohne sie.": "The summary did not work. “New chat” in the sidebar works without it.",
  "Inzwischen ist eine andere Unterhaltung offen. Es wurde kein neuer Chat angelegt.": "Another conversation is open now. No new chat was created.",
- "Neuer Chat mit Kurzfassung": "New chat with summary"
+ "Neuer Chat mit Kurzfassung": "New chat with summary",
+ "Verbindung klappt ({0}). Dieser Benutzer hat dort eine Shell, für die AICA nicht sicher sagen kann, was ein Befehl tut ({1}). Deshalb fragt es vor jedem Befehl.": "The connection works ({0}). This user has a shell there for which AICA cannot say reliably what a command does ({1}). It therefore asks before every command.",
+ "Bitte noch einmal auf „Mergen“ drücken.": "Please press “Merge” again.",
+ "Nicht gemergt: Inzwischen hat sich etwas geändert ({0}). Bitte noch einmal ansehen.": "Not merged: something has changed in the meantime ({0}). Please look at it again.",
+ "Inzwischen ist ein neuer Commit dazugekommen. Die Kachel zeigt gleich seinen Stand, dann kannst du neu entscheiden.": "A new commit has arrived in the meantime. The tile will show its state in a moment, then you can decide again.",
+ "Ohne https schickt die App die Anmeldung nur an den eigenen Rechner.": "Without https the app sends the login only to this computer.",
+ "#{0} hat sich inzwischen geändert": "#{0} has changed in the meantime",
+ "ein neuer Commit": "a new commit",
+ "ein anderer Zielzweig: {0}": "a different target branch: {0}",
+ "er ist geschlossen, ein Entwurf oder hat Konflikte": "it is closed, a draft or has conflicts",
+ "Prüfungen: {0}": "checks: {0}",
+ "GitHub sperrt ihn, oder jemand verlangt Änderungen": "GitHub blocks it, or someone requests changes"
 }

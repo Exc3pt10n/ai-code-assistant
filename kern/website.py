@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
 import re
+import stat
 import threading
 import urllib.parse
 from pathlib import Path
@@ -24,6 +26,9 @@ MAX_SEITEN = 30                # verknüpfte Seiten je Projekt
 MAX_TREFFER = 25
 MAX_ARTEN = 12                 # Inhaltstypen, die eine Suche fragt
 MAX_PROTOKOLL = 60             # Commits seit dem letzten Abgleich
+MAX_SEITE = 1_000_000          # Zeichen einer Seite, die sich hier noch ändern lässt
+MAX_SUCHE = 200                # Zeichen eines Suchworts. Genau diesen Text zeigt die Rückfrage
+_NUMMER = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}")      # Versionsnummer: ein Wort, nie ein Satz
 _FELDER = "id,title,content,link,status,modified_gmt"
 # Inhaltstypen von WordPress selbst, die keine Seiten sind
 _INTERN = {"attachment", "nav_menu_item", "wp_block", "wp_template", "wp_template_part", "wp_global_styles", "wp_navigation", "wp_font_family", "wp_font_face"}
@@ -56,7 +61,8 @@ def merkzettel(root) -> dict:
     d = _alle().get(_key(root))
     d = d if isinstance(d, dict) else {}
     return {"version": str(d.get("version") or ""), "commit": str(d.get("commit") or ""),
-            "pages": [p for p in d.get("pages") or [] if isinstance(p, dict) and p.get("ref")]}
+            "pages": [{k: _zeile(p.get(k)) for k in ("login", "url", "ref", "title", "link")}
+                      for p in d.get("pages") or [] if isinstance(p, dict) and p.get("ref")]}
 
 
 def _merken(root, zettel: dict) -> None:
@@ -97,53 +103,77 @@ def abgeglichen(root) -> None:
             _merken(root, {**z, "version": fassung(root), "commit": _commit(root)})
 
 
+def _zeile(wert, grenze: int = 500) -> str:
+    """Angaben von der Website auf eine Zeile: Eine Überschrift kann so keine weiteren Zeilen vortäuschen."""
+    return re.sub(r"[\x00-\x20\x7f-\x9f\u2028\u2029]+", " ", str(wert or "")).strip()[:grenze]
+
+
 # ------------------------------------------------------------------------------------------- Stand des Programms
-def _text(p: Path, grenze: int = 200_000) -> str:
+def _verweis(p: Path) -> bool:
+    st = os.lstat(p)
+    return stat.S_ISLNK(st.st_mode) or getattr(st, "st_reparse_tag", 0) in (0xA0000003, 0xA000000C)      # unter Windows auch „Junctions“
+
+
+def _text(root, *teile: str, grenze: int = 200_000) -> str:
+    """Datei aus dem Projekt. Verknüpfungen zählen nicht: Ihr Ziel kann außerhalb liegen."""
+    p = Path(root)
     try:
-        return p.read_text(encoding="utf-8-sig", errors="replace")[:grenze] if p.is_file() else ""
-    except OSError:
+        for t in "/".join(teile).split("/"):
+            p = p / t
+            if _verweis(p):
+                return ""
+        if not stat.S_ISREG(os.lstat(p).st_mode):
+            return ""
+        with p.open("rb") as f:
+            return f.read(grenze * 4).decode("utf-8-sig", "replace")[:grenze]
+    except (OSError, ValueError):
         return ""
 
 
 def _tags(root: Path) -> list[str]:
     git = root / ".git"
     try:
-        namen = [p.name for p in (git / "refs" / "tags").iterdir()] if (git / "refs" / "tags").is_dir() else []
+        namen = [p.name for p in (git / "refs" / "tags").iterdir()] if (git / "refs" / "tags").is_dir() and not _verweis(git) else []
     except OSError:
         namen = []
-    namen += re.findall(r"^[0-9a-f]+ refs/tags/(\S+)$", _text(git / "packed-refs", 2_000_000), re.M)
+    namen += re.findall(r"^[0-9a-f]+ refs/tags/(\S+)$", _text(root, ".git", "packed-refs", grenze=2_000_000), re.M)
     return [n for n in namen if re.fullmatch(r"v?\d+(?:\.\d+){1,3}", n)]
 
 
 def fassung(root) -> str:
+    v = _fassung(root)
+    return v if _NUMMER.fullmatch(v) else ""
+
+
+def _fassung(root) -> str:
     """Version des Programms aus den üblichen Dateien, sonst vom höchsten Git-Tag; „“, wenn es keine nennt."""
     root = Path(root)
     for name in ("package.json", "composer.json"):
         try:
-            d = json.loads(_text(root / name) or "{}")
-        except ValueError:
+            d = json.loads(_text(root, name) or "{}")
+        except (ValueError, RecursionError):
             continue
         if isinstance(d, dict) and isinstance(d.get("version"), str) and re.match(r"\d", d["version"]):
             return d["version"].strip()[:40]
     for name in ("pyproject.toml", "Cargo.toml"):
-        if m := re.search(r"^\[(?:project|tool\.poetry|package|workspace\.package)\][^\[]*?^version\s*=\s*[\"']([^\"']+)", _text(root / name), re.M | re.S):
+        if m := re.search(r"^\[(?:project|tool\.poetry|package|workspace\.package)\][^\[]*?^version\s*=\s*[\"']([^\"']+)", _text(root, name), re.M | re.S):
             return m[1].strip()[:40]
     try:
         oben = sorted(root.iterdir())[:400]
     except OSError:
         return ""
     for p in oben:
-        if p.suffix.lower() == ".php" and (m := re.search(r"^[ \t/*#@]*Plugin Name:.*?^[ \t/*#@]*Version:\s*(\S+)", _text(p, 8192), re.M | re.S)):
+        if p.suffix.lower() == ".php" and (m := re.search(r"^[ \t/*#@]*Plugin Name:.*?^[ \t/*#@]*Version:\s*(\S+)", _text(root, p.name, grenze=8192), re.M | re.S)):
             return m[1][:40]
-    if m := re.search(r"^[ \t/*#@]*Theme Name:.*?^[ \t/*#@]*Version:\s*(\S+)", _text(root / "style.css", 8192), re.M | re.S):
+    if m := re.search(r"^[ \t/*#@]*Theme Name:.*?^[ \t/*#@]*Version:\s*(\S+)", _text(root, "style.css", grenze=8192), re.M | re.S):
         return m[1][:40]
-    for p in [root / "Directory.Build.props", *(q for q in oben if q.suffix.lower() in (".csproj", ".vbproj", ".fsproj"))]:
-        if m := re.search(r"<Version(?:Prefix)?>\s*([\d][^<\s]*)\s*<", _text(p)):
+    for name in ["Directory.Build.props", *(q.name for q in oben if q.suffix.lower() in (".csproj", ".vbproj", ".fsproj"))]:
+        if m := re.search(r"<Version(?:Prefix)?>\s*([\d][^<\s]*)\s*<", _text(root, name)):
             return m[1][:40]
-    for p in [root / "__init__.py", *(q / "__init__.py" for q in oben if q.is_dir() and not q.name.startswith("."))]:
-        if m := re.search(r"^__version__\s*=\s*[\"']([^\"']+)", _text(p), re.M):
+    for name in ["__init__.py", *(q.name + "/__init__.py" for q in oben if q.is_dir() and not q.name.startswith("."))]:
+        if m := re.search(r"^__version__\s*=\s*[\"']([^\"']+)", _text(root, name), re.M):
             return m[1][:40]
-    if re.fullmatch(r"v?\d+(?:\.\d+)+\S{0,20}", roh := _text(root / "VERSION", 200).strip()):
+    if re.fullmatch(r"v?\d+(?:\.\d+)+\S{0,20}", roh := _text(root, "VERSION", grenze=200).strip()):
         return roh.removeprefix("v")
     tags = _tags(root)
     return max(tags, key=lambda t: [int(x) for x in re.findall(r"\d+", t)]).removeprefix("v") if tags else ""
@@ -177,20 +207,20 @@ def aenderungen(root, seit: str, grenze: int) -> str:
     """Was sich am Programm seit dem Commit getan hat, als Text für das Modell. Ohne bekannten Stand nur das Neueste."""
     seit = seit if re.fullmatch(r"[0-9a-f]{7,64}", seit or "") and _git(root, "merge-base", seit, "HEAD") else ""
     teile = []
-    protokoll = next((p for n in ("CHANGELOG.md", "CHANGELOG", "CHANGES.md", "HISTORY.md", "changelog.md", "docs/CHANGELOG.md", "readme.txt")
-                      if (p := Path(root) / n).is_file()), None)
+    protokoll = next((n for n in ("CHANGELOG.md", "CHANGELOG", "CHANGES.md", "HISTORY.md", "changelog.md", "docs/CHANGELOG.md", "readme.txt")
+                      if _text(root, n, grenze=1)), None)
     if seit:
         if log := _git(root, "log", f"-{MAX_PROTOKOLL}", "--no-merges", "--format=- %s", f"{seit}..HEAD").strip():
             teile.append("Commits since the pages were last brought in line:\n" + log)
         if stat := _git(root, "diff", "--no-ext-diff", "--no-textconv", "--stat=120", seit, "HEAD").strip():
             teile.append("Files changed since then:\n" + stat[-4000:])
         if protokoll:
-            neu = [z[1:] for z in _git(root, "diff", "--no-ext-diff", "--no-textconv", "-U0", seit, "HEAD", "--", protokoll.relative_to(root).as_posix()).splitlines()
+            neu = [z[1:] for z in _git(root, "diff", "--no-ext-diff", "--no-textconv", "-U0", seit, "HEAD", "--", protokoll).splitlines()
                    if z.startswith("+") and not z.startswith("+++")]
             if neu:
-                teile.append(f"New in {protokoll.name}:\n" + "\n".join(neu))
+                teile.append(f"New in {protokoll}:\n" + "\n".join(neu))
     elif protokoll:
-        teile.append(f"Start of {protokoll.name}:\n" + _text(protokoll)[:grenze // 2])
+        teile.append(f"Start of {protokoll}:\n" + _text(root, protokoll)[:grenze // 2])
     elif log := _git(root, "log", "-20", "--no-merges", "--format=- %s").strip():
         teile.append("Latest commits:\n" + log)
     je = grenze // max(len(teile), 1)
@@ -292,8 +322,22 @@ def _titel(d: dict) -> str:
 
 
 def _eintrag(e: dict, basis: str, d: dict) -> dict:
-    return {"login": e["name"], "url": e["url"], "ref": f"{basis}/{int(d['id'])}", "title": zugaenge._ohne_passwort(_titel(d), e)[:200],
-            "link": str(d.get("link") or "")[:500], "status": str(d.get("status") or "")}
+    ref = f"{basis}/{int(d['id'])}"
+    return {"login": e["name"], "url": e["url"], "ref": ref, "title": zugaenge._ohne_passwort(_zeile(_titel(d), 5000), e)[:200],
+            "link": _link(e, d.get("link"), ref), "status": _zeile(d.get("status"), 40)}
+
+
+def _link(e: dict, link, ref: str) -> str:
+    """Adresse der Seite, wie WordPress sie nennt, wenn sie zu dieser Website gehört; sonst eine aus der Nummer gebaute."""
+    link = zugaenge._ohne_passwort(str(link or ""), e)
+    try:
+        u = urllib.parse.urlsplit(link)
+        eigen = (urllib.parse.urlsplit(e["url"]).hostname or "").removeprefix("www.")
+        if re.fullmatch(r"https?://[^\s\x00-\x20\x7f-\x9f\u2028\u2029\\<>\"`]{1,490}", link, re.I) and not u.username and (u.hostname or "").removeprefix("www.") == eigen:
+            return link
+    except ValueError:
+        pass
+    return f"{e['url'].rstrip('/')}/?p={ref.rsplit('/', 1)[-1]}"
 
 
 def _gleich(a: str, b: str) -> bool:
@@ -308,7 +352,7 @@ def _gleich(a: str, b: str) -> bool:
 
 def suchen(e: dict, text: str, stop=lambda: False) -> list[dict]:
     """Seiten und Beiträge zu einem Suchwort oder einer Adresse, Entwürfe eingeschlossen."""
-    text = str(text or "").strip()
+    text = _zeile(text, MAX_SUCHE)
     felder = {"_fields": "id,title,link,status", "per_page": 10}
     teile = urllib.parse.urlsplit(text) if re.match(r"https?://", text, re.I) else None
     if teile:
@@ -354,13 +398,17 @@ def lesen(e: dict, ref: str, stop=lambda: False) -> dict:
 # ------------------------------------------------------------------------------------------- Ändern
 def _bloecke(text: str) -> str | None:
     """Fehler in der Klammerung der WordPress-Blöcke, None = in Ordnung"""
-    stapel = []
-    for m in re.finditer(r"<!--\s+(/)?wp:([a-z][\w/-]*)\b(?:(?!-->).)*?(/)?\s*-->", text, re.S):
+    stapel, ab = [], 0
+    while (start := text.find("<!--", ab)) >= 0 and (ende := text.find("-->", start + 4)) >= 0:
+        innen, ab = text[start + 4:ende], ende + 3
+        if not (m := re.match(r"\s{1,50}(/)?wp:([a-z][\w/-]{0,200})", innen)):
+            continue
+        name = m[2].rstrip("/")
         if m[1]:
-            if not stapel or stapel.pop() != m[2]:
-                return m[2]
-        elif not m[3]:
-            stapel.append(m[2])
+            if not stapel or stapel.pop() != name:
+                return name
+        elif not innen.rstrip().endswith("/"):
+            stapel.append(name)
     return stapel[-1] if stapel else None
 
 
@@ -370,6 +418,8 @@ def ersetzen(text: str, edits) -> str:
         edits = [edits]
     if not isinstance(edits, list) or not edits or not all(isinstance(x, dict) for x in edits):
         raise ZugangFehler('edits must be a list like [{"old": "text on the page", "new": "replacement"}]')
+    if len(text) > MAX_SEITE:
+        raise ZugangFehler("this page is too big to be changed here. Tell the user what has to be changed.")
     neu = text
     for i, x in enumerate(edits, 1):
         alt, dann = (str(x.get(k) if x.get(k) is not None else "").replace("\r\n", "\n") for k in ("old", "new"))
@@ -380,24 +430,30 @@ def ersetzen(text: str, edits) -> str:
             raise ZugangFehler(f"edit {i}: old is on the page {n} times, it must be there exactly once. " + (
                 "Copy it exactly from website_read, including the HTML." if not n else "Add more of the text around it.") + " Nothing was changed.")
         neu = neu.replace(alt, dann)
+        if len(neu) > MAX_SEITE:
+            raise ZugangFehler(f"edit {i}: the page would become too big. Nothing was changed.")
     if (kaputt := _bloecke(neu)) and not _bloecke(text):
         raise ZugangFehler(f"this would break the block 'wp:{kaputt}': every <!-- wp:… --> needs its closing <!-- /wp:… -->. Nothing was changed.")
     return neu
 
 
 def vergleich(ref: str, alt: str, neu: str) -> str:
-    return "\n".join(difflib.unified_diff(alt.splitlines(), neu.splitlines(), ref, ref, lineterm="", n=2))
+    """Vergleich für die Rückfrage. Er zeigt jede Änderung, auch an unsichtbaren Zeilenzeichen."""
+    d = "\n".join(difflib.unified_diff(alt.split("\n"), neu.split("\n"), ref, ref, lineterm="", n=2))
+    if alt != neu and not d:
+        raise ZugangFehler("the change cannot be shown to the user. Nothing was changed.")
+    return d
 
 
 def schreiben(e: dict, seite: dict, neu: dict, stop=lambda: False) -> dict:
     """Änderung speichern, wenn die Seite noch so ist, wie sie im Vergleich stand → gespeicherte Seite."""
     jetzt = lesen(e, seite["ref"], stop)
-    if (jetzt["text"], jetzt["title"]) != (seite["text"], seite["title"]):
+    if any(jetzt[k] != seite[k] for k in ("text", "title", "status")):
         raise ZugangFehler("the page was changed on the website in the meantime. Nothing was saved. Read it again and repeat the change.")
     status, d = _rest(e, _route(e, seite["ref"], stop), {"context": "edit", "_fields": _FELDER}, "POST", neu, stop)
     if status >= 400 or not isinstance(d, dict):
         raise ZugangFehler(_meldung(e, status, d))
-    return {"text": str((d.get("content") or {}).get("raw") or "").replace("\r\n", "\n"), "title": _titel(d), "link": str(d.get("link") or "")}
+    return {"text": str((d.get("content") or {}).get("raw") or "").replace("\r\n", "\n"), "title": _zeile(_titel(d)), "link": _link(e, d.get("link"), seite["ref"])}
 
 
 # ------------------------------------------------------------------------------------------- Auftrag /website

@@ -43,7 +43,7 @@ def kasten(tmp_path, antwort="nein", **werte):
 
 
 def eintragen(**werte):
-    e = {"name": "heim", "host": "127.0.0.1", "port": 22, "user": "pi", "key": "", "enabled": True, "hostkey": SCHLUESSEL, "system": "Linux", **werte}
+    e = {"name": "heim", "host": "127.0.0.1", "port": 22, "user": "pi", "key": "", "enabled": True, "hostkey": SCHLUESSEL, "system": "Linux", "shell": "bash", **werte}
     ssh.save([e])
     return e
 
@@ -72,7 +72,14 @@ node -v; npm -v
 echo '--- Platz ---'; df -h
 top -b -n 1 | head -15
 apt list --upgradable 2>/dev/null
-crontab -l""".split("\n")
+crontab -l
+journalctl -n 50 -u nginx
+journalctl --lines 50 --boot -1
+systemctl show --value -p ActiveState nginx
+head -n -5 /etc/hosts
+cat /etc/hosts | grep -v '^#' -
+cd ~ && ls | head -5
+sort /etc/hosts -k 2""".split("\n")
 
 FRAGT = """rm -rf /tmp/x
 systemctl restart nginx
@@ -132,7 +139,34 @@ jq -n '$ENV'
 cat 'a
 ls {a,b}
 cd /x || ls
-bash -c id""".split("\n") + ["ls \\\nrm", "uptime\nreboot", "ls\x0bx", "cat /x\\'y'", ""]
+bash -c id
+journalctl -n --vacuum-size=1
+journalctl --lines --rotate
+journalctl -n --cursor-file=/tmp/x
+journalctl -n datei
+journalctl -u --rotate
+systemctl show --value -Hroot@h:22 nginx
+systemctl show -p --host=h nginx
+dmesg -l -C
+grep -v - ~/.ssh/id_ed25519
+grep -v - /etc/shadow
+awk '{print}' - /etc/shadow
+head /etc/hosts -n /etc/shadow
+grep x -e /etc/shadow
+cat /.//proc/1/environ
+cat //proc/1/environ
+cat /./dev/watchdog
+cd /. && cat proc/1/environ
+awk '{print}' /inet/tcp/0/example.org/80
+awk '{print}' /inet4/tcp/0/example.org/80
+cd /gibtsnicht/log && true; cat .e* .bash_h*
+cd /gibtsnicht/log && true || cat a.log
+cat /var/log/.*
+cat /etc/master.passwd
+cat /var/backups/shadow.bak
+cat /etc/mysql/debian.cnf
+cat ~/.config/rclone/rclone.conf
+cat ~/.local/share/keyrings/login.keyring""".split("\n") + ["ls \\\nrm", "uptime\nreboot", "ls\x0bx", "cat /x\\'y'", ""]
 
 
 def test_reading_commands_run_freely_and_everything_else_asks():
@@ -156,7 +190,7 @@ def test_what_is_sent_is_rebuilt_and_quoted():
 @pytest.mark.skipif(os.name == "nt", reason="braucht sh")
 def test_shell_sees_the_same_words():
     """Die Shell zerlegt den neu geschriebenen Text in genau die Wörter, die geprüft wurden."""
-    for worte in (["a b", "$HOME", "`id`", "x;y", "it's", "#", "{a,b}", "*"], ["%", "a=b", "~", "!x", "", "ä ö"]):
+    for worte in (["a b", "$HOME", "`id`", "x;y", "it's", "#", "{a,b}", "*"], ["%", "a=b", "!x", "", "ä ö"]):
         text = " ".join(sshlesen._schreiben(sshlesen.Wort(w)) for w in worte)
         aus = subprocess.run(["sh", "-c", f"printf '%s\\n' {text}"], capture_output=True, text=True, encoding="utf-8").stdout
         assert aus.split("\n")[:-1] == worte

@@ -25,7 +25,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from . import programmpfad, sprache
+from . import ghbefehl, programmpfad, sprache
 from .config import data_dir, ersetzen
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -847,15 +847,14 @@ def netzbefehl(command: str) -> dict | None:
         return None
     prog = w[0].lower().removesuffix(".exe")
     if prog == "gh":
-        rest = [x for x in w[1:] if not x.startswith("-")]
-        if not rest or rest[0].lower() in _GH_NIE:
+        gruppe, sub, klar = ghbefehl.gh_befehl(w[1:])     # dieselbe Lesart wie bei der Rückfrage
+        if not gruppe or gruppe in _GH_NIE:
             return None
-        gruppe, sub = rest[0].lower(), rest[1].lower() if len(rest) > 1 else ""
         if gruppe == "api":
-            lesen = not any(re.match(r"(?:-X|--method|-f|-F|--field|--raw-field|--input)", x) for x in w[1:])
+            lesen = not ghbefehl.gh_api_aendert(w[1:])
         else:
             erlaubt = _GH_LESEN.get(gruppe, set())
-            lesen = erlaubt is None or sub in erlaubt
+            lesen = erlaubt is None or klar and sub in erlaubt
         return {"programm": "gh", "art": "lesen" if lesen else "schreiben", "worte": w, "ordner": ""}
     if prog != "git":
         return None

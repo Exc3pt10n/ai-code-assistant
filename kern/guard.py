@@ -20,6 +20,7 @@ import tempfile
 from pathlib import Path
 
 from . import sprache
+from .ghbefehl import gh_api_aendert, gh_befehl
 from .project import netzpfad
 
 _I = re.IGNORECASE
@@ -437,18 +438,13 @@ def _nach_github(toks: list[str]) -> str:
         return _git_verwirft(rest) if rest else ""
     elif name == "gh":
         rest = [t.rstrip(")") for t in rest]
-        while rest and rest[0].startswith("-"):
-            if rest[0] in ("--version", "--help", "-h"):
-                return ""
-            rest = rest[2:] if rest[0] in ("-R", "--repo") else rest[1:]
-        if not rest:
+        teil, unter, klar = gh_befehl(rest)
+        if not teil and klar:
             return ""
-        teil, unter = rest[0], next((t for t in rest[1:] if not t.startswith("-")), None)
         if teil == "api":
-            return sprache.t("verändert etwas auf GitHub") if any(re.match(r"-[XfF]|--(method|field|raw-field|input)\b", t)
-                                                        for t in rest) else ""
-        if teil in _GH_LIEST and (_GH_LIEST[teil] is None or unter is None or unter in _GH_LIEST[teil]
-                                  or rest[2:] in (["--help"], ["-h"])):
+            return sprache.t("verändert etwas auf GitHub") if gh_api_aendert(rest) else ""
+        if teil in _GH_LIEST and (_GH_LIEST[teil] is None or klar and (unter is None or unter in _GH_LIEST[teil]
+                                                                       or rest[2:] in (["--help"], ["-h"]))):
             return ""
         return sprache.t("verändert vielleicht etwas auf GitHub")
     return ""
@@ -752,6 +748,9 @@ def schreibt_aussen(command: str, root: Path, erlaubt=(), verboten: Path | None 
     return None
 
 
+_ANMELDEN = {"ssh", "plink", "sftp", "psftp", "scp", "pscp", "sshpass", "ssh-copy-id", "sshfs", "autossh", "mosh"}
+
+
 def fern(command: str, windows: bool | None = None) -> str | None:
     """Programm, mit dem sich der Befehl selbst an einem anderen Rechner anmeldet (ssh, scp, rsync …), sonst None. git über SSH zählt nicht."""
     windows = os.name == "nt" if windows is None else windows
@@ -760,14 +759,23 @@ def fern(command: str, windows: bool | None = None) -> str | None:
         if not toks:
             continue
         name, rest = _name(toks[0]), [t.rstrip(")") for t in toks[1:]]
+        vorn = [_name(t) for t in _tokens(teil.strip(" \t({@"))]
+        if name in _ANMELDEN and {"xargs", "parallel"} & set(vorn):
+            return name                              # das Ziel kommt aus der Eingabe
+        if name in ("find", "parallel") and (n := next((_name(b) for a, b in zip(toks, toks[1:]) if _name(b) in _ANMELDEN and (
+                name != "find" or a in ("-exec", "-execdir", "-ok", "-okdir"))), None)):
+            return n
         if name in _KONSOLE:
             inner = _inner(name, toks)
             if inner and inner != "?" and (f := fern(inner, windows)):
                 return f
-        elif name in ("ssh", "plink") and any(not t.startswith("-") for t in rest) or name in ("sftp", "psftp", "scp", "pscp", "sshpass") and rest:
+        elif name in ("ssh", "plink") and any(not t.startswith("-") for t in rest) or name in _ANMELDEN - {"ssh", "plink"} and rest:
             return name
         elif name == "rsync" and any(re.match(r"rsync://|[^/\\:\s-][^/\\:\s]+:", t) for t in rest):
             return name
+    for inhalt in _eingesetzt(command, windows):       # „$(ssh …)“
+        if f := fern(inhalt, windows):
+            return f
     return None
 
 

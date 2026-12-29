@@ -17,12 +17,14 @@ function renderWebRow() {
 
 // Rückfrage: Was genau ändert sich auf welcher Seite?
 const websiteFrage = (ev) => {
-  const live = ev.status === "publish";
+  const live = ev.status === "publish", stand = { future: T("Die Seite ist geplant und wird zum eingestellten Zeitpunkt von selbst öffentlich."),
+    private: T("Die Seite ist privat: Nur angemeldete Nutzer mit entsprechenden Rechten sehen sie.") }[ev.status];
   return T`<div class="card-title">${ic("globe")} AI Code Assistant möchte die Webseite „${klar(ev.title)}“ ändern</div>
     <div style="margin-top:6px"><code>${klar(ev.url)}</code></div>
+    ${ev.verknuepft ? "" : T`<div class="explain warn">${ic("alert")} Diese Seite ist nicht mit dem Projekt verknüpft.</div>`}
     ${ev.new_title ? T`<div class="explain">Neuer Titel: <b>${klar(ev.new_title)}</b></div>` : ""}
     ${ev.diff ? `<div class="step-detail voll" style="margin-left:0">${diffHtml(ev.diff, klar)}</div>` : ""}
-    <div class="explain">${live ? T("<b>Die Seite ist veröffentlicht: Besucher sehen die Änderung sofort.</b>") : T("Die Seite ist noch nicht öffentlich.")}
+    <div class="explain">${live ? T("<b>Die Seite ist veröffentlicht: Besucher sehen die Änderung sofort.</b>") : stand || T("Die Seite ist noch nicht öffentlich.")}
       WordPress hebt die vorige Fassung normalerweise unter „Revisionen“ auf.${ev.cloud ? T(" Du nutzt ein Cloud-Modell: Der Inhalt der Seite geht an den Anbieter.") : ""}</div>
     <div class="card-actions"><button class="btn primary" data-a="ja">Ändern</button>
     <button class="btn danger" data-a="nein">Ablehnen</button></div>`;

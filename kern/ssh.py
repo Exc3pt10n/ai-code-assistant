@@ -34,8 +34,10 @@ ZEIT_LESEN, ZEIT_TUN, ZEIT_MAX = 60, 300, 1800
 AUSGABE_MAX = 1_000_000     # je Kanal, der Rest wird verworfen
 DATEI_MAX = 500_000_000
 BEFEHL_MAX = 6000           # mehr lässt sich auf der Rückfrage nicht mehr überblicken
-FELDER = ("name", "host", "port", "user", "key", "enabled", "hostkey", "system")
+FELDER = ("name", "host", "port", "user", "key", "enabled", "hostkey", "system", "shell")
 UNIX = ("Linux", "Darwin", "FreeBSD", "OpenBSD", "NetBSD")
+# Anmelde-Shells, für die sshlesen.py gilt. csh und tcsh ersetzen „!“ auch in Anführungszeichen und lesen „2>&1“ als Datei „1“
+SHELLS = ("sh", "bash", "dash", "ash", "zsh", "ksh", "mksh")
 _ALGORITHMEN = "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256"
 
 
@@ -78,7 +80,7 @@ def _norm(e: dict) -> dict:
         hostkey = ""
     return {"name": clean_name(e.get("name")) or clean_name(host) or "server", "host": host, "port": port, "user": user, "key": key,
             "enabled": e.get("enabled", True) is not False, "hostkey": hostkey,
-            "system": str(e.get("system") or "") if hostkey else ""}
+            "system": str(e.get("system") or "") if hostkey else "", "shell": clean_name(e.get("shell")) if hostkey else ""}
 
 
 def load() -> list[dict]:
@@ -96,12 +98,17 @@ def load() -> list[dict]:
 
 
 def save(entries: list[dict]) -> None:
-    privat_schreiben(_file(), json.dumps([{k: e[k] for k in FELDER} for e in entries], indent=1, ensure_ascii=False))
+    privat_schreiben(_file(), json.dumps([{k: e.get(k, "") for k in FELDER} for e in entries], indent=1, ensure_ascii=False))
 
 
 def public(entries: list[dict]) -> list[dict]:
     return [{**{k: e[k] for k in FELDER if k != "hostkey"}, "fingerprint": fingerabdruck(e["hostkey"]) if e["hostkey"] else "",
-             "liest_frei": e["system"] in UNIX} for e in entries]
+             "liest_frei": liest_frei(e)} for e in entries]
+
+
+def liest_frei(e: dict) -> bool:
+    """Gilt auf diesem Server die Liste der lesenden Befehle?"""
+    return e["system"] in UNIX and e.get("shell", "") in SHELLS
 
 
 def _gleich(a: str, b: str) -> bool:
@@ -110,14 +117,16 @@ def _gleich(a: str, b: str) -> bool:
 
 def upsert(entry: dict) -> dict:
     """Eintrag speichern. Der bestätigte Schlüssel des Servers bleibt nur bei gleicher Adresse gültig; von der Oberfläche kommt er nie."""
-    neu = _norm({**entry, "hostkey": "", "system": ""})
+    neu = _norm({**entry, "hostkey": "", "system": "", "shell": ""})
     alt_name = clean_name(entry.get("old_name")) or neu["name"]
     da = load()
     alt = next((e for e in da if _gleich(e["name"], alt_name)), None)
     if any(_gleich(e["name"], neu["name"]) and e is not alt for e in da) or alt and not entry.get("old_name"):
         raise ValueError(sprache.t("Es gibt schon einen Server mit dem Namen „{0}“.", neu["name"]))
     if alt and (alt["host"], alt["port"]) == (neu["host"], neu["port"]):
-        neu["hostkey"], neu["system"] = alt["hostkey"], alt["system"]
+        neu["hostkey"] = alt["hostkey"]
+        if neu["user"] == alt["user"]:              # die Anmelde-Shell gehört zum Benutzer
+            neu["system"], neu["shell"] = alt["system"], alt["shell"]
     if alt:
         neu["enabled"] = alt["enabled"]
     save([neu if e is alt else e for e in da] if alt else [*da, neu])
@@ -190,6 +199,37 @@ def eigener_schluessel() -> tuple[Path, str]:
         return f, ""
 
 
+_angemeldet: tuple = ()
+_zeilen: set[str] = set()
+
+
+def geheim_halten() -> None:
+    """Der App den eigenen Schlüssel bekannt machen: Sie verdeckt ihn dann in jeder Ausgabe und lässt ihn in keine Internetadresse."""
+    global _angemeldet
+    f = _ordner() / "aica_ed25519"
+    try:
+        st = f.stat()
+        stand = (str(f), st.st_mtime_ns, st.st_size)
+        if stand == _angemeldet:
+            return
+        zeilen = f.read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return
+    for z in zeilen:
+        if len(z.strip()) >= 12 and not z.startswith("-----"):
+            protokoll.add_secret(z.strip())
+            _zeilen.add(z.strip())
+    _angemeldet = stand
+
+
+def verbergen(text: str) -> str:
+    """Den eigenen Schlüssel in der Ausgabe eines Befehls unkenntlich machen."""
+    geheim_halten()
+    for z in _zeilen:
+        text = text.replace(z, "***")
+    return text
+
+
 def schluessel_anlegen() -> str:
     """Legt einen Schlüssel nur für AICA an und liefert den öffentlichen Teil. Einen vorhandenen lässt die App stehen."""
     f, da = eigener_schluessel()
@@ -209,6 +249,7 @@ def schluessel_anlegen() -> str:
     pub = eigener_schluessel()[1]
     if r.returncode or not pub:
         raise SshError(sprache.t("Der Schlüssel ließ sich nicht anlegen: {0}", (r.stderr or r.stdout).decode("utf-8", "replace").strip()[:300]))
+    geheim_halten()
     return pub
 
 
@@ -370,24 +411,47 @@ def bestaetigen(name: str, abdruck: str) -> None:
     host, port, schluessel = _gesehen.get(e["name"].lower(), ("", 0, ""))
     if not schluessel or (host, port) != (e["host"], e["port"]) or fingerabdruck(schluessel) != abdruck:
         raise ValueError(sprache.t("Bitte den Fingerabdruck noch einmal abrufen."))
-    _aendern(e["name"], hostkey=schluessel, system="")
+    _aendern(e["name"], hostkey=schluessel, system="", shell="")
+
+
+_KENNEN = "uname -s; echo shell=$SHELL"             # läuft in jeder Shell und ändert nichts
+
+
+def _erkannt(aus: str) -> tuple[str, str]:
+    zeilen = [z.strip() for z in aus.splitlines()]
+    shell = next((z[6:].rsplit("/", 1)[-1] for z in zeilen if z.startswith("shell=")), "")
+    return next((z for z in zeilen if z in UNIX), ""), clean_name(shell)
+
+
+def kennen(e: dict, stop=None) -> dict:
+    """Server, die vor 0.47.1 eingetragen wurden, haben noch keine Shell: einmal nachsehen."""
+    if e["system"] not in UNIX or e.get("shell"):
+        return e
+    system, shell = _erkannt(ausfuehren(e, _KENNEN, 20, stop).aus)
+    neu = {"system": system, "shell": shell or "unknown"}
+    _aendern(e["name"], **neu)
+    return {**e, **neu}
 
 
 def test(name: str) -> str:
     """Anmelden und nachsehen, welches System dort läuft: Nur auf Unix gilt die Liste der lesenden Befehle."""
     e = eintrag(name)
-    r = ausfuehren(e, "uname -s", 20)
+    r = ausfuehren(e, _KENNEN, 20)
     if r.status:
         raise SshError(sprache.t("{0} antwortet nicht. Ist der Server an und im selben Netz?", f"{e['host']}:{e['port']}"))
-    system = next((z.strip() for z in r.aus.splitlines() if z.strip() in UNIX), "")
-    _aendern(e["name"], system=system)
+    system, shell = _erkannt(r.aus)
+    _aendern(e["name"], system=system, shell=shell)
+    if system and shell not in SHELLS:
+        return sprache.t("Verbindung klappt ({0}). Dieser Benutzer hat dort eine Shell, für die AICA nicht sicher sagen kann, was ein Befehl tut ({1}). "
+                         "Deshalb fragt es vor jedem Befehl.", system, shell or "?")
     if system:
         return sprache.t("Verbindung klappt ({0}).", system)
     return sprache.t("Verbindung klappt. Das System dort ist kein Linux oder macOS, deshalb fragt AICA vor jedem Befehl.")
 
 
 # ------------------------------------------------------------------------------------------- Ausgabe
-_GEHEIM_NAME = r"[\w.-]*(?:passwor[dt]|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[\w-]*"
+# Längen begrenzt: Sonst wächst die Zeit bei „tokentokentoken…“ quadratisch, und eine lange Protokollzeile hielte die App an
+_GEHEIM_NAME = r"[\w.-]{0,60}?(?:passwor[dt]|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)[\w-]{0,60}"
 _PAAR = re.compile(rf"(?i)(?<![\w.-])({_GEHEIM_NAME}\\?[\"']?\s*(?:=>|[=:])\s*)(\\?\"(?:[^\"\\\n]|\\[^\"\n])*\\?\"|'[^'\n]*'|[^\s\"',;&}}]+)")
 _SCHALTER = re.compile(r"(?i)(\s--?(?:password|passwd|pass|token|secret|api-?key|auth)[= ])(?!-)(\S+)")
 _KOPF = re.compile(r"(?i)(\bauthorization[\"']?\s*[:=]\s*[\"']?(?:basic|bearer|token|digest)\s+)[^\s\"']+")
@@ -422,6 +486,15 @@ def ziel_pruefen(ziel: str, dateiname: str) -> str:
 
 def _q(text: str) -> str:
     return "'" + text.replace("'", "'\"'\"'") + "'"
+
+
+def verweist(e: dict, ziel: str, stop=None) -> str:
+    """Ist das Ziel eine Verknüpfung? Dann der Pfad, auf den sie zeigt, sonst „“. Liest nur."""
+    q = _q(ziel)
+    r = ausfuehren(e, f"if [ -L {q} ]; then echo 'link:'; readlink {q}; fi", 20, stop)
+    if r.status or r.code:
+        raise SshError(sprache.t("Das Ziel auf dem Server ließ sich nicht prüfen: {0}", verdecken(r.fehler.strip())[:300] or r.status))
+    return (r.aus.partition("link:\n")[2].strip("\n")[:500] or "?") if "link:\n" in r.aus else ""
 
 
 def vorhanden(e: dict, ziel: str, stop=None) -> str:

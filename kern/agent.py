@@ -2516,7 +2516,7 @@ class Agent:
             summ = "Task list:\n" + self._todo_text() + "\n" + summ
         self._sync_log()                       # die ungekürzten Nachrichten bleiben im Protokoll
         self.history[:upto] = [{"role": "user", "content": SUMMARY_MARK + "\n" + summ,
-                                "_summary": True, "_cut": True}]
+                                "_summary": True, "_cut": True, "_fremd": sorted(self.toolbox.fremde_quellen | notizen.quellen(old))}]
         self.emit({"type": "notice", "turn": self.turn_id, "compacted": len(old), "text":
                    sprache.t("{0} ältere Nachrichten zu einer Zusammenfassung verdichtet ({1} Zeichen).", len(old), sprache.tausend(len(summ)))})
         return True
@@ -4310,7 +4310,12 @@ class Agent:
             self.toolbox.auftrag = ohneauftrag.Auftrag(text, nur_frage or report_mode and not (chat_mode or cmd), letzte, nur_suche, report_mode)
             self.toolbox.auftrag.nachricht = bool(post) or war_nachricht
             ist_issue = bool(cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == "issue")
-            self.toolbox.auftrag.von_github = ist_issue or war_github
+            # Fremder Text bleibt im Verlauf stehen, also gilt der Merker für den ganzen Chat, nicht nur für diesen Auftrag
+            tb = self.toolbox
+            tb.fremde_quellen = (tb.fremde_quellen if self.history else set()) | notizen.quellen(self.history) | notizen.quellen(self.full_log())
+            if ist_issue:
+                tb.fremde_quellen.add("github_issue")
+            tb.auftrag.von_github = war_github or bool(tb.fremde_quellen)
             self.toolbox.auftrag.fremd = bool(cmd or kommentare)
             self.toolbox.auftrag.offen = weiter_offen         # „weiter“ beantwortet die offene Rückfrage nicht
             self._branch_prepare(text, report_mode)

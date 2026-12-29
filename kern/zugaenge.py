@@ -13,6 +13,8 @@ Sicherheit:
 from __future__ import annotations
 
 import base64
+import functools
+import html
 import http.client
 import json
 import mimetypes
@@ -93,17 +95,57 @@ def _schreiben(d: list[dict]) -> None:
     privat_schreiben(_file(), json.dumps(d, indent=1, ensure_ascii=False))
 
 
-def _formen(e: dict) -> set[str]:
-    """So kann das Passwort in einer Antwort oder Ausgabe stehen."""
+def _kerne(e: dict) -> set[str]:
+    """Das Passwort selbst und was daraus für die Anmeldung wird, jeweils unverschlüsselt geschrieben."""
     p = e["password"]
     if len(p) < MIN_VERBERGEN:
         return set()
-    out = {p, urllib.parse.quote(p, safe=""), urllib.parse.quote_plus(p), base64.b64encode(p.encode()).decode()}
+    out = {p, base64.b64encode(p.encode()).decode()}
+    if e["type"] in ("token", "kopfzeile") and mcp_http._SCHEMA.match(p) and len(teile := p.split(None, 1)) == 2:
+        out.add(teile[1].strip())                   # „Bearer abc“ ist eingetragen, die Seite zeigt nur „abc“
+        if teile[0].lower() == "basic":
+            try:
+                paar = base64.b64decode(teile[1].strip(), validate=True).decode("utf-8")
+                out |= {paar, paar.partition(":")[2]}
+            except ValueError:
+                pass
     if e["type"] == "wordpress":                    # WordPress ignoriert die Leerzeichen darin
         out.add("".join(p.split()))
     if e["user"]:
         out |= {base64.b64encode(f"{e['user']}:{x}".encode()).decode() for x in (p, "".join(p.split()))}
+    return {x for x in out if len(x) >= MIN_VERBERGEN}
+
+
+def _formen(e: dict) -> set[str]:
+    """Übliche Schreibweisen, für den schnellen Vergleich in Ausgaben, Protokoll und Adressen."""
+    out = _kerne(e)
+    for x in list(out):
+        prozent = urllib.parse.quote(x, safe="")
+        out |= {prozent, urllib.parse.quote_plus(x), re.sub(r"%..", lambda m: m[0].lower(), prozent), x.replace("/", "\\/"),
+                html.escape(x), html.escape(x, quote=False)}
     return out | {json.dumps(x, ensure_ascii=a)[1:-1] for x in out for a in (True, False)}
+
+
+_NAMEN = {"&": "amp", "<": "lt", ">": "gt", '"': "quot", "'": "apos"}
+
+
+@functools.lru_cache(maxsize=64)
+def _suchmuster(kerne: frozenset[str]) -> re.Pattern:
+    """Findet das Passwort auch, wenn einzelne Zeichen anders geschrieben sind: \\/ und \\u0026 aus JSON, &amp; aus HTML, %2f aus Adressen."""
+    def zeichen(c: str) -> str:
+        if c.isascii() and c.isalnum():             # diese schreibt niemand um
+            return c
+        n, varianten = ord(c), [re.escape(c), rf"\\{{1,7}}{re.escape(c)}"]
+        utf16 = c.encode("utf-16-be").hex()
+        varianten.append("".join(rf"\\{{1,7}}u(?i:{utf16[i:i + 4]})" for i in range(0, len(utf16), 4)))
+        varianten.append("".join(rf"%(?:25)?(?i:{b:02x})" for b in c.encode()))
+        varianten.append(rf"&(?:amp;)?#(?:0*{n}|[xX]0*(?i:{n:x}));")
+        if c in _NAMEN:
+            varianten.append(rf"&(?:amp;)?{_NAMEN[c]};")
+        if c == " ":
+            varianten.append(r"\+")
+        return "(?:" + "|".join(sorted(varianten, key=len, reverse=True)) + ")"
+    return re.compile("|".join("".join(map(zeichen, k)) for k in sorted(kerne, key=len, reverse=True)) or r"(?!)")
 
 
 def _anmelden(e: dict) -> None:
@@ -274,6 +316,13 @@ def adresse(e: dict, path: str) -> str:
 
 def koerper(body) -> tuple[bytes | None, str, str]:
     """→ (Bytes, Inhaltsart, Text für die Rückfrage)"""
+    try:
+        return _koerper(body)
+    except RecursionError:
+        raise ZugangFehler("body is nested too deeply") from None
+
+
+def _koerper(body) -> tuple[bytes | None, str, str]:
     if body is None or body == "":
         return None, "", ""
     if isinstance(body, str):
@@ -330,8 +379,43 @@ def _netzfehler(e: BaseException) -> str:
     return sprache.t("Der Server ist nicht erreichbar oder antwortet unverständlich ({0}).", type(g).__name__)
 
 
+def _herkunft(url: str) -> tuple | None:
+    try:
+        return mcp_http.herkunft(url)
+    except ValueError:
+        return None
+
+
+# Bei manchen Programmen ändert schon das Abrufen etwas: /admin.php?action=delete&id=7
+_TUT = re.compile(r"delet|remov|destroy|purge|trash|revoke|uninstall|(?:de)?activat|reboot|restart|shutdown|logout|method|"
+                  r"(?<![a-z])(?:action|do|cmd|command|exec|execute|run|drop|clear|reset|set|update|create|add|edit|save|write|send|start|stop|toggle|"
+                  r"enable|disable|install|approve|publish|loeschen|löschen|entfernen|aendern|ändern|speichern)(?![a-z])", re.I)
+
+
+def ist_wp_rest(e: dict, url: str) -> bool:
+    """Schnittstelle von WordPress: Dort ändert ein Abruf nichts."""
+    return e["type"] == "wordpress" and re.match(r"/wp-json(?:/|$)|/?\?rest_route=", url[len(e["url"].rstrip("/")):]) is not None
+
+
+def heikel(e: dict, url: str) -> bool:
+    """Klingt die Adresse danach, dass schon das Abrufen etwas ändert? Dann fragt die App jedes Mal."""
+    u = urllib.parse.urlsplit(url)
+    paare = urllib.parse.parse_qsl(u.query.replace(";", "&"), keep_blank_values=True)
+    if ist_wp_rest(e, url):                         # „?search=delete“ ist dort nur ein Suchwort
+        return any(re.search(r"method|^action$", k, re.I) for k, _ in paare)
+    basis = urllib.parse.urlsplit(e["url"]).path.rstrip("/")
+    return any(_TUT.search(t) for t in (urllib.parse.unquote(u.path[len(basis):]), *(x for p in paare for x in p)))
+
+
+def freigabe(e: dict, url: str) -> tuple[str, str, str]:
+    """Worauf sich „immer erlauben“ bezieht: bei WordPress die ganze Schnittstelle, sonst nur dieser Pfad."""
+    return e["name"], e["url"], "" if ist_wp_rest(e, url) else urllib.parse.urlsplit(url).path
+
+
 def _holen(a, e: dict, url: str, method: str, daten: bytes | None, inhalt: dict, frist: int) -> dict:
     from . import webansicht
+    if not url.lower().startswith("https://") and not mcp_http.eigener_rechner(urllib.parse.urlsplit(url).hostname):
+        raise ZugangFehler(sprache.t("Ohne https schickt die App die Anmeldung nur an den eigenen Rechner."))
     for _ in range(MAX_WEITER + 1):
         u = urllib.parse.urlsplit(url)
         if mcp_http.eigener_rechner(u.hostname):
@@ -349,11 +433,15 @@ def _holen(a, e: dict, url: str, method: str, daten: bytes | None, inhalt: dict,
             code = resp.status if resp.status is not None else 0
             if code in (301, 302, 303, 307, 308):
                 ziel = urllib.parse.urljoin(url, resp.headers.get("Location") or "")
-                if method not in LESEN or mcp_http.herkunft(ziel) != mcp_http.herkunft(url):
-                    raise ZugangFehler(sprache.t("Der Server leitet weiter nach {0}. Dorthin schickt die App die Anmeldung nicht. Stimmt die eingetragene "
-                                                 "Adresse, auch mit oder ohne „www“?", urllib.parse.urlunsplit(urllib.parse.urlsplit(ziel)[:3] + ("", ""))))
-                url = ziel
-                continue
+                gleich = _herkunft(ziel) == mcp_http.herkunft(url)
+                if gleich and method in LESEN:
+                    neu = adresse(e, ziel)          # dieselben Grenzen wie für die erste Adresse
+                    if heikel(e, neu) and not heikel(e, url):
+                        raise ZugangFehler("the server redirects to an address that may change something. It was not opened.")
+                    url = neu
+                    continue
+                raise ZugangFehler(sprache.t("Der Server leitet weiter nach {0}. Dorthin schickt die App die Anmeldung nicht. Stimmt die eingetragene "
+                                             "Adresse, auch mit oder ohne „www“?", _ohne_passwort(re.sub(r"(?<=//)[^/]*@", "", ziel.split("?")[0].split("#")[0])[:300], e)))
             return {"status": code, "type": resp.headers.get("Content-Type") or "", "raw": resp.read(web.MAX_BYTES), "url": url,
                     "header": {k: resp.headers[k] for k in ("X-WP-Total", "X-WP-TotalPages", "Link", "Retry-After") if resp.headers.get(k)}}
     raise ZugangFehler(sprache.t("Der Server leitet immer wieder weiter."))
@@ -390,14 +478,35 @@ def anfragen(e: dict, method: str, url: str, body=None, stop=lambda: False, date
         raise r
     if e["type"] == "wordpress" and "/wp-json" in url and "json" not in r["type"].lower():     # Seite ohne „schöne“ Adressen
         return {**r, "header": {}, "text": "This site does not answer JSON under /wp-json. Use /?rest_route=/wp/v2/… instead, with further values after &."}
-    return {**r, "text": _ohne_passwort(_als_text(r["raw"], r["type"]), e), "header": {k: _ohne_passwort(v, e) for k, v in r["header"].items()}}
+    return {**r, "url": _ohne_passwort(r["url"], e), "text": _ohne_passwort(_als_text(r["raw"], r["type"], e), e), "header": {k: _ohne_passwort(v, e) for k, v in r["header"].items()}}
 
 
-def _als_text(roh: bytes, art: str) -> str:
+def datei_text(roh: bytes) -> str | None:
+    """Inhalt einer Datei als Text für die Rückfrage, None = kein Text. Auch UTF-16 und die alte Windows-Kodierung."""
+    if roh.startswith((b"\xff\xfe", b"\xfe\xff")):
+        art = "utf-16"
+    elif len(roh) > 3 and not len(roh) % 2 and (b"\0" in (roh[:1], roh[1:2])):
+        art = "utf-16-be" if roh[:1] == b"\0" else "utf-16-le"
+    else:
+        art = "utf-8"
+    for a in (art, "cp1252"):
+        try:
+            text = roh.decode(a)
+        except UnicodeDecodeError:
+            continue
+        if not re.search(r"[\x00-\x08\x0e-\x1a\x1c-\x1f]", text):
+            return text
+    return None
+
+
+def _als_text(roh: bytes, art: str, e: dict) -> str:
     art = art.lower()
     if roh and not re.search(r"json|text/|xml|javascript|urlencoded", art) and (art or b"\0" in roh):
         return f"[{len(roh)} bytes, {art or 'binary'}]"
-    text = roh.decode("utf-8", errors="replace")
+    # vor dem Umwandeln verdecken: Danach können Teile des Passworts fehlen, und der Rest wäre nicht mehr zu erkennen
+    text = _ohne_passwort(roh.decode("utf-8", errors="replace"), e)
+    if len(roh) >= web.MAX_BYTES:                   # an der Grenze kann ein halbes Passwort stehen
+        text = text[:-12 * max(map(len, _kerne(e)), default=1)]
     if "html" in art:
         titel, text = web.html_to_text(text)
         return f"{titel}\n\n{text}".strip()
@@ -405,9 +514,7 @@ def _als_text(roh: bytes, art: str) -> str:
 
 
 def _ohne_passwort(text: str, e: dict) -> str:
-    for f in sorted(_formen(e), key=len, reverse=True):
-        text = text.replace(f, "***")
-    return text
+    return _suchmuster(frozenset(_kerne(e))).sub("***", text)
 
 
 def test(e: dict) -> str:

@@ -211,7 +211,7 @@ def test_ohne_anmeldung_kein_werkzeug(tmp_path):
 def test_abrufen_einmal_erlaubt_aendern_fragt_immer(seite, tmp_path):
     _eintrag(seite.url)
     box, fragen = _box(tmp_path, "immer")
-    assert box.run("login_request", {"path": "/a"}).ok and box.run("login_request", {"path": "/b"}).ok
+    assert box.run("login_request", {"path": "/wp-json/a"}).ok and box.run("login_request", {"path": "/wp-json/b"}).ok
     assert len(fragen) == 1 and fragen[0][1]["immer"]
     for _ in range(2):
         r = box.run("login_request", {"path": "/a", "method": "post", "body": {"title": "Grüße"}})
@@ -220,7 +220,7 @@ def test_abrufen_einmal_erlaubt_aendern_fragt_immer(seite, tmp_path):
     assert json.loads(seite.anfragen[-1]["body"]) == {"title": "Grüße"}
     assert "1234" not in repr(fragen)
     _eintrag(seite.url + "/anders")                 # andere Adresse: neu fragen
-    box.run("login_request", {"path": "/a"})
+    box.run("login_request", {"path": "/wp-json/a"})
     assert len(fragen) == 4
 
 
@@ -317,3 +317,87 @@ def test_einstellungen_ueber_den_server(app, seite):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+# ---------------------------------------------------------------- Verdecken in jeder Schreibweise
+@pytest.mark.parametrize("art, eingetragen, zurueck", [
+    ("token", "Bearer tok_1234567890abcdef", "tok_1234567890abcdef"), ("kopfzeile", "Token tok_1234567890abcdef", "tok_1234567890abcdef"),
+    ("token", "Basic " + base64.b64encode(b"anna:Geheim1234").decode(), "Geheim1234")])
+def test_schluessel_ohne_sein_schema_wird_verdeckt(seite, art, eingetragen, zurueck):
+    seite.antworten["/x"] = (200, {}, json.dumps({"token": zurueck}))
+    e = _eintrag(seite.url, type=art, password=eingetragen, header="X-Key" if art == "kopfzeile" else "")
+    assert zurueck not in z.anfragen(e, "GET", seite.url + "/x")["text"]
+    assert zurueck not in z.verbergen(f"a {zurueck} b") and zurueck not in protokoll.redact(f"a {zurueck} b")
+
+
+@pytest.mark.parametrize("art, geschrieben", [
+    ("application/json", r'{"log": "{\"pw\": \"Geheim12\\/ab&9<z\"}"}'), ("text/plain", r'{"pw": "Geheim12\/ab&9<z"}'),
+    ("application/json", '{"rendered": "Geheim12/ab&amp;9&lt;z"}'), ("application/xml", "<a>Geheim12/ab&#38;9&#x3C;z</a>"),
+    ("text/html", "<p>Geheim12/ab&9<z</p>"), ("text/plain", r'{"pw": "Geheim12/ab\u00269\u003Cz"}'), ("text/plain", "?k=Geheim12%2fab%269%3cz")])
+def test_andere_schreibweisen_werden_verdeckt(seite, art, geschrieben):
+    seite.antworten["/x"] = (200, {"Content-Type": art}, geschrieben)
+    e = _eintrag(seite.url, type="basic", password="Geheim12/ab&9<z")
+    text = z.anfragen(e, "GET", seite.url + "/x")["text"]
+    assert "Geheim12" not in text and "***" in text
+
+
+def test_halbes_passwort_an_der_groessengrenze(seite, monkeypatch):
+    from kern import web
+    monkeypatch.setattr(web, "MAX_BYTES", 500)
+    seite.antworten["/x"] = (200, {"Content-Type": "text/plain"}, "x" * 490 + "Geheim1234")
+    e = _eintrag(seite.url, type="basic", password="Geheim1234567")
+    assert "Geheim" not in z.anfragen(e, "GET", seite.url + "/x")["text"]
+
+
+# ---------------------------------------------------------------- Weiterleitungen und Dauerfreigabe
+@pytest.mark.parametrize("ziel", ["/kunde-b/x", "/kunde-a/x?_method=DELETE", "/kunde-a/admin.php?action=delete&id=1"])
+def test_weiterleitung_bleibt_in_den_grenzen(seite, ziel):
+    seite.antworten["/kunde-a/los"] = (302, {"Location": ziel}, "")
+    e = _eintrag(seite.url + "/kunde-a", type="basic")
+    with pytest.raises(z.ZugangFehler):
+        z.anfragen(e, "GET", seite.url + "/kunde-a/los")
+    assert [a["pfad"] for a in seite.anfragen] == ["/kunde-a/los"]
+
+
+def test_passwort_in_der_weiterleitung(seite):
+    e = _eintrag(seite.url, type="basic", password="Geheim1234")
+    seite.antworten["/a"] = (302, {"Location": "https://anna:Geheim1234@neu.example/Geheim1234"}, "")
+    seite.antworten["/b"] = (302, {"Location": "/s?key=Geheim1234"}, "")
+    with pytest.raises(z.ZugangFehler) as f:
+        z.anfragen(e, "GET", seite.url + "/a")
+    assert "Geheim1234" not in str(f.value) and "neu.example" in str(f.value)
+    assert "Geheim1234" not in z.anfragen(e, "GET", seite.url + "/b")["url"]
+
+
+def test_immer_erlauben_gilt_nur_fuer_den_pfad_und_nie_fuer_heikles(seite, tmp_path):
+    _eintrag(seite.url, type="basic")
+    box, fragen = _box(tmp_path, "immer")
+    for pfad in ("/lesen", "/lesen?seite=2", "/anderes"):
+        assert box.run("login_request", {"path": pfad}).ok
+    assert len(fragen) == 2
+    for pfad in ("/admin.php?action=delete&id=7", "/api/chat.delete?ts=1", "/x?X-HTTP-Method-Override=DELETE", "/api/deleteUser/7", "/x?do=reset"):
+        for _ in range(2):
+            fragen.clear()
+            box.run("login_request", {"path": pfad})
+            assert len(fragen) == 1 and not fragen[0][1]["immer"] and fragen[0][1]["heikel"], pfad
+
+
+def test_immer_erlauben_bei_wordpress_gilt_fuer_die_schnittstelle(seite, tmp_path):
+    _eintrag(seite.url)
+    box, fragen = _box(tmp_path, "immer")
+    for pfad in ("/wp-json/wp/v2/posts", "/wp-json/wp/v2/pages/3", "/?rest_route=/wp/v2/pages", "/wp-json/wp/v2/posts?search=delete"):
+        box.run("login_request", {"path": pfad})
+    assert len(fragen) == 1
+    box.run("login_request", {"path": "/wp-admin/plugins.php"})
+    assert len(fragen) == 2
+
+
+def test_http_nur_auf_dem_eigenen_rechner_auch_wenn_es_so_gespeichert_ist():
+    e = {"name": "a", "type": "basic", "url": "http://example.com", "user": "u", "password": "Geheim1234", "header": "", "enabled": True}
+    with pytest.raises(z.ZugangFehler, match="https"):
+        z.anfragen(e, "GET", "http://example.com/x")
+
+
+def test_tief_verschachtelter_inhalt():
+    with pytest.raises(z.ZugangFehler):
+        z.koerper("[" * 200000 + "]" * 200000)

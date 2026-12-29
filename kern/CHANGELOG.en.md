@@ -2,6 +2,17 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.47.1 – December 29, 2026
+
+**Security**
+- **New features hardened:** servers (SSH), logins, website upkeep, uploads and merging were reviewed independently for security and improved. If you use these features, please update.
+- **Servers (SSH):** the list of commands that read without asking is stricter. If your user signs in with an unusual shell, AICA asks before every command. When copying, the question says if the target is a link.
+- **Logins:** for WordPress, “Always allow” covers the interface, otherwise only that one page. If an address sounds like opening it already changes something, AICA warns and asks every time.
+- **Uploads:** the question shows the content of more text files and warns when it cannot show it. More kinds of key files and their backup copies are never uploaded.
+- **Website:** the question says if a page is scheduled, private or not linked to the project.
+- **Merging:** the question names author, number of commits, fork, skipped checks and requested changes. If something has changed since it was shown, nothing is merged.
+- **Internet and uploads after text by others:** once the model has read something from a server, a website with a login, GitHub, a database or an MCP server in a chat, AICA asks again before internet access and uploads in that chat, even with “Everything without asking”. If the internet is set to “Allowed”, it only asks after servers, websites with a login and databases, and then once per address.
+
 ## 0.47.0 – December 29, 2026
 
 **New**

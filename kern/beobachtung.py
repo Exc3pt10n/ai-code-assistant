@@ -253,6 +253,7 @@ class Beobachtung:
         self.fehl: dict[str, int] = {}
         self.limit = 0.0
         self.rechte: dict[str, bool] = {}         # Repository → darf das Konto dort mergen?
+        self.gezeigt: dict[str, dict] = {}        # Kennung → was die Rückfrage zum Mergen zuletzt gezeigt hat
         self._gh: _Leser | None = None
         self._ich = ""
         self._liste: list[dict] | None = None
@@ -672,7 +673,8 @@ class Beobachtung:
     # ---------- Mergen ----------
     def mergen(self, wid: str, sha: str = "", art: str = "") -> dict:
         """„Mergen“ in der Kachel, in zwei Schritten. Ohne sha: was gemergt würde, frisch von GitHub. Mit sha: genau diesen Stand
-        mergen, den der Nutzer gesehen und bestätigt hat. Kam inzwischen ein Commit dazu, lehnt GitHub ab."""
+        mergen, den der Nutzer gesehen und bestätigt hat. Davor sieht die App noch einmal nach: Den Zielzweig und die Prüfungen
+        kennt der Aufruf von GitHub nicht, nur den Commit."""
         with self.lock:
             w = dict(self._finden(wid))
         gh, repo, number = self.app._gh(), w["repo"], w["number"]
@@ -690,9 +692,19 @@ class Beobachtung:
                     raise ValueError(sprache.t("#{0} ist noch ein Entwurf", number))
                 if s["konflikt"]:
                     raise ValueError(sprache.t("#{0} hat Konflikte", number))
+                if w["sha"] and s["sha"] != w["sha"]:       # die Kachel sprach von einem anderen Commit
+                    with self.lock:
+                        self.dran[wid] = 0
+                    raise ValueError(sprache.t("Inzwischen ist ein neuer Commit dazugekommen. Die Kachel zeigt gleich seinen Stand, dann kannst du neu entscheiden."))
+                self.gezeigt[wid] = s
                 return {**s, "rot": s["rot"][:10], "offen": s["offen"][:10], "repo": repo, "number": number}
             if not re.fullmatch(r"[0-9a-f]{40,64}", sha) or art not in ("merge", "squash", "rebase"):
                 raise ValueError(sprache.t("Unbekannter Aufruf."))
+            alt = self.gezeigt.pop(wid, None)
+            if not alt or (alt["sha"], alt["art"]) != (sha, art):
+                raise ValueError(sprache.t("Bitte noch einmal auf „Mergen“ drücken."))
+            if was := gh.merge_abweichung(alt, gh.pr_stand(repo, number)):
+                raise ValueError(sprache.t("Nicht gemergt: Inzwischen hat sich etwas geändert ({0}). Bitte noch einmal ansehen.", was))
             gh.mergen(repo, number, sha, art)
         except github.GitHubError as e:
             if e.status == 409:
