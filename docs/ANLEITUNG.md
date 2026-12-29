@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.42.6 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.42.7 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -22,7 +22,8 @@ Ohne passende Grafikkarte geht es auch mit einem Cloud-Modell von Ollama (Name e
 dann verlässt dein Code allerdings den Rechner (siehe „Datenschutz“).
 Optional, nur für die jeweilige Sprache: Git, Node.js, .NET SDK, PHP. Was fehlt, zeigt
 **Einstellungen → Programmiersprachen**. Unter „Werkzeuge einrichten“ lädt die App es dort nach deiner Zustimmung selbst,
-ohne Administratorrechte. Den Befehl zum selbst Installieren zeigt sie auch.
+ohne Administratorrechte. Den Befehl zum selbst Installieren zeigt sie auch. Gibt es zu einem so geladenen Werkzeug eine neuere
+Fassung, steht sie dort unter „Neuere Fassungen“ und lässt sich mit einem Klick erneuern.
 
 ## Installation (Windows 10/11)
 
@@ -493,7 +494,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.42.6` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.42.7` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

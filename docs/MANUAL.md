@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.42.6 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.42.7 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -22,6 +22,7 @@ Without a suitable graphics card you can use an Ollama cloud model (its name end
 leaves your computer (see “Privacy”).
 Optional, only for the respective language: Git, Node.js, .NET SDK, PHP. **Settings → Programming languages** shows what is missing.
 Under “Set up tools” the app downloads it for you after you agree, without administrator rights. It also shows the command to install it yourself.
+If there is a newer version of a tool downloaded this way, it appears there under “Newer versions” and can be renewed with one click.
 
 ## Installation (Windows 10/11)
 
@@ -412,7 +413,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.42.6` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.42.7` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

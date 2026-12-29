@@ -72,6 +72,38 @@ jobs:
           r = subprocess.run([shutil.which("php"), "-r", php], capture_output=True, text=True)
           assert "kein-" not in r.stdout, r.stdout
 
+      - name: Erneuern, dabei läuft eines davon noch
+        shell: python
+        env:
+          KERN_HOME: ${{ runner.temp }}\kernhome
+          PYTHONIOENCODING: utf-8
+        run: |
+          import json, os, subprocess, sys
+          sys.path.insert(0, os.getcwd())
+          from kern import werkzeuge as w
+          w.activate()
+          d = w.veraltet()
+          assert d == {"alt": [], "offen": []}, d
+          # so, als wären sie älter: gleiche Reihe, erste Fassung
+          alt = {k: v if k in ("sprachserver", "csharp-ls", "abapunit") else ".".join(v.split(".")[:2]) + ".0" for k, v in w._gemerkt().items()}
+          alt.update({"csharp-ls": "0.1.0", "abapunit": "1.0.0", "sprachserver": "alt", "node": "18.0.0", "git": "2.1.0"})
+          (w.base() / "fassungen.json").write_text(json.dumps(alt))
+          ids = [x["id"] for x in w.veraltet()["alt"]]
+          print("ALT", w.veraltet())
+          assert set(ids) >= {"node", "sprachserver", "git", "csharp-ls", "abapunit"}, ids
+          subprocess.run([str(w.base() / "python/tools/python.exe"), "-m", "pip", "install", "-q", "--no-deps", "colorama"], check=True)
+          node = subprocess.Popen([str(w.base() / "node/node.exe"), "-e", "setTimeout(() => {}, 1e8)"])
+          r = w.install(["node"], neu=True)
+          print("GESPERRT", r)
+          assert not r[0]["ok"] and (w.base() / "node/node.exe").exists() and w._gemerkt()["node"] == "18.0.0"
+          node.kill(); node.wait()
+          res = w.install([*dict.fromkeys([*ids, "python"])], neu=True)
+          for x in res: print("ERNEUERT", json.dumps(x, ensure_ascii=False))
+          assert all(x["ok"] for x in res)
+          assert w.veraltet() == {"alt": [], "offen": []}, w.veraltet()
+          assert not [p.name for p in w.base().iterdir() if p.suffix in (".alt", ".weg", ".neu")]
+          subprocess.run([str(w.base() / "python/tools/python.exe"), "-c", "import colorama"], check=True)
+
       - name: ABAP-Unit mit den geladenen Bausteinen
         shell: pwsh
         env:

@@ -182,11 +182,15 @@ class App:
                 self.mcp_starting = False
         threading.Thread(target=go, daemon=True).start()
 
-    def start_tools_install(self, ids: list[str]) -> bool:
+    def start_tools_install(self, ids: list[str], neu: bool = False) -> bool:
         from . import werkzeuge
         job = self.tools_job
         if job["running"] or not ids:
             return False
+        if neu:
+            if self.beschaeftigt():              # der Auftrag benutzt die Werkzeuge vielleicht gerade
+                raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
+            self.tools_alt = None
         job.update(running=True, step="", pct=0.0, log=[], results=None)
 
         from . import protokoll
@@ -199,7 +203,7 @@ class App:
         def work():
             try:                        # alles im try: sonst bliebe die Anzeige bei einem Fehler auf „läuft“ stehen
                 protokoll.LOG.info("Werkzeuge einrichten: %s (Ordner %s)", ", ".join(ids), werkzeuge.base())
-                job["results"] = werkzeuge.install(ids, log=log,
+                job["results"] = werkzeuge.install(ids, log=log, **({"neu": True} if neu else {}),
                                                    progress=lambda cid, x: job.__setitem__("pct", round(x, 3)))
                 for r in job["results"]:
                     (protokoll.LOG.info if r["ok"] else protokoll.LOG.warning)(
@@ -218,6 +222,18 @@ class App:
 
         threading.Thread(target=work, daemon=True, name="werkzeuge").start()
         return True
+
+    def tools_veraltet(self) -> dict:
+        """Von der App geladene Werkzeuge mit neueren Fassungen. Die Hersteller werden höchstens einmal am Tag gefragt."""
+        from . import werkzeuge
+        if self.tools_job["running"]:
+            return {"alt": [], "offen": []}
+        if not self.tools_alt or time.time() - self.tools_alt[0] > 86400:
+            d = werkzeuge.veraltet()
+            if d["offen"]:                       # ohne Internet: beim nächsten Öffnen noch einmal
+                return d
+            self.tools_alt = (time.time(), d)
+        return self.tools_alt[1]
 
     def start_linux(self, entfernen: bool = False) -> bool:
         """Wegwerf-Linux einrichten oder löschen. Eingeschaltet wird es erst, wenn es die Prüfung bestanden hat."""
@@ -256,8 +272,10 @@ class App:
 
     def __init__(self, settings: Settings | None = None):
         from . import werkzeuge
+        werkzeuge.aufraeumen()
         werkzeuge.activate()             # von der App eingerichtete Werkzeuge (E1) sofort im Suchpfad
         self.tools_job = {"running": False, "step": "", "pct": 0.0, "log": [], "results": None}
+        self.tools_alt: tuple | None = None      # (Zeitpunkt, Ergebnis von werkzeuge.veraltet)
         self.linux_job = {"running": False, "step": "", "ok": None, "text": ""}
         self.settings = settings or Settings()
         if not self.settings.get("chat_project_auto"):
@@ -2329,6 +2347,8 @@ def make_handler(app: App):
             if u.path == "/api/linux":
                 from . import linux
                 return self._json({**linux.stand(app.settings), "job": app.linux_job})
+            if u.path == "/api/tools/veraltet":
+                return self._json(app.tools_veraltet())
             if u.path == "/api/tools/job":
                 return self._json(app.tools_job)
             if u.path == "/api/attachment":
@@ -2438,7 +2458,7 @@ def make_handler(app: App):
                 elif p == "/api/tools/install":
                     # E1: fehlende Werkzeuge in den Datenordner laden (nur auf Knopfdruck des Nutzers)
                     ids = [str(x) for x in (b.get("ids") or [])][:10]
-                    if not app.start_tools_install(ids):
+                    if not app.start_tools_install(ids, neu=b.get("neu") is True):
                         return self._json({"ok": False, "error": sprache.t("Die Einrichtung läuft schon.")}, 409)
                     return self._json({"ok": True})
                 elif p in ("/api/linux/install", "/api/linux/remove"):       # nur auf Knopfdruck des Nutzers
@@ -2447,6 +2467,9 @@ def make_handler(app: App):
                     return self._json({"ok": True})
                 elif baustein := next((x for x in plugins.bausteine() if p == f"/api/{x.id}/install"), None):
                     ok, msg = baustein.laden(lambda m: None)           # nur auf Knopfdruck des Nutzers
+                    if ok:
+                        from . import werkzeuge
+                        werkzeuge.merken(baustein.id)
                     if ok and app.project:
                         app.project.refresh()
                     return self._json({"ok": ok, "message": msg})

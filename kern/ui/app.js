@@ -1873,6 +1873,30 @@ function wireToolsCard(box, tools) {
   if (box.querySelector(".tools-bar")) pollTools();
 }
 
+// Neuere Fassungen der Werkzeuge, die die App selbst geladen hat. Die Hersteller zu fragen dauert, deshalb kommt der Kasten später dazu.
+async function fillToolsAlt() {
+  let d;
+  try { d = await api("/api/tools/veraltet"); } catch (e) { return; }
+  const box = $("toolsAlt");
+  if (!box || !box.isConnected) return;
+  const offen = d.offen.length ? T`<div class="set-help">Nicht geprüft, keine Antwort vom Hersteller: ${esc(d.offen.join(", "))}.</div>` : "";
+  box.innerHTML = !d.alt.length ? offen : T`<div class="tools-card"><b>${ic("download")} Neuere Fassungen</b>
+    <div class="set-help">Diese Werkzeuge hat AI Code Assistant selbst geladen. Die alte Fassung bleibt, bis die neue geprüft ist und startet. Was du selbst installiert hast, bleibt unberührt.</div>
+    <div class="tools-list">${d.alt.map((t) => T`<label class="tools-row"><input type="checkbox" data-alt="${esc(t.id)}" checked>
+      <span>${esc(t.label)}${t.neu ? ` <span class="muted">${t.version ? T`${esc(t.version)} auf ${esc(t.neu)}` : T`auf ${esc(t.neu)}`}</span>` : ""}</span><span class="tools-mb">ca. ${fmtNum(t.mb)} MB</span></label>`).join("")}</div>
+    ${offen}<div class="tools-actions"><button class="btn primary" id="toolsNeu">Erneuern</button></div></div>`;
+  const go = $("toolsNeu"), boxes = [...box.querySelectorAll("[data-alt]")];
+  if (!go) return;
+  boxes.forEach((b) => (b.onchange = () => { go.disabled = !boxes.some((x) => x.checked); }));
+  go.onclick = async () => {
+    go.disabled = true;
+    try { await api("/api/tools/install", { neu: true, ids: boxes.filter((b) => b.checked).map((b) => b.dataset.alt) }); }
+    catch (e) { go.disabled = false; return toast(e.message); }
+    box.innerHTML = "";
+    pollTools();
+  };
+}
+
 let toolsPoll = null;
 function pollTools() {
   clearTimeout(toolsPoll);
@@ -2194,8 +2218,9 @@ async function fillLanguages() {
         ? T`<code>${esc(m.install)}</code><button class="btn" data-copy="${esc(m.install)}" style="padding:2px 8px;font-size:12px">Kopieren</button>`
         : `<span class="set-help">${esc(m.install)}</span>`}</div>`;
     }).join("")}</div></details>` : "";
-  box.innerHTML = `${toolsCardHtml(d.tools || [], d.tools_job || {})}<div class="lang-grid">${rows}</div>${miss}`;
+  box.innerHTML = `${toolsCardHtml(d.tools || [], d.tools_job || {})}<div id="toolsAlt"></div><div class="lang-grid">${rows}</div>${miss}`;
   wireToolsCard(box, d.tools || []);
+  if (!(d.tools_job || {}).running) fillToolsAlt();
   box.querySelectorAll("[data-langact]").forEach((b) => b.onclick = async () => {
     b.disabled = true; b.textContent = T("Wird eingerichtet … (kann eine Minute dauern)");
     try {

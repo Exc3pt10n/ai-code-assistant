@@ -2196,5 +2196,9 @@
  "Version {0} ließ sich nicht einrichten, die bisherige läuft weiter. Schließe andere Fenster der App und versuche es noch einmal. Das Protokoll liegt in {1}.": "Version {0} could not be set up, the current one keeps running. Close other windows of the app and try again. The log is in {1}.",
  "Inzwischen gibt es eine andere Version. Bitte suche noch einmal nach Updates.": "There is a different version by now. Please check for updates again.",
  "Dieser Version liegt kein Installationsprogramm bei.": "This version comes without an installer.",
- "Das Installationsprogramm passt nicht zu seiner Prüfsumme und wird nicht gestartet.": "The installer does not match its checksum and will not be started."
+ "Das Installationsprogramm passt nicht zu seiner Prüfsumme und wird nicht gestartet.": "The installer does not match its checksum and will not be started.",
+ "Die neue Fassung startet nicht: {0}": "The new version does not start: {0}",
+ "In diesem Node.js liegen selbst installierte Pakete ({0}). Es bleibt, wie es ist.": "This Node.js contains packages you installed yourself ({0}). It stays as it is.",
+ "Dieses Werkzeug hat die App nicht selbst geladen.": "The app did not download this tool itself.",
+ "Das Werkzeug wird gerade benutzt. Beende laufende Programme und MCP-Server und versuche es noch einmal.": "The tool is in use. Stop running programs and MCP servers and try again."
 }

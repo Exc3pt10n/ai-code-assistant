@@ -27,7 +27,7 @@ class Sap(Plugin):
                              unvollstaendig=abapnamen.UNVOLLSTAENDIG, hinweis=abapnamen.HINWEIS))
     testwerke = (abap.TESTWERK,)
     bausteine = (Baustein("abapunit", "ABAP-Unit (Transpiler und open-abap-core)", 20, (".abap",), "node", lambda: abapunit.ready(),
-                          lambda log: abapunit.install(abapunit.tools_dir(), log=log)),)
+                          lambda log: abapunit.install(abapunit.tools_dir(), log=log), "abap-unit", abapunit.VERSION),)
     vergleiche = (abap.syntax, abap.dateinamen)
 
     def beschreibung(self) -> str:

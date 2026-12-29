@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.42.7 – December 29, 2026
+
+**New**
+- **Renew downloaded tools:** AICA remembers the version of every tool it downloaded itself. If there is a newer one, it appears under Settings → Programming languages and can be renewed with one click. The old version only disappears once the new one is checked and starts. Tools you installed yourself are never touched.
+
 ## 0.42.6 – December 29, 2026
 
 **New**
