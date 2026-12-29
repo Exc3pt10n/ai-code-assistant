@@ -15,6 +15,8 @@ REGEL = ("\nThis project is an ioBroker adapter. When a version has to be raised
 class IoBroker(Plugin):
     id = "iobroker"
     name = "ioBroker"
+    server_liest = dict.fromkeys(("iobroker", "iob"), (r"status(?: [\w.-]+)?", r"version(?: [\w.-]+)?", r"isrun",
+                r"list (?:adapters|instances|hosts|enums|groups|users)(?: [\w.-]+)?", r"state get [\w.-]+", r"logs --lines[= ]\d+(?: [\w.-]+)?"))
     werkzeuge = (
         Werkzeug("adapter_version", werkzeuge.version_eintragen,
                  lambda a: sprache.t("Adapter-Version eintragen: {0}", a.get("version", "")), aendert=True),

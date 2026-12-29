@@ -57,6 +57,7 @@ They receive what they need as parameters; `anweisung` and `hinweis` get a `Lage
 | `dateipruefung`, `dateifehler` | Check a file on its own |
 | `betrifft`, `befunde` | Relations between files. Read files only through the `Stand` you are given, never directly. |
 | `pruefprogramm` | Run an external checker, through `Pruefung` |
+| `server_liest` | Commands on the user's servers (SSH) that only read and run without asking: program → regular expressions for everything after it |
 | `vergleiche` | Like `pruefprogramm`, when the checker also needs the old state |
 | `pruefbefehl` | A command that only compiles the project |
 | `alte_fehler` | Set to `False` if older projects have many such mistakes |

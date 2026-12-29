@@ -35,7 +35,7 @@ KLEIN = 12288                 # bis zu dieser Gedächtnisgröße gibt es das Wer
 _lock = threading.RLock()
 
 # Werkzeuge, deren Ergebnis fremder Text ist (dazu alle MCP-Werkzeuge)
-FREMDE_WERKZEUGE = {"web_search", "web_fetch", "open_repository", "db_query", "login_request", "github_clone", "github_read",
+FREMDE_WERKZEUGE = {"server_run", "web_search", "web_fetch", "open_repository", "db_query", "login_request", "github_clone", "github_read",
                     "view_page", "read_excel", "check_excel"}
 _FREMDER_BEFEHL = re.compile(r"https?://(?!localhost|127\.0\.0\.1)|\b(curl|wget|iwr|irm|invoke-webrequest|"
                              r"invoke-restmethod)\b|(^|[\s;&|])gh\s", re.I)
@@ -333,7 +333,7 @@ class ChatNotizen:
         """Nach jedem Werkzeug: Kam fremder Text in den Chat?"""
         cmd = str(args.get("command") or "") if isinstance(args, dict) else ""
         if name in FREMDE_WERKZEUGE | plugins.namen("fremd") or name.startswith("mcp__"):
-            self._fremd = self._fremd or {"web_search": "Internet", "web_fetch": "Internet", "db_query": sprache.t("Datenbank"),
+            self._fremd = self._fremd or {"web_search": "Internet", "web_fetch": "Internet", "db_query": sprache.t("Datenbank"), "server_run": "Server",
                                           "read_excel": "Excel", "check_excel": "Excel"}.get(
                 name, sprache.t("externes Werkzeug") if name.startswith("mcp__") else sprache.t("fremdes Projekt"))
         elif cmd and _FREMDER_BEFEHL.search(cmd):

@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.44.0 – December 29, 2026
+
+**New**
+- **Servers over SSH:** under Settings → Servers (SSH) you enter your own servers, for example the one running ioBroker. AICA reads status and logs there on its own. Before anything else, such as installing, restarting or copying, it asks every time, even with “Everything without asking”. A fixed list in AICA, not the model, decides whether a command only reads. With your consent, AICA copies files from the project to the server.
+- **Sign-in only with a key:** AICA can create its own SSH key for this. When connecting for the first time you confirm the fingerprint of the server. If it changes, AICA stops.
+
+**Changed**
+- **ssh, scp and rsync on the command line:** the model no longer reaches other computers with them, not even after asking. It can only talk to servers from your list. Git over SSH works as before.
+
 ## 0.43.0 – December 29, 2026
 
 **New**

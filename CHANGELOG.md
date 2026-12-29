@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.44.0 – 29.12.2026
+
+**Neu**
+- **Server per SSH:** Unter Einstellungen → Server (SSH) trägst du deine eigenen Server ein, zum Beispiel den mit ioBroker. AICA liest dort Status und Protokolle von selbst. Vor allem anderen, etwa Installieren, Neustarten oder Kopieren, fragt es jedes Mal, auch bei „Alles ohne Nachfrage“. Ob ein Befehl nur liest, entscheidet eine feste Liste in AICA und nicht das Modell. Dateien aus dem Projekt kopiert AICA nach deiner Zustimmung auf den Server.
+- **Anmeldung nur mit Schlüssel:** AICA kann dafür einen eigenen SSH-Schlüssel anlegen. Beim ersten Verbinden bestätigst du den Fingerabdruck des Servers. Ändert er sich, hält AICA an.
+
+**Geändert**
+- **ssh, scp und rsync auf der Befehlszeile:** Damit erreicht das Modell keine fremden Rechner mehr, auch nicht nach einer Rückfrage. Es kann nur noch Server aus deiner Liste ansprechen. Git über SSH geht wie bisher.
+
 ## 0.43.0 – 29.12.2026
 
 **Neu**

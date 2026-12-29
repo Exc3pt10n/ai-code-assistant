@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.43.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.44.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -177,6 +177,14 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **Eigene Datenbank:** Unter Einstellungen → Datenbank verbindest du SQL Server, MySQL/MariaDB, PostgreSQL, SAP HANA oder andere Quellen über ODBC sowie SQLite-Dateien. Das Modell sieht Tabellen nach und führt nur lesende Abfragen aus. Vor jedem Zugriff fragt die App, auch bei „Alles ohne Nachfrage“. Gelesene Zeilen stehen danach in der Unterhaltung und gehen bei einem Cloud-Modell auch an den Anbieter.
 - **Anmeldedaten für Websites:** Unter Einstellungen → Anmeldedaten trägst du Adresse, Benutzer und Passwort oder Schlüssel ein. Für WordPress führt „In WordPress anlegen“ zu der Seite, auf der du ein Anwendungspasswort erzeugst. Das Modell kann dann Beiträge, Seiten und andere Inhalte über die Schnittstelle der Website (REST-API) lesen und ändern. Es sieht Name und Adresse, nie das Passwort. Vor jeder Anfrage fragt die App, auch bei „Alles ohne Nachfrage“; nur das Abrufen lässt sich bis zum Neustart erlauben. Anmeldefenster im Browser füllt die App nicht aus, und Dateien wie Bilder lädt sie nicht hoch.
 
+### Eigene Server (SSH)
+
+- **Einrichten:** Unter Einstellungen → Server (SSH) trägst du Name, Adresse und Benutzer ein. AICA erreicht nur Server aus dieser Liste. Angemeldet wird mit einem SSH-Schlüssel, nie mit einem Passwort. AICA kann einen eigenen anlegen und zeigt den Befehl, mit dem du ihn auf dem Server einträgst. Ein Schlüssel mit Passwort muss im Schlüsseldienst (ssh-agent) geladen sein. Deine Datei `~/.ssh/config` benutzt AICA nicht.
+- **Fingerabdruck:** Beim ersten Verbinden vergleichst und bestätigst du ihn. Meldet sich später ein Rechner mit einem anderen, bricht AICA ab, bevor es etwas sendet.
+- **Lesen ohne Rückfrage:** `systemctl status`, `journalctl`, `tail`, `df`, `docker ps` und ähnliche Befehle laufen sofort. Welche dazugehören, steht fest in AICA. Bei allem Unbekannten, bei `sudo` und bei Dateien, in denen üblicherweise Zugangsdaten stehen, fragt es.
+- **Ändern und Kopieren:** AICA fragt jedes Mal, auch bei „Alles ohne Nachfrage“. In „Nur lesen“ geht beides nicht. Auf dem Server gibt es kein Rückgängig. Kopiert wird je eine Datei aus dem Projekt; die Rückfrage sagt, ob am Ziel schon eine liegt.
+- **Grenzen:** Ohne Rückfrage lesen geht nur auf Linux, macOS und BSD. Programme mit Eingaben laufen nicht.
+
 ### Anpassen und erweitern
 
 - **Projektregeln:** In `.aica/regeln.md` stehen Regeln, die bei jedem Auftrag im Projekt gelten, zum Beispiel „Tests mit `pytest -q` ausführen“. Du bearbeitest sie in der App unter „Umgebung“. `AGENTS.md` und `CLAUDE.md` liest AICA auch.
@@ -319,7 +327,7 @@ Der Schlüssel liegt nur in `settings.json` im Datenordner des Programms und wir
 
 ## Einstellungen (⚙)
 
-Die Einstellungen sind in Seiten gegliedert: Allgemein, Modell, Arbeitsweise, Internet, Git und GitHub, Programmiersprachen, dazu die Erweiterungen (Plugins, Skills, Helfer-Rollen, Datenbank, MCP-Server, Anmeldedaten) sowie Über und Hilfe. Jede Änderung wird sofort gespeichert. Unter „Über und Hilfe“ steht der Pfad zum Datenordner.
+Die Einstellungen sind in Seiten gegliedert: Allgemein, Modell, Arbeitsweise, Internet, Git und GitHub, Programmiersprachen, dazu die Erweiterungen (Plugins, Skills, Helfer-Rollen, Datenbank, Server (SSH), MCP-Server, Anmeldedaten) sowie Über und Hilfe. Jede Änderung wird sofort gespeichert. Unter „Über und Hilfe“ steht der Pfad zum Datenordner.
 
 - **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).
 - **Modell und Kontextgröße:** in der Modellverwaltung (🧠 Modelle). Die Kontextgröße bestimmt, wie viel AI Code Assistant gleichzeitig „im Kopf“ hat; auf 8 GB sind 24 576 Token ein guter Wert. Cloud-Modelle bekommen automatisch so viel, wie das Modell kann.
@@ -363,6 +371,7 @@ AI Code Assistant merkt sich Größe, Position und ob das Fenster maximiert war,
 | Werkzeuge und Nachschlagewerke laden | nur die Downloads, die du anstößt | Seiten der Hersteller, npm, NuGet, GitHub, wordpress.org |
 | Linux zum Testen (falls eingerichtet) | Downloads beim Einrichten. Danach nur Befehle, denen du einzeln Internet erlaubst; sie erreichen auch die Kopie deines Projekts | Docker Hub, PyPI, je nach Befehl |
 | Datenbank oder MCP-Server (falls eingerichtet) | Abfragen und Angaben des Modells, jeweils nach deiner Zustimmung | der Server, den du einträgst |
+| Server per SSH (falls eingerichtet) | lesende Befehle von selbst, alles andere und Dateien nach deiner Zustimmung. Die Ausgabe geht an das Modell, übliche Zugangsdaten sind darin verdeckt | nur Server aus deiner Liste |
 | Anmeldedaten (falls eingetragen) | die Anmeldung und was du in der Rückfrage siehst, jeweils nach deiner Zustimmung | nur die eingetragene Adresse |
 | ioBroker: `/precheck`, `/submit`, Repository-Checker | Abrufe öffentlicher Seiten; den Antrag erst nach deinem Ja | GitHub, npm, ioBroker-Forum |
 
@@ -462,6 +471,7 @@ kern/
   Daten und Netz
   excel.py, vba.py, datenbank.py   Excel-Regeln, Makros lesen, Datenbank nur lesend
   web.py, browsersuche.py, webansicht.py, webbedienung.py   Internet-Recherche, lokale Seiten ansehen und bedienen
+  ssh.py, sshlesen.py   eigene Server, Liste der lesenden Befehle
   mcp.py, mcp_http.py, mcp_oauth.py   MCP-Server
   zugaenge.py                 Anmeldedaten für Websites, Anfragen damit
 
@@ -497,7 +507,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.43.0` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.44.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 
