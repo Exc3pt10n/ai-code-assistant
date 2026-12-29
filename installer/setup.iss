@@ -186,7 +186,9 @@ begin
   if CompareText(ExtractFileName(RemoveBackslashUnlessRoot(Ordner)), '{#AppName}') = 0 then
     Exit;
   Ordner := AddBackslash(Ordner);
-  if FileExists(Ordner + 'kern\__init__.py') and FileExists(Ordner + 'python\python.exe') then
+  { .alt: eine Installation, die der Rechner mittendrin beendet hat }
+  if (FileExists(Ordner + 'kern\__init__.py') or FileExists(Ordner + 'kern.alt\__init__.py'))
+    and (FileExists(Ordner + 'python\python.exe') or FileExists(Ordner + 'python.alt\python.exe')) then
     Exit;
   if FindFirst(Ordner + '*', Fund) then
   begin

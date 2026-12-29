@@ -10,8 +10,9 @@ $py    = Join-Path $dir "python\python.exe"
 $merker = Join-Path $dir "python\alt.txt"                    # liegt nur in der alten Fassung
 $env:KERN_HOME = $daten
 
+$log = Join-Path $env:RUNNER_TEMP "aica-installation.log"
 function Install([string]$Programm) {
-  (Start-Process -FilePath $Programm -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$dir`"" -Wait -PassThru).ExitCode
+  (Start-Process -FilePath $Programm -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$dir`"", "/LOG=`"$log`"" -Wait -PassThru).ExitCode
 }
 function Get-Version {
   $v = & $py -c "import kern, kern.server, webview, sqlglot, pyodbc; print(kern.__version__)"
@@ -41,7 +42,7 @@ Set-Content "$daten\settings.json" '{"model": "behalten:7b", "auto_update": fals
 Set-Content "$daten\sessions\probe.json" '{"titel": "bleibt"}'
 
 Write-Host "1. Neue Version über $alt"
-if (Install $Setup) { throw "Installation über $alt fehlgeschlagen" }
+if (Install $Setup) { Get-Content $log -Tail 40; throw "Installation über $alt fehlgeschlagen" }
 if ((Get-Version) -ne $neu) { throw "Falsche Version: $(Get-Version) statt $neu" }
 $python = Select-String -Path "$PSScriptRoot\build.ps1" -Pattern '^\$PyVersion = "(.+)"' | ForEach-Object { $_.Matches[0].Groups[1].Value }
 if ((& $py -c "import sys; print(sys.version.split()[0])") -ne $python) { throw "Python wurde nicht ausgetauscht" }
@@ -89,7 +90,7 @@ Write-Host "5. Rechner ging mittendrin aus: der nächste Versuch gelingt"
 Rename-Item (Join-Path $dir "python") "python.alt"
 New-Item -ItemType Directory (Join-Path $dir "python") | Out-Null
 Set-Content (Join-Path $dir "python\halb.txt") "halb"
-if (Install $Setup) { throw "Installation nach einem Abbruch fehlgeschlagen" }
+if (Install $Setup) { Get-Content $log -Tail 40; throw "Installation nach einem Abbruch fehlgeschlagen" }
 if ((Get-Version) -ne $neu -or (Test-Path (Join-Path $dir "python\halb.txt")) -or (Test-Path $merker)) { throw "Reste der abgebrochenen Installation" }
 Assert-Aufgeraeumt; Assert-Daten
 
