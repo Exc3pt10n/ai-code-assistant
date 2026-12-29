@@ -901,7 +901,10 @@ const UPDATE_TEXT = {
   idle: "", checking: T("Suche nach Updates …"), current: T("AI Code Assistant ist aktuell."),
   available: T("Eine neue Version ist verfügbar."), installing: T("Update wird installiert …"),
   installed: T("Update installiert – aktiv nach einem Neustart."),
+  loading: T("Installationsprogramm wird geladen und geprüft …"), closing: T("AI Code Assistant wird beendet …"),
 };
+const INSTALLER_KNOPF = () => T("Installieren und neu starten");
+const installerStarten = () => api("/api/update/installer", {}).catch((e) => toast(e.message));
 
 function renderUpdate() {
   const u = S && S.update;
@@ -913,6 +916,11 @@ function renderUpdate() {
   } else if (u.status === "available") {
     bar.innerHTML = T`<span>Version <b>${esc(u.latest)}</b> ist verfügbar (du hast ${esc(u.current)}).</span>
       <button class="btn primary" id="uInstall">Installieren</button>`;
+  } else if (u.status === "installer") {
+    bar.innerHTML = `<span>${installerText(u)}${u.message ? " " + esc(u.message) : ""}</span>
+      <button class="btn primary" id="uSetup">${INSTALLER_KNOPF()}</button>`;
+  } else if (u.status === "loading") {
+    bar.innerHTML = `<span>${UPDATE_TEXT.loading}</span>`;
   } else if (u.status === "installing") {
     bar.innerHTML = T`<span>Update auf Version ${esc(u.latest || "")} wird installiert …</span>`;
   } else if (u.freigabe) {                    // nur beim Herausgeber
@@ -923,6 +931,7 @@ function renderUpdate() {
   }
   bar.hidden = false;
   if ($("uRestart")) $("uRestart").onclick = restartApp;
+  if ($("uSetup")) $("uSetup").onclick = installerStarten;
   if ($("uFreigabe")) $("uFreigabe").onclick = () => openSettings("updates");
   if ($("uInstall")) $("uInstall").onclick = () => api("/api/update/install", {}).catch((e) => toast(e.message));
 }
@@ -930,7 +939,9 @@ function renderUpdate() {
 function onUpdateEvent(ev) {
   if (!S) return;
   S.update = { ...S.update, ...ev };
-  for (const k of ["latest", "message"]) if (!(k in ev)) delete S.update[k];
+  for (const k of ["latest", "message", "fehlt"]) if (!(k in ev)) delete S.update[k];
+  if (ev.status === "closing") return neustartSeite(T("AI Code Assistant wird aktualisiert …"),
+    T("Die Installation dauert etwa eine Minute. Danach öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden."));
   renderUpdate();
   const box = $("updBox");
   if (box) box.innerHTML = updateStatusHtml();
@@ -941,11 +952,15 @@ function onUpdateEvent(ev) {
 // Neustart direkt im Einstellungsfenster anbieten – ohne erst den Dialog schließen zu müssen
 function updateActionsHtml() {
   const u = (S && S.update) || {};
+  if (u.status === "installer") return ` <button class="btn primary" id="sSetup">${INSTALLER_KNOPF()}</button>`;
   return u.status === "installed" ? T` <button class="btn primary" id="sRestart">Jetzt neu starten</button>` : "";
 }
 function bindUpdateActions() {
+  if ($("sSetup")) $("sSetup").onclick = installerStarten;
   if ($("sRestart")) $("sRestart").onclick = () => { closeModal(); restartApp(); };
 }
+
+const installerText = (u) => T`Version <b>${esc(u.latest)}</b> braucht ${esc((u.fehlt || []).join(", "))}. Das bringt nur das Installationsprogramm mit. AI Code Assistant lädt es, beendet sich und startet danach neu. Einstellungen und Chats bleiben.`;
 
 function updateStatusHtml() {
   const u = S.update || {};
@@ -953,8 +968,9 @@ function updateStatusHtml() {
   if (u.status === "current" && u.latest) t = T`AI Code Assistant ist aktuell (Version ${esc(u.latest)}).`;
   if (u.status === "available") t = T`Version ${esc(u.latest)} ist verfügbar.`;
   if (u.status === "installed") t = T`Version ${esc(u.latest)} installiert – aktiv nach einem Neustart.`;
-  if (u.message) t = esc(u.message);
-  return T`<b>Installiert:</b> Version ${esc(u.current)}${t ? " · " + t : ""}${u.python_alt ? T`<br>Die App läuft mit Python ${esc(u.python_alt)}, für das keine fertigen Korrekturen für Windows mehr erscheinen. Updates aus der App tauschen es nicht aus: Lade einmal das <a href="https://github.com/${esc(u.repo)}/releases/latest" target="_blank" rel="noopener">neue Installationsprogramm</a> und installiere es darüber. Einstellungen und Chats bleiben.` : ""}`;
+  if (u.status === "installer") t = installerText(u);
+  if (u.message) t = (u.status === "installer" ? t + " " : "") + esc(u.message);
+  return T`<b>Installiert:</b> Version ${esc(u.current)}${t ? " · " + t : ""}`;
 }
 
 // Versionen freigeben: Der Server meldet „darf“ nur, wenn das GitHub-Konto in das Update-Repository schreiben darf.
@@ -1018,8 +1034,11 @@ async function restartApp() {
   try {
     await api("/api/restart", {});
   } catch (e) { return toast(e.message); }
-  document.body.innerHTML = T`<div class="restart-note"><img src="/logo.svg" width="40" height="40" alt="">
-    <h2>AI Code Assistant startet neu …</h2><p>Gleich öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden.</p></div>`;
+  neustartSeite(T("AI Code Assistant startet neu …"), T("Gleich öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden."));
+}
+
+function neustartSeite(titel, text) {
+  document.body.innerHTML = `<div class="restart-note"><img src="/logo.svg" width="40" height="40" alt=""><h2>${titel}</h2><p>${text}</p></div>`;
   setTimeout(() => window.close(), 2500);
 }
 

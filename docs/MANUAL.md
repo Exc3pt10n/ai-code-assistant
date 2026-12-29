@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.42.5 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.42.6 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -250,8 +250,10 @@ Your own commands and skills are listed there too.
 
 AI Code Assistant looks for a new version on GitHub at startup and installs it itself. The app then offers
 **Restart now**. Without a click, the new version becomes active at the next start. Only the program files are replaced;
-settings, metrics and the Python environment stay. Since 0.42.3 the installer ships Python 3.14. If your app still runs on an
-older Python, the settings show a note: download the installer once and install it over the old version. After the restart, the **What's new** window shows the changes since
+settings, metrics and the Python environment stay. If a version needs a newer
+Python or newer packages on Windows, that is not enough. **Install and restart** then appears at the top: AI Code Assistant downloads
+the installer, checks signature and checksum, closes, installs and starts again. Settings and chats stay. If something goes wrong, the
+current version keeps running. On Linux, Python comes from the system, so the app only says which version it needs. After the restart, the **What's new** window shows the changes since
 your last version once.
 
 The versions come from the public repository https://github.com/Exc3pt10n/ai-code-assistant (Releases).
@@ -410,7 +412,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.42.5` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.42.6` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

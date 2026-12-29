@@ -1,6 +1,6 @@
 """Feste Fassungen aller Bausteine: Liste führen, neue Fassungen suchen, Fassungen und Prüfsummen erneuern.
 
-    python .github/scripts/bausteine.py --liste       # .github/bausteine.json aus dem Code neu schreiben, ohne Internet
+    python .github/scripts/bausteine.py --liste       # .github/bausteine.json und kern/laufzeit.json aus dem Code neu schreiben, ohne Internet
     python .github/scripts/bausteine.py --erneuern    # suchen, Code und Liste ändern, Text für den Pull-Request schreiben
 
 Regeln:
@@ -83,6 +83,13 @@ def laden(root: Path = WURZEL) -> list[dict]:
     return json.loads((root / LISTE).read_text(encoding="utf-8"))["bausteine"]
 
 
+def laufzeit(root: Path = WURZEL) -> dict:
+    """Was eine Installation unter Windows braucht. Der Updater vergleicht es mit dem, was da ist (kern/updater.py)."""
+    alle = sammeln(root)
+    return {"python": next(e["fassung"] for e in alle if e["quelle"] == "python"), "mindestens": "3.10",       # start.sh
+            "pakete": {e["name"]: e["fassung"] for e in alle if e["stelle"] == "installer/requirements.lock"}}
+
+
 def schreiben(root: Path, verfuegbar: dict | None = None) -> None:
     """Liste neu schreiben. verfuegbar: (Name, Quelle) → neuere Fassung, die jemand von Hand einbauen muss; None: übernehmen."""
     if verfuegbar is None:
@@ -94,6 +101,7 @@ def schreiben(root: Path, verfuegbar: dict | None = None) -> None:
         liste.append({**e, "verfuegbar": neu} if neu and nr(neu) > nr(e["fassung"]) else e)
     zeilen = ",\n".join("  " + json.dumps(e, ensure_ascii=False) for e in liste)
     (root / LISTE).write_text('{\n "bausteine": [\n' + zeilen + "\n ]\n}\n", encoding="utf-8", newline="\n")
+    (root / "kern/laufzeit.json").write_text(json.dumps(laufzeit(root), indent=1) + "\n", encoding="utf-8", newline="\n")
 
 
 def unbekannte(root: Path = WURZEL) -> list[str]:

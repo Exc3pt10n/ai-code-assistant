@@ -110,6 +110,13 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
         run: ./installer/smoke-test.ps1 -Setup "dist/AI-Code-Assistant-Setup-$env:VERSION.exe"
 
+      - name: Über eine vorhandene Fassung installieren
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./installer/upgrade-test.ps1 -Setup "dist/AI-Code-Assistant-Setup-$env:VERSION.exe"
+
       - name: Prüfsumme des geprüften Programms
         id: summe
         shell: bash

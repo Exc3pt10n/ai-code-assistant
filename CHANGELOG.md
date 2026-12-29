@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.42.6 – 29.12.2026
+
+**Neu**
+- **Neues Python und neue Pakete mit einem Klick:** Braucht eine Version mehr als neuen Programmcode, bietet AICA unter Windows jetzt selbst das Installationsprogramm an. Nach dem Klick lädt AICA es, prüft Unterschrift und Prüfsumme, beendet sich, installiert und startet neu. Einstellungen und Chats bleiben. Unter Linux kommt Python vom System, dort nennt AICA nur, welche Fassung fehlt.
+
+**Verbessert**
+- **Alte Fassung als Rückweg:** Das Installationsprogramm legt die vorhandene Fassung zur Seite, statt sie vorab zu löschen. Bricht die Installation ab oder läuft AICA noch, bleibt die bisherige Fassung erhalten.
+
 ## 0.42.5 – 29.12.2026
 
 **Sicherheit**

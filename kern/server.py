@@ -299,6 +299,9 @@ class App:
             self.compare_last = None
         self.compare_progress: dict = {}         # Stand des laufenden Vergleichs (für neu geöffnete Fenster)
         self.update = {"status": "idle", "current": __version__}
+        self.installiert = updater.installer_ergebnis()       # dieser Start kommt vom Installationsprogramm
+        if self.installiert.get("fehler"):
+            self.update |= {"status": "error", "message": self.installiert["fehler"]}
         self.update_lock = threading.Lock()
         self.gh_user: dict | None = None      # verbundenes GitHub-Konto
         self.pr_wache = prwache.PrWache()     # H3: Pull-Request zum geöffneten Zweig
@@ -457,7 +460,7 @@ class App:
                        "login_available": bool(self._gh_client_id()),
                        "login": {k: v for k, v in self.gh_login.items() if k != "device_code"}},
             "update": {**self.update, "auto": bool(s.get("auto_update")), "repo": s.get("update_repo"),
-                       "token_set": bool(s.get("github_token")), "git": updater.is_git_checkout(), "python_alt": updater.altes_python()},
+                       "token_set": bool(s.get("github_token")), "git": updater.is_git_checkout()},
         }
 
     def update_settings(self, values: dict):
@@ -1122,7 +1125,7 @@ class App:
         self.bus.publish({"type": "update", **self.update})
 
     def start_update_check(self, install: bool | None = None):
-        if self.update.get("status") in ("checking", "installing"):
+        if self.update.get("status") in ("checking", "installing", "loading"):
             return
         threading.Thread(target=self.check_update, args=(install,), daemon=True).start()
         threading.Thread(target=self.freigabe_suchen, daemon=True).start()
@@ -1141,6 +1144,8 @@ class App:
                     "benötigt (⚙ → Updates).") if not s.get("github_token") else
                     sprache.t("Der GitHub-Schlüssel ist ungültig oder hat keinen Lesezugriff auf das Repository.")))
             return self._set_update(status="error", message=str(e))
+        if info["fehlt"]:                       # der Code ist schon neu, Python oder Pakete sind es nicht
+            return self._set_update(status="installer", latest=info["latest"], fehlt=info["fehlt"])
         if not info["available"]:
             return self._set_update(status="current", latest=info["latest"])
         if install is None:
@@ -1192,13 +1197,42 @@ class App:
             return self._set_update(status="error", latest=latest, message=sprache.t("Update fehlgeschlagen: {0}", e))
         finally:
             self.update_lock.release()
+        if res.get("fehlt"):
+            return self._set_update(status="installer", latest=res["version"], fehlt=res["fehlt"])
         self._set_update(status="installed", latest=res["version"])
 
-    def restart(self):
+    def _frei_zum_beenden(self):
         if self.beschaeftigt():
             raise ValueError(sprache.t("Bitte warten, bis die aktuelle Aufgabe fertig ist."))
         self.geplant.frei_oder_fehler()
+
+    def installer_update(self):
+        """Nach dem Klick: Installationsprogramm laden, prüfen, starten und die App beenden. Bei einem Fehler läuft sie weiter."""
+        self._frei_zum_beenden()
+        if self.update.get("status") != "installer" or not self.update_lock.acquire(blocking=False):
+            return
+        s, vorher = self.settings, {k: self.update.get(k) for k in ("latest", "fehlt")}
+        self._set_update(status="loading", **vorher)
+
+        def lauf():
+            try:
+                setup = updater.installer_laden(s["update_repo"], vorher["latest"], s.get("github_token") or "", s["update_api"])
+                self._frei_zum_beenden()        # inzwischen kann ein Auftrag begonnen haben
+                updater.installer_starten(setup, vorher["latest"], str(self.project.root) if self.project else None)
+            except (updater.UpdateError, OSError, ValueError) as e:
+                return self._set_update(status="installer", message=str(e), **vorher)
+            finally:
+                self.update_lock.release()
+            self._set_update(status="closing", **vorher)
+            self._beenden()
+        threading.Thread(target=lauf, daemon=True).start()
+
+    def restart(self):
+        self._frei_zum_beenden()
         updater.restart(str(self.project.root) if self.project else None)
+        self._beenden()
+
+    def _beenden(self):
         programme.stop_everything()
         threading.Timer(1.0, lambda: os._exit(0)).start()
 
@@ -2787,6 +2821,8 @@ def make_handler(app: App):
                     app.start_update_check(install=b.get("install"))
                 elif p == "/api/update/install":
                     threading.Thread(target=app.install_update, args=(app.update.get("latest"),), daemon=True).start()
+                elif p == "/api/update/installer":
+                    app.installer_update()
                 elif p == "/api/restart":
                     app.restart()
                 elif p == "/api/speedtest":

@@ -169,10 +169,8 @@
  "AI Code Assistant ist aktuell (Version {0}).": "AI Code Assistant is up to date (version {0}).",
  "Version {0} ist verfügbar.": "Version {0} is available.",
  "Version {0} installiert – aktiv nach einem Neustart.": "Version {0} installed – active after a restart.",
- "<b>Installiert:</b> Version {0}{1}{2}": "<b>Installed:</b> version {0}{1}{2}",
- "<br>Die App läuft mit Python {0}, für das keine fertigen Korrekturen für Windows mehr erscheinen. Updates aus der App tauschen es nicht aus: Lade einmal das <a href=\"https://github.com/{1}/releases/latest\" target=\"_blank\" rel=\"noopener\">neue Installationsprogramm</a> und installiere es darüber. Einstellungen und Chats bleiben.": "<br>The app runs on Python {0}, which no longer gets ready-made fixes for Windows. Updates from within the app do not replace it: download the <a href=\"https://github.com/{1}/releases/latest\" target=\"_blank\" rel=\"noopener\">new installer</a> once and install it over the old version. Settings and chats are kept.",
  "AI Code Assistant startet neu …": "AI Code Assistant is restarting …",
- "Gleich öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden.": "The new window will open shortly. You can close this one.",
+ "Gleich öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden.": "The new window will open in a moment. You can close this window.",
  "in den Dateien": "in the files",
  "in der Geschichte{0}": "in the history{0}",
  "Schlüssel und Passwörter in einem öffentlichen Repository kann jeder finden und missbrauchen. <b>Besser:</b> Werte aus dem Code entfernen (z. B. in eine <code>.env</code>-Datei, die nicht hochgeladen wird) und Schlüssel, die schon in der Geschichte stehen, beim Anbieter sperren und neu erstellen. Nur wenn du sicher bist, dass es keine echten Zugangsdaten sind: trotzdem hochladen.": "Anyone can find and misuse keys and passwords in a public repository. <b>Better:</b> remove the values from the code (e.g. into a <code>.env</code> file that is not uploaded), and revoke and recreate keys that are already in the history with their provider. Only if you are sure these are not real credentials: upload anyway.",
@@ -1970,5 +1968,12 @@
  "Der Browser lädt die Datei herunter.": "The browser is downloading the file.",
  "{0} Speichern unter …": "{0} Save as …",
  "{0} Im Ordner zeigen": "{0} Show in folder",
- "{0} Dateien für dich": "{0} files for you"
+ "{0} Dateien für dich": "{0} files for you",
+ "Installationsprogramm wird geladen und geprüft …": "Downloading and checking the installer …",
+ "AI Code Assistant wird beendet …": "Closing AI Code Assistant …",
+ "Installieren und neu starten": "Install and restart",
+ "AI Code Assistant wird aktualisiert …": "Updating AI Code Assistant …",
+ "Die Installation dauert etwa eine Minute. Danach öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden.": "The installation takes about a minute. Then the new window opens. You can close this window.",
+ "Version <b>{0}</b> braucht {1}. Das bringt nur das Installationsprogramm mit. AI Code Assistant lädt es, beendet sich und startet danach neu. Einstellungen und Chats bleiben.": "Version <b>{0}</b> needs {1}. Only the installer brings that along. AI Code Assistant downloads it, closes and then starts again. Settings and chats stay.",
+ "<b>Installiert:</b> Version {0}{1}": "<b>Installed:</b> version {0}{1}"
 }
