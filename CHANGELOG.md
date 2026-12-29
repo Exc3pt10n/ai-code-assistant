@@ -7,6 +7,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Neu**
 - **Anmeldedaten:** Unter Einstellungen → Anmeldedaten hinterlegst du Zugänge zu Websites und Schnittstellen, zum Beispiel zu deinem WordPress. Danach genügt „Leg in meinem Blog einen Entwurf an“. Das Modell sieht nur Name und Adresse, das Passwort setzt AICA selbst ein und schickt es nur an die eingetragene Adresse. Unter Windows liegt es verschlüsselt. Vor jeder Anfrage siehst du, was gesendet wird. Nur das Abrufen lässt sich bis zum Neustart erlauben, Änderungen fragen immer.
 
+## 0.42.8 – 29.12.2026
+
+**Verbessert**
+- **Gebaute Pakete liegen außerhalb des Projekts:** Baut AICA ein Paket (`.tgz`, `.whl`, `.vsix`, `.nupkg`), legt es die Datei in einen eigenen Ordner und zeigt sie als Karte im Chat, mit Pfad, „Speichern unter …“ und „Im Ordner zeigen“. Bisher blieb das Paket im Projekt, zählte als offene Änderung und wäre beim Hochladen mitgegangen. Pakete, die schon im Repository sind oder die `.gitignore` ausschließt, bleiben an ihrem Platz.
+
 ## 0.42.7 – 29.12.2026
 
 **Neu**
