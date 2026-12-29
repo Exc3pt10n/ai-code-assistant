@@ -130,8 +130,9 @@ begin
   Result := ForceDirectories(ExpandConstant('{app}'))
     and Icacls('/grant "' + ExpandConstant('{%USERDOMAIN}') + '\' + ExpandConstant('{%USERNAME}') + '":(OI)(CI)F')
     and Icacls('/inheritance:d')
-    and Icacls('/remove:g *S-1-1-0 *S-1-5-11')
-    and Icacls('/grant:r *S-1-5-32-545:(OI)(CI)RX');
+    { auch „Benutzer“ erst ganz entfernen: /grant:r ließe Rechte aus dem Laufwerk stehen, die nur für Unterordner gelten }
+    and Icacls('/remove:g *S-1-1-0 *S-1-5-11 *S-1-5-32-545')
+    and Icacls('/grant *S-1-5-32-545:(OI)(CI)RX');
 end;
 
 { Bei einer Installation ohne Fenster (/VERYSILENT /DIR=...) gilt dasselbe }
