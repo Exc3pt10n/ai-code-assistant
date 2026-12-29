@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.42.3 – December 29, 2026
+
+**Security**
+- **Remaining points from the security audit:** 22 smaller gaps are closed or corrected in the documentation. Among other things, the command protection recognizes more spellings, the error report removes more kinds of credentials, and scheduled tasks that may only read no longer use the internet.
+- **New Python for Windows:** the installer now ships Python 3.14. Updates from within the app do not replace Python. If your app still runs on the old one, the settings show a note with a link: download the installer once and install it over the old version. Settings and chats are kept.
+- **Installing into shared folders:** if you choose a folder outside your user folder, other users of the computer can only read there.
+
 ## 0.42.2 – December 29, 2026
 
 **Improved**

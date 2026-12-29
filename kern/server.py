@@ -33,6 +33,7 @@ from . import kontext
 from .config import CATALOG, MANY_FILES, PROFILES, Settings, broad_folder, data_dir, default_ctx, free_dir, is_free_dir
 from .project import Project, git_info, git_info_reset, git_karte
 
+START_FRIST = 180              # so lange gilt der Code in der Adresse, mit der sich der Browser öffnet (Sekunden)
 UI_DIR = Path(__file__).parent / "ui"
 _UI_CACHE: dict[str, bytes] = {}
 
@@ -157,11 +158,12 @@ class App:
     def start_adresse(self, basis: str) -> str:
         """Adresse für ein Browserfenster. Befehlszeile und Verlauf können andere lesen; darum steht darin nur ein Code,
         der genau einmal gilt, nicht der Zugang."""
+        self._start_bis = time.monotonic() + START_FRIST
         return f"{basis}start?code={self._start_code}"
 
     def start_einloesen(self, code: str) -> bool:
         with self._start_schloss:
-            ok = bool(self._start_code) and secrets.compare_digest(code.encode("utf-8", "replace"), self._start_code.encode())
+            ok = bool(self._start_code) and time.monotonic() < self._start_bis and secrets.compare_digest(code.encode("utf-8", "replace"), self._start_code.encode())
             if ok:
                 self._start_code = ""
         return ok
@@ -267,7 +269,7 @@ class App:
             old = self.settings.get("work_mode") == "chat" and self.settings.get("chat_project")
             self.settings.update(project_mode="chat" if old else "code")
         self.token = secrets.token_urlsafe(24)
-        self._start_code, self._start_schloss = secrets.token_urlsafe(24), threading.Lock()
+        self._start_code, self._start_schloss, self._start_bis = secrets.token_urlsafe(24), threading.Lock(), 0.0
         self.bus = EventBus()
         self.backend = make_backend(self.settings)
         self.project: Project | None = None
@@ -455,7 +457,7 @@ class App:
                        "login_available": bool(self._gh_client_id()),
                        "login": {k: v for k, v in self.gh_login.items() if k != "device_code"}},
             "update": {**self.update, "auto": bool(s.get("auto_update")), "repo": s.get("update_repo"),
-                       "token_set": bool(s.get("github_token")), "git": updater.is_git_checkout()},
+                       "token_set": bool(s.get("github_token")), "git": updater.is_git_checkout(), "python_alt": updater.altes_python()},
         }
 
     def update_settings(self, values: dict):

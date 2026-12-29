@@ -183,7 +183,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="kern", description="AI Code Assistant – lokaler Programmier-Assistent")
     ap.add_argument("--port", type=int, default=0, help=sprache.t("fester Port (Standard: frei wählen)"))
     ap.add_argument("--browser", action="store_true", help=sprache.t("im Standardbrowser öffnen"))
-    ap.add_argument("--headless", action="store_true", help=sprache.t("nur Server starten (für Tests)"))
+    ap.add_argument("--headless", action="store_true", help=sprache.t("nur Server starten (für Tests); die Ausgabe enthält den Zugang zur App"))
     ap.add_argument("--project", help=sprache.t("Projektordner direkt öffnen"))
     from . import kommandozeile
     kommandozeile.optionen(ap)              # I3: Auftrag ohne Oberfläche (-p)

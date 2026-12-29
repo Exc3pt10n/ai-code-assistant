@@ -954,7 +954,7 @@ function updateStatusHtml() {
   if (u.status === "available") t = T`Version ${esc(u.latest)} ist verfügbar.`;
   if (u.status === "installed") t = T`Version ${esc(u.latest)} installiert – aktiv nach einem Neustart.`;
   if (u.message) t = esc(u.message);
-  return T`<b>Installiert:</b> Version ${esc(u.current)}${t ? " · " + t : ""}`;
+  return T`<b>Installiert:</b> Version ${esc(u.current)}${t ? " · " + t : ""}${u.python_alt ? T`<br>Die App läuft mit Python ${esc(u.python_alt)}, für das keine fertigen Korrekturen für Windows mehr erscheinen. Updates aus der App tauschen es nicht aus: Lade einmal das <a href="https://github.com/${esc(u.repo)}/releases/latest" target="_blank" rel="noopener">neue Installationsprogramm</a> und installiere es darüber. Einstellungen und Chats bleiben.` : ""}`;
 }
 
 // Versionen freigeben: Der Server meldet „darf“ nur, wenn das GitHub-Konto in das Update-Repository schreiben darf.
@@ -983,7 +983,7 @@ async function fillFreigabe(daten) {
   const entwurf = !e ? T`<div class="set-help">Zurzeit wartet keine Version auf eine Freigabe.</div>` : T`
       <div class="set-label">Version ${esc(e.version)} wartet</div>
       ${e.fehler ? `<div class="mcp-err">${esc(e.fehler)}</div>` : T`
-      <div class="set-help">Der Entwurf passt zum Quelltext auf GitHub. Er enthält ${e.anzahl} Änderungen seit ${esc(e.seit)}. Gib ihn nur frei, wenn du sie alle kennst.</div>
+      <div class="set-help">Der Entwurf passt zum Quelltext auf GitHub. Er enthält ${e.anzahl} Änderungen seit ${esc(e.seit)}. Gib ihn nur frei, wenn du sie alle kennst. Beim Installationsprogramm vergleicht die App nur die Prüfsumme im Entwurf, nicht den Quelltext.</div>
       <ul class="set-help">${e.aenderungen.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
       <div class="set-line"><button class="btn" id="fgAnsehen">Auf GitHub ansehen</button>
         ${bereit ? T`<button class="btn primary" id="fgFrei">Unterschreiben und veröffentlichen</button>` : ""}</div>`}`;
@@ -2323,7 +2323,7 @@ function diagnoseHtml() {
       deinen Aufgaben stehen aber drin. Häng den Bericht deshalb nicht an öffentliche Beiträge an.</div>
     <p class="explain">Fehler melden: <a href="https://github.com/Exc3pt10n/ai-code-assistant/issues" target="_blank" rel="noopener">Issues auf GitHub</a>. Dort genügt eine Beschreibung ohne den Bericht.</p>
     <div class="diag-row"><button class="btn diag-btn">${ic("file")} Fehlerbericht speichern</button>
-      <button class="btn ghost diag-log" title="Zeigt die Datei app.log im Explorer – technische Fehlermeldungen mit Ablauf, ohne Schlüssel">Fehlerprotokoll zeigen</button>
+      <button class="btn ghost diag-log" title="Zeigt die Datei app.log im Explorer – technische Fehlermeldungen mit Ablauf. Bekannte Schlüssel sind entfernt, sieh vor dem Weitergeben trotzdem nach">Fehlerprotokoll zeigen</button>
       <span class="diag-out muted"></span></div>`;
 }
 

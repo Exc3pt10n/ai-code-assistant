@@ -93,10 +93,10 @@ function gpForm(j) {
     <datalist id="gpProjects">${gp.projects.map((p) => `<option value="${esc(p)}">`).join("")}</datalist>
     <div class="set-label">Was darf der Auftrag?</div>
     <div class="set-options">
-      ${radio("lesen", T("Nur lesen"), T("Liest das Projekt und schreibt eine Antwort. Ändert nichts und führt nichts aus, auch keine Tests."))}
+      ${radio("lesen", T("Nur lesen"), T("Liest das Projekt und schreibt eine Antwort. Ändert nichts und führt nichts aus, auch keine Tests, und geht nicht ins Internet."))}
       ${radio("zweig", T("Tests ausführen und ändern – auf eigenem Zweig"), T("Arbeitet in einer getrennten Kopie des letzten Commits. Die Änderungen landen auf einem eigenen Zweig, nicht in deinem Projektordner. Braucht Git."))}
     </div>
-    <div class="set-help" id="gpRisk">Befehle laufen ohne Rückfrage mit deinen Benutzerrechten. Riskante Befehle, <code>git push</code> und bekannte Hochlade-Befehle werden abgelehnt. Skripte des Projekts können trotzdem auf andere Ordner und das Netz zugreifen. Unter Windows läuft alles mit dem Schreibschutz für andere Ordner. Wähle das nur für Projekte, denen du vertraust.</div>
+    <div class="set-help" id="gpRisk">Befehle laufen ohne Rückfrage mit deinen Benutzerrechten. Riskante Befehle, <code>git push</code> und bekannte Hochlade-Befehle werden abgelehnt. Befehle des Modells und Skripte des Projekts können trotzdem auf andere Ordner und das Netz zugreifen und dabei Daten verschicken. Unter Windows läuft alles mit dem Schreibschutz für andere Ordner. Wähle das nur für Projekte, denen du vertraust.</div>
     <div id="gpTriesBox"><div class="set-label">Versuche</div>
       <div class="gp-when"><select id="gpTries" class="set-input" aria-label="Versuche">${[1, 2, 3].map((n) => `<option value="${n}" ${n === (v.versuche || 1) ? "selected" : ""}>${n === 1 ? T("ein Versuch") : T`bis zu ${n} Versuche`}</option>`).join("")}</select></div>
       <div class="set-help">Ein weiterer Versuch beginnt frisch, wenn der vorige abbricht, seine Tests scheitern, er nichts ändert oder seine Tests auch ohne die Änderung bestehen. Sonst gilt der erste. Ob eine fertige Lösung richtig ist, erkennt die App nicht. Jeder Versuch dauert höchstens zwei Stunden.</div></div>

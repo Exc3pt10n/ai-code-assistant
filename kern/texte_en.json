@@ -1,7 +1,10 @@
 {
  "fester Port (Standard: frei wählen)": "fixed port (default: choose a free one)",
  "im Standardbrowser öffnen": "open in the default browser",
- "nur Server starten (für Tests)": "only start the server (for tests)",
+ "nur Server starten (für Tests); die Ausgabe enthält den Zugang zur App": "only start the server (for tests); the output contains the access to the app",
+ "Die Excel-Datei ist zu tief verschachtelt und wird nicht gelesen.": "The Excel file is nested too deeply and is not read.",
+ "Die Datei hat einen zweiten Namen (harte Verknüpfung) und ließ sich davon nicht trennen: {0}": "The file has a second name (hard link) and could not be separated from it: {0}",
+ "keine geprüfte Fassung bekannt": "no verified version known",
  "Projektordner direkt öffnen": "open a project folder directly",
  "AI Code Assistant läuft: {0}": "AI Code Assistant is running: {0}",
  "Browser-Suche nicht verfügbar ({0})": "Browser search not available ({0})",

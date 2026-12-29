@@ -24,6 +24,10 @@ from .project import netzpfad
 
 _I = re.IGNORECASE
 
+# „| sh“, „| /bin/sh“, „| env bash“, „| nohup dash“
+_AN_SHELL = (r"\|\s*(?:(?:sudo|env|nohup|exec|command|nice|time)\s+(?:-\S+\s+|\w+=\S*\s+)*)*(?:[^\s|;&\"']*[\\/])?"
+             r"(?:(?:ba|z|da|k|a|fi)?sh|busybox|iex|invoke-expression|python3?|pwsh|powershell|cmd)\b")
+
 # --- immer gesperrt ---------------------------------------------------------------
 BLOCK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bformat(\.com)?\s+(?:/\S+\s+)*[a-z]:", _I), "Laufwerk formatieren"),
@@ -39,8 +43,10 @@ BLOCK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bvssadmin\b[^|;&]*\bdelete\b", _I), "Schattenkopien löschen"),
     (re.compile(r"\bcipher(\.exe)?\s+/w", _I), "freien Speicher überschreiben"),
     (re.compile(r":\(\)\s*\{\s*:\|:&\s*\};:"), "Fork-Bombe"),
-    (re.compile(r"\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;&]*\|\s*(sudo\s+)?"
-                r"(sh|bash|zsh|iex|invoke-expression|python3?|pwsh|powershell|cmd)\b", _I),
+    (re.compile(r"\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;&]*" + _AN_SHELL, _I),
+     "Skript aus dem Internet direkt ausführen"),
+    # dasselbe mit einer Adresse in Anführungszeichen, in der & oder ; stehen
+    (re.compile(r"\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b(?:\"[^\"\n]*\"|'[^'\n]*'|[^;&\"'])*" + _AN_SHELL, _I),
      "Skript aus dem Internet direkt ausführen"),
     (re.compile(r"\b(?:(?:ba|z)?sh|source|eval)\s+(?:-\w+\s+)*[\"']?(?:<\(|\$\(|`)\s*(?:curl|wget)\b", _I),
      "Skript aus dem Internet direkt ausführen"),
@@ -223,7 +229,7 @@ def _inner(name: str, toks: list[str]) -> str | None:
         if name == "cmd":
             if m := re.match(r"/[ck](.*)", t, re.S):
                 return " ".join(x for x in (toks[i][2:] if m.group(1) else "", *toks[i + 1:]) if x)
-        elif name in ("bash", "sh"):
+        elif name in ("bash", "sh", "dash", "ksh", "ash", "zsh"):
             if re.fullmatch(r"-[a-z]*c", t):
                 return " ".join(toks[i + 1:])
         elif t[:1] in "-/" and len(t) > 1:
@@ -274,6 +280,11 @@ def normal(cmd: str, windows: bool | None = None) -> str:
             aus.append(c)
             i += 1
         cmd = "".join(aus)
+        cmd = re.sub(r'"?(?:%comspec%|\$env:comspec\b)"?', "cmd", cmd, flags=_I)
+        cmd = re.sub(_POS + r"((?:[^\s\"'&|;]*[\\/])?cmd(?:\.exe)?)(?=/[ck])", r"\1\2\3 ", cmd)
+        # cmd trennt Angaben auch mit , ; und =: „rd,/s,/q,ordner“
+        cmd = re.sub(_POS + r"((?:rd|rmdir|del|erase|format)\b)([,;=][^&|\n]*)",
+                     lambda m: m[1] + m[2] + m[3] + re.sub(r"[,;=]", " ", m[4]), cmd)
 
     def kurz(m: re.Match) -> str:
         n = re.sub(r"(?i)\.(exe|cmd|bat|com)$", "", re.split(r"[\\/]", m[3])[-1])
@@ -288,6 +299,8 @@ def normal(cmd: str, windows: bool | None = None) -> str:
 
 # danach folgt der eigentliche Befehl: „if exist x rd /s /q y“, „for … do del …“, „call del …“
 _DAVOR = {"if", "for", "else", "call", "do", "then", "time", "env", "xargs", "nohup", "command", "exec"}
+# startet nur das Programm dahinter
+_VORSATZ = {"timeout", "nice", "ionice", "stdbuf", "watch", "setsid", "busybox", "winpty", "doas"}
 
 
 def _name(t: str) -> str:
@@ -299,7 +312,7 @@ def _programm_ab(toks: list[str]) -> list[str]:
     i, davor = 0, False
     while i < len(toks):
         t = toks[i]
-        if _name(t) in _DAVOR | {"timeout", "nice", "stdbuf", "watch"}:
+        if _name(t) in _DAVOR | _VORSATZ:
             davor = True
         elif not (re.match(r"\w+=", t) or davor and re.match(r"-|\d+[smhd]?$", t)):
             break
@@ -309,6 +322,61 @@ def _programm_ab(toks: list[str]) -> list[str]:
             if _name(toks[j]) in ("git", "gh"):
                 return toks[j:]
     return toks[i:]
+
+
+def _weiter(toks: list[str]) -> list[str]:
+    """Wörter ab dem Programm, das wirklich startet: auch hinter „timeout 5“, „X=1“, „start /b“ und „wsl -d Ubuntu --“."""
+    for _ in range(8):
+        name = _name(toks[0]) if toks else ""
+        if name in ("start", "start-process", "saps"):        # „start "Titel" /b cmd …“: Der Titel lässt sich nicht erkennen
+            ab = next((i for i, t in enumerate(toks) if i and _name(t) in _DELETE_CMDS | _KONSOLE), None)
+            if ab is None:
+                return toks
+            toks = toks[ab:]
+        elif name == "wsl":
+            i = 1
+            while i < len(toks) and toks[i].startswith("-"):
+                i += 2 if toks[i] in ("-d", "-u", "--distribution", "--user", "--cd", "--distribution-id", "--shell-type") else 1
+            if i >= len(toks):
+                return toks
+            toks = [re.sub(r"(?<![\w./])/mnt/([a-z])(?=/|\s|$)", r"\1:", t) for t in toks[i:]]
+        elif name in _VORSATZ | _DAVOR or toks and re.match(r"\w+=", toks[0]):
+            neu = _programm_ab(toks)
+            if not neu or len(neu) == len(toks):
+                return toks
+            toks = neu
+        else:
+            break
+    return toks
+
+
+def _eingesetzt(cmd: str, windows: bool) -> list[str]:
+    """Befehle in $(…) und, außer unter Windows, in Backticks. In einfachen Anführungszeichen sind beide nur Text."""
+    aus, i, einfach, doppelt = [], 0, False, False
+    while i < len(cmd):
+        c = cmd[i]
+        if c == "\\" and not einfach and not windows:
+            i += 2
+            continue
+        if c == '"' and not einfach:
+            doppelt = not doppelt
+        elif c == "'" and not doppelt:
+            einfach = not einfach
+        elif c == "`" and not einfach and not windows:
+            zu = cmd.find("`", i + 1)
+            if zu < 0:
+                break
+            aus.append(cmd[i + 1:zu])
+            i = zu
+        elif not einfach and cmd.startswith("$(", i):
+            tiefe, j = 1, i + 2
+            while j < len(cmd) and tiefe:
+                tiefe += {"(": 1, ")": -1}.get(cmd[j], 0)
+                j += 1
+            aus.append(cmd[i + 2:j - (not tiefe)])
+            i = j - 1
+        i += 1
+    return [a for a in aus if a.strip() and not a.startswith("(")]
 
 
 # gh-Befehle, die auf GitHub nur lesen (None: alle Unterbefehle). Alles andere wird gefragt.
@@ -374,18 +442,28 @@ def _nach_github(toks: list[str]) -> str:
     return ""
 
 
-_KONSOLE = {"cmd", "powershell", "pwsh", "bash", "sh", "zsh", "fish", "wsl"}
+_KONSOLE = {"cmd", "powershell", "pwsh", "bash", "sh", "zsh", "fish", "wsl", "dash", "ksh", "ash"}
+_DB_KONSOLE = {"psql", "sqlite3", "mysql", "mariadb"}          # nehmen auch Befehle für den Rechner an („\\! …“, „.shell …“)
 _INTERAKTIV = {"python", "python3", "py", "node", "php", "irb", "ruby", "perl", "deno", "ipython", "bpython", "psysh"}
 
 
-def nimmt_befehle(command: str) -> bool:
+def nimmt_befehle(command: str, windows: bool | None = None) -> bool:
     """Wartet das Programm danach auf Befehle („bash“, „cmd /k“, „python -i“, „node“)? Dann ist jede Eingabe ein Befehl."""
-    for seg in _SPLIT.split(command):
-        toks = _programm_ab(_tokens(seg.strip()))
+    for seg in _SPLIT.split(normal(command, windows)):
+        toks = _weiter(_programm_ab(_tokens(seg.strip())))
         if not toks:
             continue
         name, rest = _name(toks[0]), toks[1:]
-        if name in _KONSOLE:
+        if name in ("wsl", "script"):                 # ohne Befehl dahinter öffnet beides eine Shell
+            return True
+        if name in ("docker", "podman", "docker-compose", "kubectl") and any(t in ("exec", "run") for t in rest):
+            ab = next((i for i, t in enumerate(rest) if _name(t) in _KONSOLE | _INTERAKTIV | _DB_KONSOLE), None)
+            if ab is not None and nimmt_befehle(" ".join(rest[ab:]), windows):
+                return True
+        elif name in _DB_KONSOLE:
+            if not any(t in ("-c", "--command", "-e", "--execute", "-f", "--file", "--version", "--help") for t in rest):
+                return True
+        elif name in _KONSOLE:
             inner = _inner(name, toks) if name != "cmd" or any(t.lower()[:2] in ("/c", "/k") for t in rest) else None
             offen = any(t.lower()[:2] == "/k" or t.lower() in ("-noexit", "-noe", "-i", "-s") for t in rest)
             if offen or inner and nimmt_befehle(inner) or not inner and not any(not t.startswith(("-", "/")) for t in rest):
@@ -475,6 +553,12 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
         if rx.search(laeuft) or rx.search(laeuft_roh):
             return "block", sprache.t(why)
     ask, hoch = None, ""
+    for inhalt in _eingesetzt(cmd, os.name == "nt" if windows is None else windows):
+        lvl, why = check(inhalt, root, dict(ort), windows)
+        if lvl == "block":
+            return lvl, why
+        if lvl == "ask":
+            ask = ask or why
     for seg in (s for z in _zeilen(cmd) for s in _SPLIT.split(z)):
         toks = [t for t in ([x.lstrip("(@") if i == 0 else x for i, x in enumerate(_tokens(seg.strip(" \t({@")))]) if t]
         if not toks:
@@ -490,12 +574,14 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
             if ab is not None:
                 toks = toks[ab:]
                 name = kurz(toks[0])
+        toks = _weiter(toks)
+        name = kurz(toks[0])
         if name in _DELETE_CMDS and "(" not in toks[-1]:
             toks[-1] = toks[-1].rstrip(")") or "."
         if name in ("cd", "chdir", "pushd", "set-location", "sl"):
             ort["cwd"] = _cd([t.rstrip(")") for t in toks], root, ort["cwd"])
             continue
-        if name in ("cmd", "powershell", "pwsh", "bash", "sh") and len(toks) > 1:
+        if name in ("cmd", "powershell", "pwsh", "bash", "sh", "dash", "ksh", "ash", "zsh") and len(toks) > 1:
             inner = _inner(name, toks)
             if inner == "?":
                 ask = ask or sprache.t("führt einen verschlüsselt angegebenen Befehl aus")

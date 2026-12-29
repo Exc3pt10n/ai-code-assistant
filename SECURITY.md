@@ -10,6 +10,8 @@ der Kontakt für die Details wird dann privat vereinbart.
 Hilfreich sind: betroffene Version (Einstellungen → Erweitert → Über), Schritte zum Nachstellen und was ein
 Angreifer damit erreichen könnte. Du bekommst eine Eingangsbestätigung, sobald die Meldung gelesen wurde.
 Behoben wird in der nächsten Version; die automatische Aktualisierung verteilt sie an alle Nutzer.
+Ausnahme ist die mitgelieferte Python-Laufzeit unter Windows: Sie kommt nur mit dem Installationsprogramm. Ist sie
+veraltet, weist die App unter „Über und Hilfe“ darauf hin.
 
 ## Unterstützte Versionen
 
@@ -19,11 +21,14 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
 
 - **Lokaler Server:** nur an `127.0.0.1` gebunden, mit einem bei jedem Start neu erzeugten Schlüssel und Prüfung des
   `Host`-Kopfes. Webseiten im Browser können die App nicht fernsteuern.
-- **Befehle:** laufen nur im Projektordner. Eine Sperrliste verhindert gefährliche Befehle immer; riskante Befehle
-  (z. B. `git push`, ganze Ordner löschen) werden immer nachgefragt. Programme aus dem Projekt selbst laufen ohne
+- **Befehle:** laufen nur im Projektordner. Eine Sperrliste verhindert bekannte gefährliche Befehle in jedem Modus; bei bekannten
+  riskanten Befehlen (z. B. `git push`, ganze Ordner löschen) fragt die App nach. Sie erkennt beides am Text des Befehls:
+  Verschleierte Befehle und Skripte erfasst sie nicht. Programme aus dem Projekt selbst laufen ohne
   Rückfrage nur im Modus „Alles ohne Nachfrage“. Programme sucht die App nur im Suchpfad, nie im Projektordner.
-  Eingaben in eine offene Konsole gelten als Befehle.
+  Eingaben in eine offene Konsole gelten als Befehle. Sieht eine Eingabe in ein anderes Programm wie ein riskanter Befehl
+  aus, fragt die App ebenfalls.
 - **Dateien:** Netz- und Gerätepfade außerhalb des Projekts lehnt die App allein am Text ab, ohne darauf zuzugreifen.
+  Hat eine Datei im Projekt einen zweiten Namen (harte Verknüpfung), trennt die App ihn vor dem Ändern.
 - **Schlüssel:** GitHub-Zugang und Websuche-Schlüssel werden unter Windows mit der Windows-Datenschutz-API (DPAPI)
   verschlüsselt gespeichert, ebenso Datenbank-Passwörter und MCP-Schlüssel. Schlüssel und Passwörter, die die App
   kennt, werden aus Protokoll und Fehlerbericht entfernt; Werte unter 8 Zeichen lassen sich nicht sicher erkennen.
@@ -50,6 +55,13 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
 
 ## Bekannte Grenzen
 
+- Über eine harte Verknüpfung im Projektordner kann die App eine Datei lesen, die auch außerhalb liegt. Anlegen kann so
+  etwas nur, wer schon in den Projektordner schreiben darf.
+- Geplante Aufträge auf eigenem Zweig: Befehle des Modells und Skripte laufen mit deinen Rechten. Sie können das Netz
+  erreichen und dabei Daten verschicken, unter Linux auch andere Ordner ändern.
+- Ohne eigenes Fenster (Linux, macOS) bekommt der Browser einen Code über seine Startzeile, die andere Benutzer desselben
+  Rechners lesen können. Er gilt nur einmal und höchstens drei Minuten.
+- `--headless` schreibt den Zugang zur App in die Ausgabe. Leite sie nicht in Dateien, die andere lesen können.
 - Das Installationsprogramm ist **nicht digital signiert**. Windows SmartScreen warnt deshalb beim ersten Start.
 - Die Befehlsregeln schützen vor typischen Fehlgriffen eines Sprachmodells, sie sind **keine Sandbox**. Bei
   fremden Projekten den Modus „Nur mit Nachfrage“ verwenden. Befehle, die du erlaubst, laufen mit deinen Rechten; ein

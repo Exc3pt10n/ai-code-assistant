@@ -49,6 +49,22 @@ def _clean_settings(values: dict) -> tuple[dict, list[str]]:
 # erkannt. Verläufe sind JSON, teils in JSON: Vor Anführungszeichen und statt Zeilenumbrüchen steht dort „\\“.
 _FORMEN = [re.compile(r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))" + rx.pattern.removeprefix(r"\b")) for name, rx in github.SECRET_RULES
            if "schlüssel" in name.lower() and name not in ("Privater Schlüssel", "Passwort/Schlüssel im Code")]
+# Formen weiterer Anbieter. Nur hier: Beim Prüfen vor einem Commit wären Beispiele in Tests sonst ständig ein Fund.
+_WEITERE = [re.compile(r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:" + x + ")") for x in (
+    r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?",                 # JWT
+    r"SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}", r"pypi-[A-Za-z0-9_-]{30,}", r"hv[sbr]\.[A-Za-z0-9_-]{20,}",
+    r"do[opr]_v1_[a-f0-9]{40,}", r"dapi[a-f0-9]{32}(?:-\d)?", r"gsk_[A-Za-z0-9]{30,}", r"xai-[A-Za-z0-9]{30,}",
+    r"AT[AC]TT3[A-Za-z0-9_=-]{30,}", r"\d{8,10}:[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])",      # Atlassian, Telegram
+    r"xapp-[A-Za-z0-9-]{20,}", r"[sr]k_test_[A-Za-z0-9]{16,}", r"whsec_[A-Za-z0-9+/=]{20,}",
+    r"[A-Za-z0-9+/]{86}==")]                                                             # Azure-Speicherkonto
+_WEBHOOK = re.compile(r"(?P<vor>https://hooks\.slack\.com/(?:services|workflows)/)[A-Za-z0-9/_-]{10,}")
+_ANMELDUNG = re.compile(r"""(?P<vor>\b(?i:Bearer|Basic)\s{1,3})(?=\S*(?:\d|[a-z][A-Z]))(?P<wert>[A-Za-z0-9._~+/=-]{12,})""")
+# --password WERT, define('DB_PASSWORD', 'WERT'), <password>WERT</password>
+_GEHEIM = r"(?:passwor[dt]|passwd|passphrase|secret|(?<!max[_-])token|api[_-]?key|access[_-]?key|private[_-]?key)"
+_WEITERE_STELLEN = [re.compile(x) for x in (
+    rf"""(?i)(?P<vor>(?<!\S)--?[\w-]{{0,40}}{_GEHEIM}[ ]{{1,3}}\\*["']?)(?P<wert>[^\s"'\\-][^\s"'\\]{{3,}})""",
+    rf"""(?i)(?P<vor>\bdefine\s{{0,3}}\(\s{{0,3}}\\*["'][\w.-]{{0,40}}{_GEHEIM}[\w.-]{{0,40}}\\*["']\s{{0,3}},\s{{0,3}}\\*["'])(?P<wert>[^"'\\\n]{{4,}})""",
+    rf"""(?i)(?P<vor><[\w:.-]{{0,40}}{_GEHEIM}[\w.-]{{0,40}}(?:\s[^<>\n]{{0,200}})?>)(?P<wert>[^<>\s]{{4,}})(?=</)""")]
 _KEIN_WERT = re.compile(rf"(?i){geheimdateien._NICHTS.pattern}|[\d.]+|str(?:ing)?|bytes|any|object")
 _PEM = re.compile(r"""-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[^"']*?(?:-----END[^"'-]*-----|(?=["'])|\Z)""")
 _WORT = (r"[\w.-]{0,40}?(?:passwor[dt]|passwd|pwd|passphrase|secret|(?<!max_)token|api[_-]?key|access[_-]?key|"
@@ -63,9 +79,10 @@ def _redact(text: str, secrets: list[str]) -> str:
         if len(s) >= 6:
             text = text.replace(s, "***")
     text = _PEM.sub("***", protokoll.redact(text))
-    for rx in _FORMEN:
+    for rx in _FORMEN + _WEITERE:
         text = rx.sub("***", text)
-    for rx in (_IN_ANFUEHRUNG, _IN_ZEILE):
+    text = _WEBHOOK.sub(lambda m: m["vor"] + "***", text)
+    for rx in (_IN_ANFUEHRUNG, _IN_ZEILE, _ANMELDUNG, *_WEITERE_STELLEN):
         text = rx.sub(lambda m: m[0] if _KEIN_WERT.fullmatch(m["wert"]) else m["vor"] + "***", text)
     return text
 
@@ -151,6 +168,7 @@ def build(dest: Path | None = None, extra: dict | None = None, laufend: dict | N
             files.append(("modellvergleich/" + f.relative_to(cmp_dir).as_posix(),
                           f.read_text(encoding="utf-8", errors="replace")))
     total = 0
+    os.close(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600))        # Verläufe und Code: nur für diesen Benutzer
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for name, text in files:
             data = _redact(text, secrets).encode("utf-8")

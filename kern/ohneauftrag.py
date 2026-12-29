@@ -416,7 +416,8 @@ class Auftrag:
         for f, a in [] if self.offen else paare:
             self.eigene.append(a)
             self._bejaht(f, a)
-            if _TUN.search(f + " " + a):
+            # „Kurz oder ausführlich schreiben?“ – „kurz“ ist kein Auftrag zum Ändern, „Ja“ auf „Soll ich das ändern?“ schon
+            if _TUN.search(a) or _TUN.search(f) and _ZUSTIMMUNG.match(a or "") and not _NICHT.search(a)                     and not (_JA.match(a) and _ODER.search(f)):
                 self.nur_frage = self.nur_lesen = False
                 self.bestaetigt += f"\n{f.replace('?', '.')}\n{a}"
                 self.text += self.bestaetigt

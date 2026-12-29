@@ -25,7 +25,7 @@ from math import comb
 from pathlib import Path
 from typing import Callable
 
-from . import beweis, eigene_aufgaben, geplant, gitchat, plugins, protokoll, sprache
+from . import beweis, eigene_aufgaben, geheimdateien, geplant, gitchat, plugins, protokoll, sprache
 from .config import data_dir, ersetzen
 from .gitchat import GitError, git
 from .project import Project, is_test_path
@@ -392,11 +392,14 @@ def _anweisung(d: dict) -> str:
         f"Commit message: {d['betreff']}\n{d['text'][:1000]}\n\n" + "\n\n".join(teile))
 
 
-def formulieren(d: dict, backend, model: str, num_ctx: int, stopp: Callable[[], bool]) -> tuple[str, str]:
+def formulieren(d: dict, backend, model: str, num_ctx: int, stopp: Callable[[], bool], root: Path | None = None) -> tuple[str, str]:
     """→ (Auftrag, Quelle „modell“ | „commit“). Antwortet das Modell nicht brauchbar, zählt die Nachricht des Commits."""
     from .backends import cancellable_chat
     try:
-        r = cancellable_chat(backend.chat, model, [{"role": "user", "content": _anweisung(d)}], None, num_ctx, lambda t: None, stopp)
+        nachricht = [{"role": "user", "content": _anweisung(d)}]
+        if root is not None and geheimdateien.geht_nach_aussen(model, getattr(backend, "url", "")):
+            nachricht = geheimdateien.Verdecker(root).nachrichten(nachricht)        # wie Agent._chat
+        r = cancellable_chat(backend.chat, model, nachricht, None, num_ctx, lambda t: None, stopp)
         text = bereinigen(r.content or "", d)
         if len(text) >= 40:
             return ergaenzen(text, d), "modell"
@@ -581,7 +584,7 @@ class Eichung:
         def text(d: dict) -> tuple[str, str]:
             if not model:
                 return notauftrag(d), "commit"
-            return formulieren(d, a.backend, model, int(a.settings["num_ctx"]), lambda: self.stopp)
+            return formulieren(d, a.backend, model, int(a.settings["num_ctx"]), lambda: self.stopp, root)
 
         def work():
             from . import wach

@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.42.3 – 29.12.2026
+
+**Sicherheit**
+- **Restliche Punkte aus dem Sicherheitsaudit:** 22 kleinere Lücken sind geschlossen oder in der Beschreibung richtiggestellt. Unter anderem erkennt der Befehlsschutz mehr Schreibweisen, der Fehlerbericht entfernt mehr Arten von Zugangsdaten, und geplante Aufträge gehen nicht mehr ins Internet, wenn sie nur lesen dürfen.
+- **Neues Python für Windows:** Das Installationsprogramm bringt jetzt Python 3.14 mit. Updates aus der App tauschen Python nicht aus. Läuft deine App noch mit dem alten, steht in den Einstellungen ein Hinweis mit Link: Lade das Installationsprogramm einmal herunter und installiere es darüber. Einstellungen und Chats bleiben.
+- **Installation in freigegebene Ordner:** Wählst du einen Ordner außerhalb deines Benutzerordners, dürfen andere Benutzer des Rechners dort nur noch lesen.
+
 ## 0.42.2 – 29.12.2026
 
 **Verbessert**
