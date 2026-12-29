@@ -169,7 +169,6 @@
  "AI Code Assistant ist aktuell (Version {0}).": "AI Code Assistant is up to date (version {0}).",
  "Version {0} ist verfügbar.": "Version {0} is available.",
  "Version {0} installiert – aktiv nach einem Neustart.": "Version {0} installed – active after a restart.",
- "<b>Installiert:</b> Version {0}{1}{2}": "<b>Installed:</b> version {0}{1}{2}",
  "AI Code Assistant startet neu …": "AI Code Assistant is restarting …",
  "Gleich öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden.": "The new window will open in a moment. You can close this window.",
  "in den Dateien": "in the files",
@@ -1975,5 +1974,6 @@
  "Installieren und neu starten": "Install and restart",
  "AI Code Assistant wird aktualisiert …": "Updating AI Code Assistant …",
  "Die Installation dauert etwa eine Minute. Danach öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden.": "The installation takes about a minute. Then the new window opens. You can close this window.",
- "Version <b>{0}</b> braucht {1}. Das bringt nur das Installationsprogramm mit. AI Code Assistant lädt es, beendet sich und startet danach neu. Einstellungen und Chats bleiben.": "Version <b>{0}</b> needs {1}. Only the installer brings that along. AI Code Assistant downloads it, closes and then starts again. Settings and chats stay."
+ "Version <b>{0}</b> braucht {1}. Das bringt nur das Installationsprogramm mit. AI Code Assistant lädt es, beendet sich und startet danach neu. Einstellungen und Chats bleiben.": "Version <b>{0}</b> needs {1}. Only the installer brings that along. AI Code Assistant downloads it, closes and then starts again. Settings and chats stay.",
+ "<b>Installiert:</b> Version {0}{1}": "<b>Installed:</b> version {0}{1}"
 }
