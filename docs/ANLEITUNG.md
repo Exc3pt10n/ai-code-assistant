@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.45.1 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.45.2 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -103,7 +103,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 ### Änderungen ansehen und zurücknehmen
 
 - **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
-- **Änderungen:** Am Ende steht ein Kasten mit einer Zeile je Punkt: Ergebnis, geänderte Dateien, Aussagekraft der Tests. Ein Klick auf die Zeile zeigt die Einzelheiten. Dort kannst du die Änderungen **ansehen** oder **rückgängig machen**.
+- **Änderungen:** Am Ende steht ein Kasten mit einer Zeile je Punkt: Ergebnis, geänderte Dateien, Aussagekraft der Tests. Ein Klick auf die Zeile zeigt die Einzelheiten. Dort kannst du die Änderungen **ansehen** oder **rückgängig machen**. Gibt es zum Zweig einen offenen Pull-Request, dem die Änderungen noch fehlen, steht das in der letzten Zeile, mit **Hochladen …**.
 - **Zeilen kommentieren:** In der Änderungsansicht eine Zeile anklicken, Kommentar schreiben, mehrere sammeln und zusammen als einen Auftrag abschicken.
 - **Ab hier neu:** An jeder eigenen Nachricht kannst du die Unterhaltung, den Code oder beides auf den Stand davor zurücksetzen oder dort einen neuen Chat abzweigen. Was du selbst geändert hast, zeigt die App vorher.
 
@@ -510,7 +510,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.45.1` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.45.2` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

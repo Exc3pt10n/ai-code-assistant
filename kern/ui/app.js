@@ -255,6 +255,7 @@ async function doRefresh(nr) {
   renderWebRow();
   renderPost();
   prTick();
+  zeigeHochladen();
   renderTop();
   renderUpdate();
   renderSidebar();
@@ -3051,7 +3052,7 @@ function setBusy(b, fest) {
   btn.innerHTML = ic(stopp ? "stop" : "send");
   btn.title = stopp ? T("Stoppen") : lesen ? T("In die Warteschlange stellen (Enter)") : T("Senden (Enter)");
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPost(); renderPrRow(); renderWebRow(); renderSteer(); kommentare.render(); }
+  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPost(); renderPrRow(); zeigeHochladen(); renderWebRow(); renderSteer(); kommentare.render(); }
 }
 
 // Ein laufender Auftrag arbeitet entweder oder er wartet auf eine Antwort. Das zeigen Liste, Modell-Punkt und Fenstertitel.
@@ -4062,6 +4063,7 @@ function handle(ev) {
       else abschluss(t, neu);
       t.beweis = neu;
       if (t.rc) t.rc.querySelectorAll(".rc-beweis").forEach((b) => b.remove());
+      zeigeHochladen();
       scrollDown();
       break;
     }
@@ -4134,6 +4136,27 @@ const CHECK_TEXT = {
 function abschluss(t, zeile, vorn) {
   if (!t.ab) t.el.appendChild(t.ab = el("div", "abschluss"));
   if (vorn) t.ab.prepend(zeile); else t.ab.appendChild(zeile);
+}
+
+// Letzte Zeile im Kasten: Die Änderung liegt nur auf diesem PC, während auf GitHub ein Pull-Request offen ist. Gesehen 29.12.2026:
+// „Fertig und geprüft“, der Pull-Request blieb rot, und offen blieb, ob noch etwas passiert. Hochladen startet nur der Nutzer.
+let hochZeile = null;
+function zeigeHochladen() {
+  const t = [...turns.values()].pop(), pr = S && !busy ? prNow() : null, st = pr && ghStatus();
+  const da = !!(pr && t && t.rc && !t.rc.hidden && !t.rc.classList.contains("bad") && st.connected && st.toUpload);
+  if (hochZeile && (!da || hochZeile.parentElement !== t.ab)) { hochZeile.remove(); hochZeile = null; }
+  if (!da) return;
+  const rot = pr.checks.length, key = `${pr.number}|${!!rot}`;
+  if (hochZeile && hochZeile._key === key) { if (hochZeile !== t.ab.lastElementChild) t.ab.appendChild(hochZeile); return; }
+  const c = el("div", "result-card info hochladen", `<span class="rc-icon">${ic("upload")}</span>
+    <div class="rc-text"><b>${T("Noch nicht hochgeladen")}</b> <span>${rot ? T`Pull-Request #${pr.number} bleibt rot, bis du die Änderungen hochlädst.`
+      : T`Pull-Request #${pr.number} hat die Änderungen noch nicht.`}</span></div><div class="rc-actions"></div>`);
+  c._key = key;
+  const b = el("button", "btn small primary", `${ic("upload")} ${T("Hochladen …")}`);
+  b.onclick = () => openGithub("push");
+  c.querySelector(".rc-actions").appendChild(b);
+  if (hochZeile) hochZeile.remove();
+  t.ab.appendChild(hochZeile = c);
 }
 
 // Aussagekraft der Tests (Sprint 24): Scheitern die Tests ohne die Änderung, und bemerken sie eingebaute Fehler?
@@ -4618,7 +4641,7 @@ function choiceCard(ch) {
 
 function noticeEl(text) {
   // Fortschritt („führt zuerst die Tests aus …“) neutral, echte Warnungen in Warnfarbe
-  const warn = /^(Achtung|Hinweis|Schrittlimit)|wiederholt|kommt .* nicht weiter|abgebrochen|schlagen .*fehl/i.test(text);
+  const warn = /^(Achtung|Hinweis|Schrittlimit|Laut Aufgabenliste|Still open according)|wiederholt|kommt .* nicht weiter|abgebrochen|schlagen .*fehl/i.test(text);
   return el("div", "notice" + (warn ? " warn" : ""), `${ic(warn ? "alert" : "dot")}<span>${esc(text)}</span>`);
 }
 
@@ -4734,6 +4757,7 @@ async function prTick(force) {
 }
 
 function prDraw() {
+  zeigeHochladen();
   renderPrRow();
   if (taskMerged && !mergedNow(taskMerged)) renderTaskRow();       // inzwischen ist ein neuer Pull-Request offen
   renderEnv();
