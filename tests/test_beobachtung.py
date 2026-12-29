@@ -659,3 +659,23 @@ def test_fix_only_in_the_matching_project_and_branch(app, fake):
 def test_the_watcher_cannot_write():
     with pytest.raises(github.GitHubError):
         beobachtung._Leser("t", "http://127.0.0.1:9")._req("POST", "/repos/a/b/issues/1/comments", {"body": "x"})
+
+
+def test_a_workflow_started_again_replaces_its_old_result(app, fake, uhr):
+    """Rot, dann von Hand neu gestartet und grün: GitHub nennt beide Läufe zum selben Commit, zählen darf nur der letzte."""
+    def pruefung(i, ende, suite):
+        return {"id": i, "name": "Tests", "status": "completed", "conclusion": ende, "check_suite": {"id": suite}, "app": {"slug": "github-actions"}}
+
+    def lauf(i, ende, suite, workflow=5):
+        return {"id": i, "name": "Windows", "workflow_id": workflow, "event": "workflow_dispatch", "status": "completed", "conclusion": ende, "check_suite_id": suite}
+    fake.checks, fake.runs = [pruefung(2, "success", 92), pruefung(1, "failure", 91)], [lauf(12, "success", 92), lauf(11, "failure", 91)]
+    gh = app._gh()
+    d = beobachtung.abfragen(gh, "original/werkzeug", 7)
+    assert [c["stand"] for c in d["checks"]] == ["gruen"]
+    s = gh.pr_stand("original/werkzeug", 7)
+    assert (s["rot"], s["gruen"]) == ([], 1)
+    fake.runs[1]["workflow_id"] = 6                            # ein anderer Workflow mit gleichnamiger Prüfung bleibt rot
+    assert beobachtung.zaehlen(beobachtung.abfragen(gh, "original/werkzeug", 7))["rot"] == 1 and gh.pr_stand("original/werkzeug", 7)["rot"] == ["Tests"]
+    fake.runs = [lauf(12, "cancelled", 92), lauf(11, "failure", 91)]        # abgebrochen ersetzt nichts
+    fake.checks[0]["conclusion"] = "cancelled"
+    assert "Tests" in gh.pr_stand("original/werkzeug", 7)["rot"]
