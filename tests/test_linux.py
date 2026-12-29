@@ -7,6 +7,7 @@ import sys
 import tarfile
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -307,3 +308,23 @@ def test_real_ended_linux_is_replaced(l):
     l.befehl("true")
     subprocess.run([l.programm, "container", "rm", "-f", l.name], capture_output=True)
     assert l.befehl("cat a.txt")[2] == "eins" and l.neu
+
+
+def test_containers_go_when_the_app_ends(monkeypatch):
+    """Die App endet mit os._exit, atexit läuft dann nicht."""
+    from kern import programme
+    rufe = []
+    monkeypatch.setattr(linux, "_LEBEND", {"aica-x": "docker"})
+    monkeypatch.setattr(linux, "_kurz", lambda b, *a, **k: rufe.append(b) or (0, ""))
+    programme.stop_everything()
+    assert rufe == [["docker", "container", "rm", "-f", "aica-x"]] and not linux._LEBEND
+
+
+def test_real_quit_removes_the_container(tmp_path, docker):
+    code = ("import sys; from pathlib import Path; from kern import __main__, linux; "
+            f"l = linux.Linux(Path({str(tmp_path)!r}), {docker!r}); l.befehl('true'); print(*linux._LEBEND, flush=True); __main__._quit()")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=180,
+                       env={**os.environ, "KERN_HOME": str(tmp_path / "home")}, cwd=Path(linux.__file__).parent.parent)
+    name = r.stdout.strip()
+    assert name, r.stderr
+    assert name not in linux._kurz([docker, "container", "ls", "-a"])[1]

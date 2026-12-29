@@ -48,6 +48,8 @@ def stop_everything():
             m.stop_all()
         except Exception:  # noqa: BLE001 – beim Beenden nichts mehr melden
             pass
+    from . import linux                    # lädt selbst dieses Modul
+    linux.alle_weg()                       # atexit reicht nicht: Die App endet mit os._exit, der Container lief dann bis zu 15 Minuten weiter
 
 
 def entziffern(roh: bytes, tabelle: str = "oem" if os.name == "nt" else "") -> str:
