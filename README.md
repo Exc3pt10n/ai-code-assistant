@@ -37,7 +37,7 @@ You describe the task. The app reads the code, edits files, runs the tests and s
 ## You decide what happens
 
 Four levels, switchable right at the input field: read only, ask before changes, edit files, or everything without asking.
-Especially dangerous commands that the app recognizes are never run, and risky ones always need your OK.
+Especially dangerous commands that the app recognizes are never run, and it asks before risky ones.
 
 <div align="center">
 <picture>
@@ -73,13 +73,15 @@ Automatic checks that the model never sees score the results.
 
 | Area | What it does |
 |---|---|
-| 🐙 **Git and GitHub** | A branch per task, create and watch pull requests |
-| 🔍 **Reviews** | `/review` for changes, `/security` for vulnerabilities |
+| 🐙 **Git and GitHub** | A branch per task, create and watch pull requests, solve issues with `/issue` |
+| 🔍 **Reviews** | `/review` for changes and pull requests, `/security` for vulnerabilities |
 | 🔗 **Impact** | `/impact getUser` shows what depends on a function, without a model |
 | 🌙 **Scheduled tasks** | Regularly or overnight, on a separate branch |
 | 🖼️ **Images and files** | Drag screenshots, logs and code into the chat |
 | 📊 **Excel** | `/excel` explains formulas and macros as rules or writes them as Python |
 | 🏢 **SAP** | ABAP Unit without an SAP system, approximated SQLScript, SAP name lookup |
+| 🧰 **More special fields** | Built-in plugins for ioBroker adapters, WordPress, HTML/CSS and Office add-ins (VSTO) |
+| 🐧 **Linux for testing** | Tries programs in an isolated container instead of on your PC (optional) |
 | 🧩 **Extensible** | Skills, MCP servers, your own helper roles, `AGENTS.md` and `CLAUDE.md` |
 | ⌨️ **Headless** | `aica.cmd -p "task"` for scripts |
 

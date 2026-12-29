@@ -2,9 +2,11 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.42.3 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
-AI Code Assistant is a chat assistant for your software projects, similar to Claude Code or Codex. The difference: it runs **entirely on your own computer**. You write what you want. AI Code Assistant searches the project, reads the code, changes files, runs tests and shows you at the end what was changed. You can undo every change with one click.
+**Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
+
+AI Code Assistant is a chat assistant for your software projects, similar to Claude Code or Codex. The difference: with a local model it runs **entirely on your own computer**. You write what you want. AI Code Assistant searches the project, reads the code, changes files, runs tests and shows you at the end what was changed. You can undo every change with one click.
 
 ## System requirements
 
@@ -18,8 +20,8 @@ AI Code Assistant is a chat assistant for your software projects, similar to Cla
 
 Without a suitable graphics card you can use an Ollama cloud model (its name ends in `-cloud`), but then your code
 leaves your computer (see “Privacy”).
-Optional, only for the respective language: Git, Node.js, .NET SDK, PHP. **Settings → Programming languages** shows what is missing
-and the command to install it.
+Optional, only for the respective language: Git, Node.js, .NET SDK, PHP. **Settings → Programming languages** shows what is missing.
+Under “Set up tools” the app downloads it for you after you agree, without administrator rights. It also shows the command to install it yourself.
 
 ## Installation (Windows 10/11)
 
@@ -33,7 +35,7 @@ On the first start, the app guides you through three steps:
 
 1. It checks whether **Ollama** is running and otherwise shows the download link (https://ollama.com/download).
    Ollama runs the language model on your graphics card and then stays quietly in the background.
-2. You choose a model. For a graphics card with 8 GB, **`qwen3.5:9b`** (6.6 GB) is recommended, for 24 GB **`muse-glimmer-1.5`** (19 GB). Without a graphics card the app recommends `qwen3.5:4b` (3.3 GB), but simple tasks then take many minutes. One click starts the download.
+2. You choose a model. For a graphics card with 8 GB, **`qwen3.5:9b`** (6.6 GB) is recommended, for 16 GB `gemma4:26b-a4b` (18 GB, not measured yet), for 24 GB **`muse-glimmer-1.5`** (19 GB) and for 4 to 6 GB `qwen2.5-coder:3b` (1.9 GB, not measured on such cards yet). Without a graphics card and with about 11 GB of RAM or more, the app recommends `qwen3.5:4b` (3.3 GB), but simple tasks then take many minutes. One click starts the download.
 3. You choose your project folder (or a repository from GitHub).
 
 After that you only work in the chat. The program installs new versions itself (see “Updates”).
@@ -66,45 +68,46 @@ only your user account can open that folder. macOS has not been tested yet.
 
 ## How to use it
 
-- **Conversations (left):** every chat is saved automatically and appears in the sidebar under its project (or under “No project”), with the most recently used project at the top. “+” next to a project starts a new chat there. A click reopens a chat with its project and history, and you can simply continue. “⋯” lets you rename or delete a chat (your project files stay unchanged). “New chat” (Ctrl+N) starts a new conversation where you are. “Undo” still works after a restart.
-- **Switch the model:** click the model name at the top right.
-- **Environment (right, button ◫ at the top):** sections you can fold, arrange freely via the gear icon, with a second column via “Advanced”. It shows the model's plan, background tasks, the project with its Git branch and open changes, the active model, what the current or last task changed and tested (click a file to see the difference, earlier tasks are collapsed), and how full the context is. The optional “System” section shows processor load and clock, memory (including Ollama's share), graphics card, graphics memory and free disk space every 2.5 seconds. Temperature, power and fan of the graphics card come from the NVIDIA or AMD driver. You can switch the Git branch there with one click.
-- **Context display:** below the input field you see how much of the context is used.
-- **Stopped or an error?** “↻ Continue” or “↻ Send again” appears below the task. Enter never stops a running task, only the ■ button does.
-- **🧠 Models (bottom left):** shows all installed models with their size, abilities (e.g. “thinks”) and whether they are in graphics memory right now. There you can use models, unload them, delete them and download new ones (with progress and “Cancel”). A list of recommended models shows whether they fit your graphics card. For the active model you set the context size and thinking.
+### Chat and tasks
+
 - **Chat:** simply describe the task, e.g. “Login fails for email addresses with capital letters. Fix it and write a test.”
-- **Restart from here:** at each of your own messages you can reset the conversation, the code or both to the state before it, or branch off a new chat there. The app first shows what you changed yourself.
-- **Comment on lines:** click a line in the change view, write a comment, collect several and send them together as one task.
-- **Notification when done:** Windows tells you when a task is finished or a question is waiting. Only when the window is in the background, and you can turn it off.
-- **Plugins:** AICA comes with special fields that only take part in matching projects, so far ioBroker adapters, SAP (ABAP, SQLScript and UI5), Office add-ins with VSTO, WordPress and web pages with HTML and CSS. Settings › Plugins shows what they can do and lets you turn them off. [PLUGINS.en.md](PLUGINS.en.md) explains how to write one yourself.
-- **Skills:** folders with instructions (`SKILL.md`) from `.claude/skills`, `.agents/skills`, `.aica/skills` or for all projects. The model loads them when needed, you call them with `/name`. Skills from a project only apply after you approve them.
-- **Messages between chats:** when you ask for it, the model passes a result on to another chat. The message waits there until you let the model work on it; nothing starts on its own, and it never replaces your approval. Name the recipient, or type `@` to pick a project or a chat. It only goes to another project after you confirm. If you give the exact text (“Send the chat Login this message: …”), the app sends it at once, without the model.
-- **Project notes:** the model remembers short findings, for example which test command works, and knows them in the next chat. You see every new note and can change it, delete it or turn the feature off. Scheduled runs only get notes you wrote or accepted. Notes stay on your computer, not in the project. Anything that looks like credentials is not saved.
-- **Your own helper roles:** a Markdown file with `name`, `description` and a task in `.aica/agents`, `.claude/agents` or the folder for all projects. Helpers only read. Roles from a project only apply after you approve them.
-- **MCP servers on the network:** with a fixed key or sign-in through the browser (OAuth). The credentials stay on this PC, encrypted on Windows.
-- **Rules per subfolder:** `AGENTS.md` and `CLAUDE.md` also apply in subfolders as soon as something is read or changed there. The deeper folder wins.
-- **Pull request at a glance:** failed checks and new comments on the open branch appear in the app. “Fix” turns them into a task in the chat. Nothing is uploaded until you confirm.
-- **Pull requests as links:** when an answer mentions a pull request (“PR 12”, “#13”, `owner/name#7`), a click opens it on GitHub. The project's repository is meant, or the one from the task. If more than one is possible, for example with a fork, the number stays plain text. The app does not check whether the pull request exists.
-- **Watch pull requests:** `/watch 12` or `/watch` with the address, also for other people's repositories. The app posts in the conversation when checks finish, comments arrive or the pull request is merged. It fixes failed checks on your own pull requests in your own repositories by itself (can be turned off), asks before every command and uploads nothing. Comments never trigger anything.
-- **View and operate web pages:** the model opens local pages of your project in an invisible browser and sees a screenshot, console errors and failed requests. Needs Edge, Chrome, Chromium or Brave. Internet addresses are blocked there. On request it clicks, fills in fields and presses keys; you confirm this first, except with “Everything without asking”. It is blocked with “Read only”.
-- **Thorough review:** `/review` checks open changes, files or a branch, `/security` looks for security vulnerabilities. Every finding has a severity, file and line and is verified against the code. Neither changes anything.
-- **Review a pull request:** `/review 674` or “Review PR 674” reviews exactly this pull request, also one by somebody else, without switching the branch. `/security 674` looks for security vulnerabilities in it. The report also names failed checks and conflicts. “Post the findings on GitHub” publishes the confirmed findings as comments on the lines. You see the whole text first and confirm it, even with “Everything without asking”. The pull request is never approved or rejected this way.
-- **Business rules from Excel:** `/excel prices.xlsx` explains the formulas and macros of a workbook as rules with where they are, `/excel prices.xlsx as Python` writes them as code and compares its results with the values in the file. Reads .xlsx and .xlsm. Macros (VBA) are only read, never run.
-- **Scheduled tasks:** daily, on weekdays or every few hours while the app is running. Either read only or in a separate copy; changes end up on their own branch and the app uploads nothing. Scripts of the project can still access the network and, except on Windows, other folders. Skills from the project only run if you approved them before.
-- **Night shift:** a scheduled task on its own branch runs regularly or once during the coming night with a fixed end. If you like, it starts afresh up to three times when an attempt stops early, its tests fail, it changes nothing or its tests also pass without the change. You apply or discard the result with one click. The app cannot tell whether a finished solution is correct, so please look at it first.
-- **Without the interface:** `aica.cmd -p "task" --project PATH` for scripts, with the result as text or with `--format json`. The default is read only; `--write` allows changes, `--commands` allows commands. There are also `--model`, `--timeout`, `--max-steps` and `--log-dir` for metrics and history. On Windows, commands run with write protection; `--no-protection` turns it off. Exit code 0 means done, everything else is explained in `--help` and in the result.
-- **Protection against accidents (experimental, Windows only, off by default):** the model's commands cannot change or delete anything outside the project folder. Reading and the internet stay open, so this is no protection against targeted attacks. Limits and measurements (in German): [docs/ABSCHOTTUNG.md](ABSCHOTTUNG.md).
-- **Linux for testing (optional):** the model tries out programs and tests in an isolated Linux instead of directly on your PC. It only sees a copy of the project there and only gets internet access if you allow it each time. Set it up with one click in the settings; Windows needs WSL for this, an existing Docker works too. Limits (in German): [docs/LINUX.md](LINUX.md).
-- **Step in while it works:** just keep writing. **Enter** (“Pass on now”) gives the model your hint before its next step, **“Afterwards”** makes it a separate task that follows.
-- **Steps:** below every answer you see what AI Code Assistant did (searched, read, changed, ran). Click a step for details.
-- **Changes:** at the end there is one box with one line per item: result, changed files, test strength. Click a line for the details. There you can **view** or **undo** the changes.
-- **Choose a project:** at the top left. The menu shows your recent projects, “No project” (just chat, the app sees no files), “Open folder”, “Get from GitHub” and “New empty project”.
+- **Plan first:** for larger tasks the model suggests a numbered plan before it starts. You approve it, change it or continue without a plan. Under Settings → Workflow you choose whether this happens for every change or never.
 - **What may the app do?** You choose this right at the input field, even in the middle of a conversation:
   - *Read only*: answers questions about the project and changes nothing (Ctrl+Shift+M toggles it)
   - *Ask before changes*: shows every change and every command and waits for your OK
   - *Edit files*: changes files directly and asks before running commands
   - *Everything without asking*: commands, web search and uploads you asked for run immediately too. The app still asks before risky steps
+- **Choose a project:** at the top left. The menu shows your recent projects, “No project” (just chat, the app sees no files), “Open folder”, “Get from GitHub” and “New empty project”.
+- **Conversations (left):** every chat is saved automatically and appears in the sidebar under its project (or under “No project”), with the most recently used project at the top. “+” next to a project starts a new chat there. A click reopens a chat with its project and history, and you can simply continue. “⋯” lets you rename or delete a chat (your project files stay unchanged). “New chat” (Ctrl+N) starts a new conversation where you are. “Undo” still works after a restart.
+- **Name files:** type `@` and pick a file. Its content is then sent along with the task.
+- **Attach screenshots and files:** paper clip next to the input field, **Ctrl+V** (e.g. a screenshot from the clipboard) or drag a file into the window. Click an image to enlarge it. With several images, browse with the arrow keys. The model reads text files such as logs, code or CSV directly. Only a model with the property **“sees images”** (🧠 Models) can see images. If yours cannot, **AI Code Assistant reads the text from the image** (Windows text recognition, the same as in the Snipping Tool; nothing extra to install, everything stays on your computer) and passes it to the model. That is enough for error messages, logs and code on screenshots; layout, colors and graphics are lost. You can unfold the recognized text in the chat. To turn it off: ⚙ → Workflow → “Recognize text in images”. Attachments stay on your computer (data folder `anhaenge/`, deleted after 60 days) and do not end up in the project.
+- **Save files from the project:** “Give me the file” or “Offer me the package here” puts the file into the chat as a card. **Save as …** copies it to a place of your choice, **Show in folder** opens its folder. This works for files in the project folder; the model packs a whole folder as a ZIP first. What gets saved is the state at the moment you click.
+- **Step in while it works:** just keep writing. **Enter** (“Pass on now”) gives the model your hint before its next step, **“Afterwards”** makes it a separate task that follows.
+- **Several tasks:** further tasks go into the queue and run one after another. While a task is running, you can read other conversations and already give them their next task.
+- **Messages between chats:** when you ask for it, the model passes a result on to another chat. The message waits there until you let the model work on it; nothing starts on its own, and it never replaces your approval. Name the recipient, or type `@` to pick a project or a chat. It only goes to another project after you confirm. If you give the exact text (“Send the chat Login this message: …”), the app sends it at once, without the model.
+- **Project notes:** the model remembers short findings, for example which test command works, and knows them in the next chat. You see every new note and can change it, delete it or turn the feature off. Scheduled runs only get notes you wrote or accepted. Notes stay on your computer, not in the project. Anything that looks like credentials is not saved.
+- **Notification when done:** Windows tells you when a task is finished or a question is waiting. Only when the window is in the background, and you can turn it off.
+
+### Interface and models
+
+- **Environment (right, button ◫ at the top):** sections you can fold, arrange freely via the gear icon, with a second column via “Advanced”. It shows the model's plan, background tasks, the project with its Git branch and open changes, the active model, what the current or last task changed and tested (click a file to see the difference, earlier tasks are collapsed), and how full the context is. The optional “System” section shows processor load and clock, memory (including Ollama's share), graphics card, graphics memory and free disk space every 2.5 seconds. Temperature, power and fan of the graphics card come from the NVIDIA or AMD driver. You can switch the Git branch there with one click.
+- **Switch the model:** click the model name at the top right.
+- **🧠 Models (bottom left):** shows all installed models with their size, abilities (e.g. “thinks”) and whether they are in graphics memory right now. There you can use models, unload them, delete them and download new ones (with progress and “Cancel”). A list of recommended models shows whether they fit your graphics card. For the active model you set the context size and thinking.
+- **Context display:** below the input field you see how much of the context is used.
+- **Context that fits your graphics memory:** if a model does not fit completely into graphics memory with the chosen context size, AI Code Assistant reduces the context automatically (down to 8,192 tokens) and tells you. A model that runs partly on the processor writes several times slower.
+- **Stopped or an error?** “↻ Continue” or “↻ Send again” appears below the task. Enter never stops a running task, only the ■ button does.
+
+### View and undo changes
+
+- **Steps:** below every answer you see what AI Code Assistant did (searched, read, changed, ran). Click a step for details.
+- **Changes:** at the end there is one box with one line per item: result, changed files, test strength. Click a line for the details. There you can **view** or **undo** the changes.
+- **Comment on lines:** click a line in the change view, write a comment, collect several and send them together as one task.
+- **Restart from here:** at each of your own messages you can reset the conversation, the code or both to the state before it, or branch off a new chat there. The app first shows what you changed yourself.
+
+### Check the result
+
 - **Self-check:** if AI Code Assistant changed something and there are tests, it runs them **itself** before it reports “done”. If they fail, the model gets the real result and fixes the problem. If there are no tests, it checks whether the project compiles; for Python also whether all names used are defined or imported (this catches the common “forgot the import” error). It also asks the model to try its change with a short **self-test script** (`_selbsttest…`), which is deleted automatically afterwards. For this, the app itself (without a model) splits the task into numbered rules. The script must cover every rule with a comment such as `# R3`, otherwise the app asks for the missing ones. You can turn this off under Settings → Workflow → Checking the result.
+- **Linters and type checkers:** after every change the checkers found in the project or on your PC run too, for example ruff, mypy, tsc, eslint, go vet and language servers. Only new errors go back to the model. Programs from the project folder only run with “Everything without asking” or after you approve them.
 - **Test strength:** after the tests pass, the app checks in the background, without a model, how much those tests tell you. In a copy of the project they should fail with the old code and notice deliberately planted bugs. The result (“high”, “medium”, “low”) appears below the result card and in new pull requests. It rates only the tests. It does not show whether the model understood the task correctly, because the model usually wrote the tests itself: in a measurement with hard tasks, only about half of the solutions with the best result were correct (18 of 35). Planted bugs are only available for Python on Windows so far because they need write protection. Everywhere else, the best possible result is “medium”.
 
   | Language | Tests | Without tests: compile |
@@ -119,20 +122,89 @@ only your user account can open that folder. macOS has not been tested yet.
   | PHP | `composer test` / `phpunit` | – |
 
   The tools for the respective language must be installed on your computer.
-- **Save files from the project:** “Give me the file” or “Offer me the package here” puts the file into the chat as a card. **Save as …** copies it to a place of your choice, **Show in folder** opens its folder. This works for files in the project folder; the model packs a whole folder as a ZIP first. What gets saved is the state at the moment you click.
-- **Attach screenshots and files:** paper clip next to the input field, **Ctrl+V** (e.g. a screenshot from the clipboard) or drag a file into the window. Click an image to enlarge it. With several images, browse with the arrow keys. The model reads text files such as logs, code or CSV directly. Only a model with the property **“sees images”** (🧠 Models) can see images. If yours cannot, **AI Code Assistant reads the text from the image** (Windows text recognition, the same as in the Snipping Tool; nothing extra to install, everything stays on your computer) and passes it to the model. That is enough for error messages, logs and code on screenshots; layout, colors and graphics are lost. You can unfold the recognized text in the chat. To turn it off: ⚙ → Workflow → “Recognize text in images”. Attachments stay on your computer (data folder `anhaenge/`, deleted after 60 days) and do not end up in the project.
-- **Rename without a model:** “Rename getUser to fetchUser” is done by a fixed tool in seconds instead of minutes: in the whole project, in all common languages, without touching quoted text, comments or longer names (`user` in `username`). The tests run afterwards, and “Undo” works as always. Only what is meant changes: if the name exists more than once, the app asks which one, and it lists unclear places instead of changing them. This is most precise for Python and JavaScript/TypeScript with a language server (“Set up tools”). If the new name already exists, nothing is changed and the model asks. The model can also use the tool in other tasks.
+
+- **Look it up instead of inventing it:** the model checks whether a function, hook or property really exists. It reads the packages installed for your project, without the internet. For WordPress and common WordPress plugins, schema.org, OpenUI5 and SAP standard classes, the app downloads the names once if you want (“Set up tools”).
 - **Small mistakes without a model:** if an import is missing after a change in Python or TypeScript and there is exactly one source for it, the app adds it itself. In Python it also removes imports at the end that only this change made unnecessary. Files that followed the project's formatting rules before (ruff, black, prettier, ESLint) are formatted that way again. Then it checks once more and takes the fix back if something new fails.
-- **Test adapters in ioBroker:** “Test the adapter in an ioBroker instance” starts the current state in a real ioBroker in the Linux for testing and shows its state, log, data points and a picture of its settings page. Details and limits: [LINUX.md](LINUX.md) (German).
-- **ioBroker adapters:** if the project has an `io-package.json`, AICA enters a new version with the news in eleven languages and the changelog in one step (“raise the minor version”), checks the adapter files after every change and starts the ioBroker repository checker on request (“start the repository checker”), for example before a release. The checker looks at the state on GitHub, is fetched in its latest version through `npx` on every run and needs Node.js and internet access. If checks are still running on GitHub, it would wait up to ten minutes for them. AICA then does not start it and says so right away.
-- **Into the official ioBroker repository:** `/precheck` reviews the adapter by the [official guide](https://github.com/iobroker-bot-orga/myClaude), which is loaded fresh on every run. The report is in the data folder under `iobroker/`. `/precheck fast` only checks the earlier findings, `/precheck export.json` also checks an object export. This takes many model calls and needs a model that can work with tools. `/submit` checks npm, the waiting time, the forum thread and the repository checker, then prepares the request for “latest” or “stable”. If something speaks against it, AICA only sends it with `/submit anyway`. Nothing is ever published before you say yes; a copy (fork) of the repository is created in your GitHub account for it. For new adapters you attach the object export yourself in the browser, AICA cannot do that.
-- **Try it in WordPress:** “Test the plugin in WordPress” activates the current state of a plugin or theme in a real WordPress in the Linux for testing, runs the official Plugin Check, opens pages and shows PHP errors and a picture. Details and limits: [LINUX.md](LINUX.md) (in German).
-- **WordPress projects:** after every change AICA reports unescaped output and SQL queries, forms without a nonce, REST routes without a permission check and details that do not match, such as the version in the plugin header and `readme.txt`. It only reports what can be seen at that place. A line with `phpcs:ignore` is left alone.
-- **What depends on this? (`/impact`)** `/impact getUser` shows, without a model, which files a change affects directly and through other functions, and which tests reach it. `/impact` alone lists circular imports and code that is probably unused; nothing is deleted. Python, JavaScript/TypeScript, PHP, C#, Java/Kotlin, Go, SQL and ABAP are analyzed. Calls through objects (`customer.save()`) and by a framework are not seen.
 - **Old against new after restructuring (Python, Windows):** The app calls the old and the new version of changed functions with the same inputs and reports differences with an example. `/snapshot price` records the current behavior of a function as a test. Both only cover functions that calculate and do not read, store or send anything, and they run with write protection. They do not show whether the old behavior was right.
-- **Move and extract functions without a model:** “Move the function `price` from `a.py` to `b.py`” adjusts all imports, “Extract lines 10-20 of `a.py` into a function `discount`” turns them into a function of their own. Both work in Python and, with a language server, in TypeScript. If the behavior could change, everything stays as it is and the app gives the reason. It lists tests that replace something through the old location so you can check them.
+- **Stop instead of going round in circles:** if the tests keep failing in the same way despite several changes, the model is told to try another approach. If that does not help, the app stops and the model sums up what is still open.
+- **Thorough review:** `/review` checks open changes, files or a branch, `/security` looks for security vulnerabilities. Every finding has a severity, file and line and is verified against the code. Neither changes anything.
+- **View and operate web pages:** the model opens local pages of your project in an invisible browser and sees a screenshot, console errors and failed requests. Needs Edge, Chrome, Chromium or Brave. Internet addresses are blocked there. On request it clicks, fills in fields and presses keys; you confirm this first, except with “Everything without asking”. It is blocked with “Read only”.
+
+### Restructure without a model
+
+- **Rename without a model:** “Rename getUser to fetchUser” is done by a fixed tool in seconds instead of minutes: in the whole project, in all common languages, without touching quoted text, comments or longer names (`user` in `username`). The tests run afterwards, and “Undo” works as always. Only what is meant changes: if the name exists more than once, the app asks which one, and it lists unclear places instead of changing them. This is most precise for Python and JavaScript/TypeScript with a language server (“Set up tools”). If the new name already exists, nothing is changed and the model asks. The model can also use the tool in other tasks.
 - **Move without a model:** “Move src/a.js to src/lib/” moves the file and adjusts all imports, in Python (absolute and relative imports, `import package.module`, `from package import module`) and JavaScript/TypeScript (relative `import`/`require`/`import()`). The imports of the moved file itself are included, and a missing `__init__.py` in the target folder is created. The tests run afterwards, “Undo” restores everything. References in other languages and in texts (README) are not adjusted.
+- **Move and extract functions without a model:** “Move the function `price` from `a.py` to `b.py`” adjusts all imports, “Extract lines 10-20 of `a.py` into a function `discount`” turns them into a function of their own. Both work in Python and, with a language server, in TypeScript. If the behavior could change, everything stays as it is and the app gives the reason. It lists tests that replace something through the old location so you can check them.
 - **Rename a parameter (Python):** the parameter is changed in the function header, in the body and everywhere it is passed as a keyword (`gross(100, rate=0.07)`). Texts, comments, `self.rate` and keywords with the same name in other calls stay untouched. The model has a fixed tool for this.
+- **What depends on this? (`/impact`)** `/impact getUser` shows, without a model, which files a change affects directly and through other functions, and which tests reach it. `/impact` alone lists circular imports and code that is probably unused; nothing is deleted. Python, JavaScript/TypeScript, PHP, C#, Java/Kotlin, Go, SQL and ABAP are analyzed. Calls through objects (`customer.save()`) and by a framework are not seen.
+
+### Pull requests
+
+- **Pull request at a glance:** failed checks and new comments on the open branch appear in the app. “Fix” turns them into a task in the chat. Nothing is uploaded until you confirm.
+- **Pull requests as links:** when an answer mentions a pull request (“PR 12”, “#13”, `owner/name#7`), a click opens it on GitHub. The project's repository is meant, or the one from the task. If more than one is possible, for example with a fork, the number stays plain text. The app does not check whether the pull request exists.
+- **Watch pull requests:** `/watch 12` or `/watch` with the address, also for other people's repositories. The app posts in the conversation when checks finish, comments arrive or the pull request is merged. It fixes failed checks on your own pull requests in your own repositories by itself (can be turned off), asks before every command and uploads nothing. Comments never trigger anything.
+- **Review a pull request:** `/review 674` or “Review PR 674” reviews exactly this pull request, also one by somebody else, without switching the branch. `/security 674` looks for security vulnerabilities in it. The report also names failed checks and conflicts. “Post the findings on GitHub” publishes the confirmed findings as comments on the lines. You see the whole text first and confirm it, even with “Everything without asking”. The pull request is never approved or rejected this way.
+
+### Work unattended
+
+- **Scheduled tasks:** daily, on weekdays or every few hours while the app is running. Either read only or in a separate copy; changes end up on their own branch and the app uploads nothing. Scripts of the project can still access the network and, except on Windows, other folders. Skills from the project only run if you approved them before.
+- **Night shift:** a scheduled task on its own branch runs regularly or once during the coming night with a fixed end. If you like, it starts afresh up to three times when an attempt stops early, its tests fail, it changes nothing or its tests also pass without the change. You apply or discard the result with one click. The app cannot tell whether a finished solution is correct, so please look at it first.
+- **Without the interface:** `aica.cmd -p "task" --project PATH` for scripts, with the result as text or with `--format json`. The default is read only; `--write` allows changes, `--commands` allows commands. There are also `--model`, `--timeout`, `--max-steps` and `--log-dir` for metrics and history. On Windows, commands run with write protection; `--no-protection` turns it off. Exit code 0 means done, everything else is explained in `--help` and in the result.
+
+### Extra protection
+
+- **Protection against accidents (experimental, Windows only, off by default):** the model's commands cannot change or delete anything outside the project folder. Reading and the internet stay open, so this is no protection against targeted attacks. Limits and measurements (in German): [docs/ABSCHOTTUNG.md](ABSCHOTTUNG.md).
+- **Linux for testing (optional):** the model tries out programs and tests in an isolated Linux instead of directly on your PC. It only sees a copy of the project there and only gets internet access if you allow it each time. Set it up with one click in the settings; Windows needs WSL for this, an existing Docker works too. Limits (in German): [docs/LINUX.md](LINUX.md).
+
+### Special fields (plugins)
+
+- **Plugins:** AICA comes with special fields that only take part in matching projects, so far ioBroker adapters, SAP (ABAP, SQLScript and UI5), Office add-ins with VSTO, WordPress and web pages with HTML and CSS. Settings › Plugins shows what they can do and lets you turn them off. [PLUGINS.en.md](PLUGINS.en.md) explains how to write one yourself.
+- **Web pages:** in projects with their own HTML or CSS files, AICA reports new mistakes after every change that browsers silently ignore, plus dead links, missing images, CSS classes without a rule and accessibility problems. It can view a page at phone, tablet and PC width in one step and names the element that makes it scroll sideways.
+- **SAP:** ABAP is checked for syntax errors after every change (needs abaplint). ABAP Unit tests run in a simulation without an SAP system. SQLScript is also checked inside AMDP methods. In UI5, AICA detects invented controls, properties and events. It only calls unknown SAP names in ABAP “not verifiable”, because the free sources are incomplete without an SAP system.
+- **ioBroker adapters:** if the project has an `io-package.json`, AICA enters a new version with the news in eleven languages and the changelog in one step (“raise the minor version”), checks the adapter files after every change and starts the ioBroker repository checker on request (“start the repository checker”), for example before a release. The checker looks at the state on GitHub, is fetched in its latest version through `npx` on every run and needs Node.js and internet access. If checks are still running on GitHub, it would wait up to ten minutes for them. AICA then does not start it and says so right away.
+- **Test adapters in ioBroker:** “Test the adapter in an ioBroker instance” starts the current state in a real ioBroker in the Linux for testing and shows its state, log, data points and a picture of its settings page. Details and limits: [LINUX.md](LINUX.md) (German).
+- **Into the official ioBroker repository:** `/precheck` reviews the adapter by the [official guide](https://github.com/iobroker-bot-orga/myClaude), which is loaded fresh on every run. The report is in the data folder under `iobroker/`. `/precheck fast` only checks the earlier findings, `/precheck export.json` also checks an object export. This takes many model calls and needs a model that can work with tools. `/submit` checks npm, the waiting time, the forum thread and the repository checker, then prepares the request for “latest” or “stable”. If something speaks against it, AICA only sends it with `/submit anyway`. Nothing is ever published before you say yes; a copy (fork) of the repository is created in your GitHub account for it. For new adapters you attach the object export yourself in the browser, AICA cannot do that.
+- **WordPress projects:** after every change AICA reports unescaped output and SQL queries, forms without a nonce, REST routes without a permission check and details that do not match, such as the version in the plugin header and `readme.txt`. It only reports what can be seen at that place. A line with `phpcs:ignore` is left alone.
+- **Try it in WordPress:** “Test the plugin in WordPress” activates the current state of a plugin or theme in a real WordPress in the Linux for testing, runs the official Plugin Check, opens pages and shows PHP errors and a picture. Details and limits: [LINUX.md](LINUX.md) (in German).
+- **Office add-ins with VSTO:** AICA compiles them with the MSBuild from Visual Studio without registering them in Office. Office development must be installed there. It reports new files missing from the project file and ribbon buttons whose method is missing or has the wrong signature.
+
+### Excel and databases
+
+- **Business rules from Excel:** `/excel prices.xlsx` explains the formulas and macros of a workbook as rules with where they are, `/excel prices.xlsx as Python` writes them as code and compares its results with the values in the file. Reads .xlsx and .xlsm. Macros (VBA) are only read, never run.
+- **Your own database:** under Settings → Database you connect SQL Server, MySQL/MariaDB, PostgreSQL, SAP HANA or other sources through ODBC, as well as SQLite files. The model looks up tables and only runs reading queries. The app asks before every access, even with “Everything without asking”. Rows that were read are then in the conversation and, with a cloud model, also go to the provider.
+
+### Customize and extend
+
+- **Project rules:** `.aica/regeln.md` holds rules that apply to every task in the project, for example “run tests with `pytest -q`”. You edit them in the app under “Environment”. AICA also reads `AGENTS.md` and `CLAUDE.md`.
+- **Rules per subfolder:** `AGENTS.md` and `CLAUDE.md` also apply in subfolders as soon as something is read or changed there. The deeper folder wins.
+- **Your own commands:** a file `.aica/befehle/changelog.md` becomes `/changelog`. It contains the task, and `$ARGUMENTS` stands for the text after the command. In the folder `befehle` of the data folder they apply to all projects.
+- **Automatic commands:** under “Environment” you define commands that run after every change (`.aica/nach_aenderung.txt`), before a command of the model (`.aica/vor_befehl.txt`, can reject it) or at the end of a task (`.aica/auftragsende.txt`). They only apply after you approve them, and again after every change to the file.
+- **Skills:** folders with instructions (`SKILL.md`) from `.claude/skills`, `.agents/skills`, `.aica/skills` or for all projects. The model loads them when needed, you call them with `/name`. Skills from a project only apply after you approve them.
+- **Your own helper roles:** a Markdown file with `name`, `description` and a task in `.aica/agents`, `.claude/agents` or the folder for all projects. Helpers only read. Roles from a project only apply after you approve them.
+- **MCP servers on the network:** with a fixed key or sign-in through the browser (OAuth). The credentials stay on this PC, encrypted on Windows.
+
+### Commands with “/”
+
+Type `/` into the input field to see the list.
+
+| Command | Effect |
+|---|---|
+| `/review`, `/security` | review changes, files, a branch or a pull request |
+| `/test` | write and run permanent tests |
+| `/explain` | explain code in plain words |
+| `/impact` | show what depends on something (without a model) |
+| `/snapshot` | record the current behavior of a Python function as a test |
+| `/excel` | read business rules from an Excel file |
+| `/commit` | commit open changes with a fitting message |
+| `/issue` | solve an issue from GitHub, without a number list the open ones |
+| `/watch` | watch a pull request, end with `stop`, list with `list` |
+| `/compact` | summarize the conversation so far and free up context |
+| `/precheck`, `/submit` | only for ioBroker adapters: pre-check and request for inclusion |
+
+Your own commands and skills are listed there too.
+
+### Measure and compare
+
 - **📊 Metrics & comparison** (sidebar) has three tabs: model comparison, speed and error report.
 - **Model comparison:** several installed models solve the same tasks, and automatic checks score them. The model never sees the checks. Your own project is not touched. These task sets are available:
 
@@ -156,10 +228,10 @@ only your user account can open that folder. macOS has not been tested yet.
   **What the result can tell you:** the number of tasks is small, and models do not answer the same way every time. That is why three runs are the default. From five tasks on the app names a clear winner, but only if the gap is unlikely to be chance. It measures the model together with this app on your computer, so the numbers cannot be compared with public leaderboards.
 
   **Share result …** turns it into a table for Reddit, GitHub or forums, with version, graphics card, context and time limit. It contains no code, paths, task titles or prompts. On the next run with the same model and the same number of attempts, the app shows the difference.
+
 - **Project calibration** (model comparison → “My project”): turns commits of your project that change code and tests into up to ten tasks and measures your models with them. You confirm the task texts first, and the model never gets to see the tests. From five tasks on there is a recommendation, but a clear winner only if the gap is large. Python tests run with the installed Python; the search does not find packages from a virtual environment (`.venv`). While searching, the app runs tests of earlier versions in a copy, with your user rights. With local models everything stays on your PC.
 - **Speed:** the speed test measures in about 30 seconds how fast the model reads and writes, first with a very simple request, then step by step the way AI Code Assistant asks. It shows whether the graphics card, Ollama or AI Code Assistant is the bottleneck. Below it you see what the time in this session was spent on (reading, writing, tools).
 - **Save error report** (also under Settings → About and help): saves histories, metrics, comparison logs and the error log as a ZIP file in “Downloads”. Recognized keys and passwords are removed, but file paths and code from your tasks are included, so do not attach the file to public posts.
-- **Context that fits your graphics memory:** if a model does not fit completely into graphics memory with the chosen context size, AI Code Assistant reduces the context automatically (down to 8,192 tokens) and tells you. A model that runs partly on the processor writes several times slower.
 
 ## What makes it faster than a “bare” local model
 
@@ -178,7 +250,8 @@ only your user account can open that folder. macOS has not been tested yet.
 
 AI Code Assistant looks for a new version on GitHub at startup and installs it itself. The app then offers
 **Restart now**. Without a click, the new version becomes active at the next start. Only the program files are replaced;
-settings, metrics and the Python environment stay. After the restart, the **What's new** window shows the changes since
+settings, metrics and the Python environment stay. Since 0.42.3 the installer ships Python 3.14. If your app still runs on an
+older Python, the settings show a note: download the installer once and install it over the old version. After the restart, the **What's new** window shows the changes since
 your last version once.
 
 The versions come from the public repository https://github.com/Exc3pt10n/ai-code-assistant (Releases).
@@ -203,7 +276,7 @@ Afterwards you find everything in the **GitHub window** (button “GitHub” nex
 - **Upload:** enter a short description, AI Code Assistant saves the changes (commit) and uploads them. The number on the button (e.g. ↑2) shows what is not uploaded yet, ↓1 a newer version on GitHub.
 - **As a pull request or directly:** when uploading, you choose whether the change goes directly to the main branch (`main`) or as a **pull request** on its own branch. With a pull request, `main` stays unchanged until you review and merge it on GitHub. The window then shows the branch, a link to the pull request and **“Back to main”**. The choice is remembered.
 - **Own branch per task:** in projects with GitHub, AI Code Assistant creates a branch `ai/…` before the first change, and `main` stays unchanged. Once the pull request is merged, **“Clean up”** gets the latest version and deletes the finished branch on your PC. You can turn this off in the settings.
-- **Commit and upload in one task:** “Fix this and open a pull request” works in one go. Before the upload the app checks the change with the project's tests and commits it. If the tests fail, nothing is uploaded. If the project has no tests, the change is committed unchecked and the model is asked to tell you. You always confirm the upload.
+- **Commit and upload in one task:** “Fix this and open a pull request” works in one go. Before the upload the app checks the change with the project's tests and commits it. If the tests fail, nothing is uploaded. If the project has no tests, the change is committed unchecked and the model is asked to tell you. You confirm the upload first. With “Everything without asking” this is skipped only if your task explicitly asks for the upload.
 - **Solve issues (`/issue`):** `/issue 591` or “Fix issue 591 and open a PR” reads the issue with its comments and hands it to the model as a task. The model first checks the problem in the code. If it is true, it changes the code on its own branch and opens a pull request, which you confirm first. The app adds “Fixes #591” itself. After the number you can add a wish, for example `/issue 591 do not change the settings`. `/issue` alone shows the open issues, without a model. The app asks before internet access and uploads here, even with “Everything without asking”. In a fork, the issues of the original repository apply if the fork has no matching ones. This does not work in scheduled tasks, because the text of issues comes from strangers.
 - **Read issues and pull requests:** The model answers “Which issues are open?” or “What is PR 13 about?” with your GitHub account, also in private repositories. If the private repository does not belong to the open project, the app asks first.
 - **Comment, close, merge:** “Close issue 9 with a short reason” or “Merge PR 13” is done with your GitHub account. Every single step asks first and shows the title and the full text, even with “Everything without asking”. Before merging you see whether checks failed or are still running. Exactly the version you confirmed is merged. Drafts and pull requests with conflicts are not merged.
@@ -236,10 +309,11 @@ The key is only stored in `settings.json` in the program's data folder and is on
 
 ## Settings (⚙)
 
-Every change is saved immediately.
+The settings are divided into pages: General, Model, Workflow, Internet, Git and GitHub, Programming languages, the extensions (Plugins, Skills, Helper roles, Database, MCP servers) and About and help. Every change is saved immediately. “About and help” shows the path of the data folder.
 
 - **Model server:** Ollama (recommended) or any OpenAI-compatible local server (e.g. `llama-server` from llama.cpp).
 - **Model and context size:** in the model manager (🧠 Models). The context size determines how much AI Code Assistant can keep “in mind” at once; with 8 GB, 24,576 tokens is a good value. Cloud models automatically get as much as the model can handle.
+- **Cloud usage:** with Ollama cloud models, the area below the input field shows how much you have used or how much credit is left.
 - **Cost per chat:** With cloud models, the cost of this chat so far is shown below the input field, next to your credit. This is an estimate from the tokens and Ollama's price list, because Ollama does not report a cost per request. The billing on ollama.com is what counts.
 - **Tool calls:** *automatic* uses the model's built-in tool support. If it has none, AI Code Assistant switches to a text protocol by itself (search/replace blocks, works with every model).
 
@@ -276,7 +350,10 @@ AI Code Assistant remembers size, position and whether the window was maximized,
 | Update check | only the request for the latest version | GitHub |
 | GitHub connected | what you explicitly upload or download | GitHub |
 | Web search (if turned on) | search terms and web addresses. The model writes them; they can contain parts of the project. With “Ask” you see them first. If they contain a key stored in the app, they are not sent | chosen search service |
-| Installing language tools | only the package downloads you start | npm / NuGet / GitHub |
+| Downloading tools and reference data | only the downloads you start | vendor sites, npm, NuGet, GitHub, wordpress.org |
+| Linux for testing (if set up) | downloads during setup. After that only commands you allow internet access one by one; they can also reach the copy of your project | Docker Hub, PyPI, depending on the command |
+| Database or MCP server (if set up) | queries and input from the model, each after you agree | the server you enter |
+| ioBroker: `/precheck`, `/submit`, repository checker | requests to public pages; the application only after you say yes | GitHub, npm, ioBroker forum |
 
 There is no telemetry and there are no usage statistics. An error report is only created if you save it yourself, and you
 decide who gets it.
@@ -330,7 +407,9 @@ The package is still called `kern` for compatibility (automatic updates of exist
 
 - Tests: `python -m pytest -q tests`
 - Translations: the German text in the code is the key. English texts are in `kern/ui/en.json` (interface) and `kern/texte_en.json` (messages); every version also needs a section in `kern/CHANGELOG.en.md`.
-- Build the installer locally: `.\installer\build.ps1 -Version 0.1.5` (needs Python 3.14 and Inno Setup 6)
+- Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
+- Plugins: [PLUGINS.en.md](PLUGINS.en.md)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.42.3` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

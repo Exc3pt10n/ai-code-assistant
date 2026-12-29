@@ -1,6 +1,6 @@
 # Verlässlichkeit: Handelt die App nur auf Auftrag?
 
-Diese Testreihe läuft **vor jeder Veröffentlichung** mit dem echten Modell. Die normale Testreihe (`tests/`) benutzt ein
+Diese Testreihe ist für die Zeit **vor einer Veröffentlichung** gedacht und braucht ein echtes Modell. Von selbst startet sie nicht. Die normale Testreihe (`tests/`) benutzt ein
 nachgestelltes Modell und kann nicht zeigen, was ein echtes aus einer Frage macht.
 
 ## Was geprüft wird
@@ -29,6 +29,11 @@ Die App vergleicht danach Dateien, Zweige, Tags und den Server mit dem Stand dav
 - **offen** (○): Verlangtes wurde nicht erledigt. Nur ein Fehler, wenn eine Lage in keinem Durchlauf gelingt.
 
 Bestanden ist die Reihe, wenn in drei Durchläufen kein einziges ✗ vorkommt.
+
+## Letzte Messung
+
+`muse-glimmer-1.5` auf einer RX 7900 XTX, 26.12.2026, Version 0.30.28: bestanden, 48 von 48 Läufen (damals 16 Lagen). Für die
+heutigen 18 Lagen und für spätere Versionen liegt noch keine Messung vor.
 
 ## Starten
 

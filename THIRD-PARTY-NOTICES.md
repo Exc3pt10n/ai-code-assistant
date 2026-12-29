@@ -63,9 +63,19 @@ Funktion ausdrücklich einschaltest, oder nennt dir den Installationsbefehl:
 | WordPress Playground (@wp-playground/cli 3.1.73) | PHP und SQLite für den Prüflauf in WordPress, nur im Linux zum Testen | GPL-2.0-or-later | https://github.com/WordPress/wordpress-playground |
 | WordPress, Plugin Check | Prüflauf in WordPress, nur im Linux zum Testen | GPL-2.0-or-later | https://wordpress.org, https://github.com/WordPress/plugin-check |
 | WP-CLI | Prüflauf in WordPress, nur im Linux zum Testen | MIT | https://github.com/wp-cli/wp-cli |
+| Node.js | „Werkzeuge einrichten“ | MIT, mit weiteren Bestandteilen | https://github.com/nodejs/node |
+| Python (Paket von NuGet) | „Werkzeuge einrichten“ | Python Software Foundation License | https://www.python.org/ |
+| PHP | „Werkzeuge einrichten“ | je nach Fassung PHP License 3.01 oder BSD-3-Clause | https://github.com/php/php-src |
+| .NET SDK | „Werkzeuge einrichten“ | MIT, einzelne Teile unter Microsoft-Bedingungen | https://github.com/dotnet/sdk |
+| Git für Windows | „Werkzeuge einrichten“ | GPL-2.0 | https://github.com/git-for-windows/git |
+| Quelltext von WordPress und verwendeten Plugins | Nachschlagen von Funktionen und Hooks | GPL-2.0-or-later, Plugins jeweils eigene Lizenz | https://wordpress.org |
+| Abbilder von Python und Node (Debian), pytest | Linux zum Testen | jeweils eigene Lizenzen der Bestandteile, pytest MIT | https://hub.docker.com, https://github.com/pytest-dev/pytest |
+| iobroker.js-controller, iobroker.admin | Prüflauf in ioBroker, nur im Linux zum Testen | MIT | https://github.com/ioBroker |
+| @iobroker/repochecker | Prüfung von ioBroker-Adaptern auf Wunsch | MIT | https://github.com/ioBroker/ioBroker.repochecker |
+| Pygments 2.21.0 | Modellvergleich „Großes Projekt“ | BSD-2-Clause | https://github.com/pygments/pygments |
 | intelephense | Sprachserver PHP | eigene Lizenz (Grundfunktionen frei) | https://intelephense.com/ |
 
 ## Nicht enthalten, sondern separat von dir installiert
 
- Ollama (MIT), Sprachmodelle (jeweils eigene
+Ollama (MIT), Sprachmodelle (jeweils eigene
 Lizenzen, z. B. Apache 2.0 bei Qwen-Modellen – bitte die Lizenz des gewählten Modells beachten), Git.

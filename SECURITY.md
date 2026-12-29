@@ -7,7 +7,7 @@ Bitte melde Sicherheitslücken **nicht** als öffentliches Issue. Nutze stattdes
 Fehlt diese Schaltfläche, öffne ein Issue mit dem Titel „Sicherheitsmeldung – bitte Kontakt“ **ohne Einzelheiten**;
 der Kontakt für die Details wird dann privat vereinbart.
 
-Hilfreich sind: betroffene Version (Einstellungen → Erweitert → Über), Schritte zum Nachstellen und was ein
+Hilfreich sind: betroffene Version (Einstellungen → Über und Hilfe), Schritte zum Nachstellen und was ein
 Angreifer damit erreichen könnte. Du bekommst eine Eingangsbestätigung, sobald die Meldung gelesen wurde.
 Behoben wird in der nächsten Version; die automatische Aktualisierung verteilt sie an alle Nutzer.
 Ausnahme ist die mitgelieferte Python-Laufzeit unter Windows: Sie kommt nur mit dem Installationsprogramm. Ist sie
@@ -22,8 +22,9 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
 - **Lokaler Server:** nur an `127.0.0.1` gebunden, mit einem bei jedem Start neu erzeugten Schlüssel und Prüfung des
   `Host`-Kopfes. Webseiten im Browser können die App nicht fernsteuern.
 - **Befehle:** laufen nur im Projektordner. Eine Sperrliste verhindert bekannte gefährliche Befehle in jedem Modus; bei bekannten
-  riskanten Befehlen (z. B. `git push`, ganze Ordner löschen) fragt die App nach. Sie erkennt beides am Text des Befehls:
-  Verschleierte Befehle und Skripte erfasst sie nicht. Programme aus dem Projekt selbst laufen ohne
+  riskanten Befehlen (z. B. `git push`, ganze Ordner löschen) fragt die App nach. Sie erkennt beides am Text des
+  Befehls: Verschleierte Befehle und Skripte erfasst sie nicht. Ausnahme: Ein normales Hochladen, das dein Auftrag verlangt,
+  läuft bei „Alles ohne Nachfrage“ ohne Rückfrage, solange nichts nach Zugangsdaten aussieht. Programme aus dem Projekt selbst laufen ohne
   Rückfrage nur im Modus „Alles ohne Nachfrage“. Programme sucht die App nur im Suchpfad, nie im Projektordner.
   Eingaben in eine offene Konsole gelten als Befehle. Sieht eine Eingabe in ein anderes Programm wie ein riskanter Befehl
   aus, fragt die App ebenfalls.
@@ -44,6 +45,9 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
   bestanden sind; die Version im heruntergeladenen Archiv muss zum Release passen, sonst wird abgebrochen.
   Jedem Release liegt `SHA256SUMS.txt` bei; der Updater prüft damit jede Programmdatei und spielt nie eine ältere
   Version ein.
+- **Linux zum Testen (freiwillig):** Programme und Tests laufen in einem Container ohne Netz mit einer Kopie des Projekts.
+  Grenzen: [docs/LINUX.md](docs/LINUX.md).
+- **Plugins:** Die App lädt nur Plugins, die mit ihr ausgeliefert werden.
 - **Unterschrift:** Der Herausgeber unterschreibt jede Version auf seinem eigenen Rechner (Ed25519). Ab 0.30.56 prüft der
   Updater das mit dem öffentlichen Schlüssel in `kern/unterschrift.py` und installiert nur noch unterschriebene
   Versionen. Der private Schlüssel liegt weder im Repository noch bei GitHub.
@@ -64,7 +68,7 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
 - `--headless` schreibt den Zugang zur App in die Ausgabe. Leite sie nicht in Dateien, die andere lesen können.
 - Das Installationsprogramm ist **nicht digital signiert**. Windows SmartScreen warnt deshalb beim ersten Start.
 - Die Befehlsregeln schützen vor typischen Fehlgriffen eines Sprachmodells, sie sind **keine Sandbox**. Bei
-  fremden Projekten den Modus „Nur mit Nachfrage“ verwenden. Befehle, die du erlaubst, laufen mit deinen Rechten; ein
+  fremden Projekten den Modus „Vor Änderungen fragen“ verwenden. Befehle, die du erlaubst, laufen mit deinen Rechten; ein
   Programm kann dabei selbst git starten.
 - Lokale MCP-Server starten in einem eigenen Ordner. Schaltest du „Im Ordner dieses Projekts starten“ ein oder
   übernimmst du einen Server aus `.mcp.json`, können Programme aus diesem Projekt dabei ohne Rückfrage laufen.

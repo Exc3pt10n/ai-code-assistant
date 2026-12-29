@@ -1,7 +1,7 @@
 # Vergleich: AI Code Assistant, Claude Code, OpenAI Codex
 
-Stand: 22.12.2026, App-Version 0.27.0. Die Spalte „App“ ist im Code geprüft. Die anderen beiden stammen aus der offiziellen
-Dokumentation und wurden nicht selbst ausprobiert. Zeichen: ✅ vorhanden · 🟡 teilweise · ❌ fehlt · – dort nicht beschrieben
+Spalte „App“: Version 0.42.3 vom 29.12.2026, im Code geprüft. Spalten „Claude Code“ und „Codex“: Stand 22.12.2026, aus der offiziellen
+Dokumentation und nicht selbst ausprobiert. Beide können inzwischen mehr. Zeichen: ✅ vorhanden · 🟡 teilweise · ❌ fehlt · – dort nicht beschrieben
 gefunden (heißt nicht sicher „gibt es nicht“).
 
 ## Arbeiten im Projekt
@@ -11,7 +11,7 @@ gefunden (heißt nicht sicher „gibt es nicht“).
 | Lesen, suchen, ändern, Befehle, Tests | ✅ | ✅ | ✅ |
 | Plan zuerst, Aufgabenliste | ✅ | ✅ | ✅ |
 | Stufen für Erlaubnisse | ✅ 4 Stufen, Freigaben je Projekt | ✅ 6 Modi, einer davon mit automatischer Prüfung | ✅ dazu automatische Prüfung |
-| Abschottung durch das Betriebssystem | 🟡 „Schutz vor Versehen“ unter Windows (anfangs aus): Schreiben nur im Projekt | 🟡 macOS, Linux, WSL2, nicht Windows direkt | ✅ auch Windows |
+| Abschottung durch das Betriebssystem | 🟡 „Schutz vor Versehen“ unter Windows (anfangs aus): Schreiben nur im Projekt. Dazu ein freiwilliges Linux zum Testen im Container | 🟡 macOS, Linux, WSL2, nicht Windows direkt | ✅ auch Windows |
 | Laufenden Auftrag lenken | ✅ Hinweis während der Arbeit oder Warteschlange | ✅ | ✅ |
 | Helfer (Unteragenten) | 🟡 eigene Rollen, nur lesend, nacheinander | ✅ mehrere, eigene Rollen | ✅ parallel, eigene Rollen |
 | Projektregeln | ✅ `.aica`, AGENTS.md, CLAUDE.md, auch je Unterordner und Dateimuster | ✅ auch je Unterordner und Dateimuster | ✅ AGENTS.md |
@@ -20,7 +20,7 @@ gefunden (heißt nicht sicher „gibt es nicht“).
 | Skills (`SKILL.md`), vom Modell selbst gewählt | ✅ | ✅ | ✅ |
 | Befehle bei Ereignissen (Hooks) | ✅ nach Änderungen, vor Befehlen, bei Auftragsende | ✅ viele Ereignisse | ✅ viele Ereignisse |
 | Fremde Werkzeuge (MCP) | ✅ lokal und im Netz, mit Schlüssel oder Anmeldung | ✅ | ✅ auch über HTTP mit Anmeldung |
-| Plugins | ❌ | ✅ | ✅ |
+| Plugins | 🟡 fünf mitgelieferte Fachgebiete, keine fremden | ✅ | ✅ |
 
 ## Änderungen, Git und GitHub
 
@@ -33,15 +33,15 @@ gefunden (heißt nicht sicher „gibt es nicht“).
 | Eigener Zweig je Aufgabe | ✅ Zweig je Aufgabe, geplante Aufträge in eigener Kopie | ✅ über Worktrees | ✅ über Worktrees |
 | Aufräumen nach dem Zusammenführen | ✅ | 🟡 Worktree beim Beenden, Archivieren nach dem Pull-Request | ✅ alte Worktrees |
 | Pull-Request anlegen | ✅ | ✅ | 🟡 Cloud; in der App auf GitHub |
-| Pull-Request beobachten: rote Prüfungen und Kommentare beheben | ✅ solange die App offen ist | ✅ | – |
-| Code-Prüfung (`/review`) | ✅ mit Schweregraden und Sicherheitsprüfung | ✅ mit Schweregraden, Sicherheitsprüfung, Kommentare auf GitHub | ✅ |
+| Pull-Request beobachten: rote Prüfungen und Kommentare beheben | ✅ solange die App offen ist; Kommentare meldet sie, behebt sie aber nur auf Klick | ✅ | – |
+| Code-Prüfung (`/review`) | ✅ mit Schweregraden, Sicherheitsprüfung, Kommentare auf GitHub, auch für fremde Pull-Requests | ✅ mit Schweregraden, Sicherheitsprüfung, Kommentare auf GitHub | ✅ |
 
 ## Oberfläche und Automatik
 
 | Funktion | App | Claude Code | Codex |
 |---|---|---|---|
 | Desktop-App für Windows | ✅ | ✅ | ✅ |
-| Eingebauter Browser: Webseite starten, ansehen, prüfen | ✅ ansehen und bedienen, nur lokale Seiten | ✅ Desktop | ✅ App |
+| Eingebauter Browser: Webseite starten, ansehen, prüfen | ✅ ansehen und bedienen, auch in drei Breiten, nur lokale Seiten | ✅ Desktop | ✅ App |
 | Meldung, wenn ein Auftrag fertig ist | ✅ | ✅ | – |
 | Mehrere Aufträge gleichzeitig | ❌ nacheinander | ✅ | ✅ |
 | Geplante Aufträge | ✅ solange die App offen ist | ✅ | ✅ |
@@ -59,11 +59,16 @@ Die gelesenen Seiten beschreiben Vergleichbares nicht oder nur in Teilen:
 - **ABAP und SQL:** ABAP-Unit ohne SAP-System, SQL-Dialekte angenähert ausführen, Datenbank nur lesend abfragen.
 - **Umbenennen und Verschieben ohne Modell**, Text aus Bildern lesen, Suche nach Zugangsdaten vor dem Hochladen.
 
+Seit dem Vergleich dazugekommen und **nicht** mit den anderen beiden verglichen: `/impact`, alt gegen neu nach einem Umbau,
+Geschäftsregeln aus Excel, Aussagekraft der Tests, Aufgaben aus der eigenen Git-Historie, Prüfläufe in echtem ioBroker und
+WordPress, Issues lösen, Nachschlagen von Namen in Bibliotheken.
+
 ## Bewusst nicht geplant
 
 - **Cloud-Sitzungen, Handy, Slack:** brauchen einen Server und widersprechen „läuft auf deinem Rechner“.
 - **Mehrere große Modelle gleichzeitig:** passen auf übliche Grafikkarten nicht. Aufträge laufen nacheinander.
-- **Eigener Plugin-Marktplatz:** Skills und MCP decken den Nutzen ab.
+- **Fremde Plugins laden:** Ein Plugin hat alle Rechte der App. Darum gibt es nur geprüfte, die mit ihr ausgeliefert werden.
+  Wer eines beitragen möchte, findet den Weg in [PLUGINS.md](PLUGINS.md). Für eigene Anpassungen gibt es Skills und MCP.
 
 ## Quellen
 

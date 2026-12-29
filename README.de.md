@@ -37,7 +37,7 @@ Du beschreibst die Aufgabe. Die App liest den Code, ändert Dateien, führt die 
 ## Du entscheidest, was passiert
 
 Vier Stufen, umschaltbar direkt am Eingabefeld: nur lesen, vor Änderungen fragen, Dateien ändern oder alles ohne Nachfrage.
-Besonders gefährliche Befehle, die die App erkennt, führt sie nie aus, und riskante fragt sie immer nach.
+Besonders gefährliche Befehle, die die App erkennt, führt sie nie aus. Vor riskanten fragt sie nach.
 
 <div align="center">
 <picture>
@@ -73,13 +73,15 @@ Automatische Prüfungen, die das Modell nicht sieht, bewerten das Ergebnis.
 
 | Bereich | Was es kann |
 |---|---|
-| 🐙 **Git und GitHub** | Eigener Zweig je Aufgabe, Pull-Requests anlegen und beobachten |
-| 🔍 **Prüfen** | `/review` für Änderungen, `/security` für Sicherheitslücken |
+| 🐙 **Git und GitHub** | Eigener Zweig je Aufgabe, Pull-Requests anlegen und beobachten, Issues lösen mit `/issue` |
+| 🔍 **Prüfen** | `/review` für Änderungen und Pull-Requests, `/security` für Sicherheitslücken |
 | 🔗 **Auswirkungen** | `/impact getUser` zeigt ohne Modell, was an einer Funktion hängt |
 | 🌙 **Geplante Aufträge** | Regelmäßig oder nachts, auf einem eigenen Zweig |
 | 🖼️ **Bilder und Dateien** | Screenshots, Logs und Code in den Chat ziehen |
 | 📊 **Excel** | `/excel` erklärt Formeln und Makros als Regeln oder schreibt sie als Python |
 | 🏢 **SAP** | ABAP-Unit ohne SAP-System, SQLScript angenähert, Nachschlagen von SAP-Namen |
+| 🧰 **Weitere Fachgebiete** | Mitgelieferte Plugins für ioBroker-Adapter, WordPress, HTML/CSS und Office-Add-ins (VSTO) |
+| 🐧 **Linux zum Testen** | Probiert Programme in einem abgeschotteten Container aus statt auf deinem PC (freiwillig) |
 | 🧩 **Erweiterbar** | Skills, MCP-Server, eigene Helfer-Rollen, `AGENTS.md` und `CLAUDE.md` |
 | ⌨️ **Ohne Oberfläche** | `aica.cmd -p "Auftrag"` für Skripte |
 
