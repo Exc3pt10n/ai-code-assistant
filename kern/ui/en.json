@@ -1975,5 +1975,11 @@
  "AI Code Assistant wird aktualisiert …": "Updating AI Code Assistant …",
  "Die Installation dauert etwa eine Minute. Danach öffnet sich das neue Fenster. Dieses Fenster kann geschlossen werden.": "The installation takes about a minute. Then the new window opens. You can close this window.",
  "Version <b>{0}</b> braucht {1}. Das bringt nur das Installationsprogramm mit. AI Code Assistant lädt es, beendet sich und startet danach neu. Einstellungen und Chats bleiben.": "Version <b>{0}</b> needs {1}. Only the installer brings that along. AI Code Assistant downloads it, closes and then starts again. Settings and chats stay.",
+ "{0} auf {1}": "{0} to {1}",
+ "auf {0}": "to {0}",
+ "<b>{0} Neuere Fassungen</b>": "<b>{0} Newer versions</b>",
+ "Diese Werkzeuge hat AI Code Assistant selbst geladen. Die alte Fassung bleibt, bis die neue geprüft ist und startet. Was du selbst installiert hast, bleibt unberührt.": "AI Code Assistant downloaded these tools itself. The old version stays until the new one is checked and starts. Anything you installed yourself is never touched.",
+ "Erneuern": "Renew",
+ "Nicht geprüft, keine Antwort vom Hersteller: {0}.": "Not checked, no answer from the publisher: {0}.",
  "<b>Installiert:</b> Version {0}{1}": "<b>Installed:</b> version {0}{1}"
 }

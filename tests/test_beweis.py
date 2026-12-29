@@ -286,7 +286,9 @@ def test_background_run_and_stop(tmp_path):
     def emit(e):
         ev.append(e)
         if e["status"] != "läuft":
+            offen.append(h.laeuft())
             fertig.set()
+    offen = []
     h = beweis.Hintergrund(emit)
     v = machen(tmp_path, {"preis.py": ALT}, {"preis.py": NEU, "test_preis.py": GUTE_TESTS})
     h.merken("t1", v)
@@ -294,6 +296,7 @@ def test_background_run_and_stop(tmp_path):
         h.starten("anderer")
     h.starten("t1")
     assert fertig.wait(60)
+    assert offen == [False]                                 # mit der Meldung ist sie zu Ende: die nächste darf sofort beginnen
     assert [e["status"] for e in ev][0] == "läuft" and ev[-1]["vorher"]["rot"] == 2 and ev[-1]["turn"] == "t1"
     befund = h.letzter(["preis.py"])
     assert befund and not h.letzter(["preis.py", "fremd.py"]) and not h.letzter([])

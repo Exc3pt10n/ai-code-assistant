@@ -5,6 +5,10 @@ App sie nach Zustimmung in `<Datenordner>/werkzeuge/` – ohne Administratorrech
 wird gegen die Prüfsumme des Herstellers geprüft. `activate()` setzt die Ordner vorne in den Suchpfad dieses
 Prozesses; alle Prüfungen (`shutil.which`) und gestarteten Befehle finden die Werkzeuge damit sofort.
 Vorhandene Installationen des Systems haben Vorrang: Was schon gefunden wird, wird nicht geladen.
+
+Zu jedem geladenen Werkzeug merkt sich die App die Fassung (`fassungen.json`). `veraltet()` nennt die, zu denen es neuere gibt,
+`erneuern()` tauscht eine auf Klick aus: Die alte liegt so lange daneben, bis die neue startet. Beides betrifft nur Ordner in
+`<Datenordner>/werkzeuge/`, nie ein Werkzeug, das der Nutzer selbst installiert hat.
 """
 from __future__ import annotations
 
@@ -343,11 +347,11 @@ def install_npm(log, progress) -> str:
     return sprache.t("Sprachserver und abaplint")
 
 
-def php_source(index: dict) -> tuple[str, str, str]:
-    """(Version, Dateiname, sha256) der neuesten PHP-Version (NTS, x64)."""
+def php_source(index: dict, reihe: str = "") -> tuple[str, str, str]:
+    """(Version, Dateiname, sha256) der neuesten PHP-Version (NTS, x64). reihe: möglichst in derselben bleiben, etwa „8.4“."""
     def key(v):
         return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
-    for minor in sorted(index, key=key, reverse=True):
+    for minor in sorted(index, key=lambda v: (v == reihe, key(v)), reverse=True):
         rel = index[minor]
         for k, v in rel.items():
             if isinstance(v, dict) and k.startswith("nts-") and k.endswith("-x64") and v.get("zip"):
@@ -370,8 +374,8 @@ def php_ini(dest: Path) -> None:
     (dest / "php.ini").write_text(text, encoding="utf-8")
 
 
-def install_php(log, progress) -> str:
-    ver, fname, sha = php_source(json.loads(_get(PHP_INDEX)))
+def install_php(log, progress, reihe: str = "") -> str:
+    ver, fname, sha = php_source(json.loads(_get(PHP_INDEX)), reihe)
     if not sha:
         raise ToolError(sprache.t("windows.php.net nennt keine Prüfsumme – abgebrochen."))
     log(sprache.t("Lade PHP {0} …", ver))
@@ -389,16 +393,16 @@ def install_php(log, progress) -> str:
     return f"PHP {ver}"
 
 
-def python_version(versions: list[str]) -> str:
-    """Neueste stabile 3.x-Version aus dem NuGet-Verzeichnis."""
-    stable = [v for v in versions if re.fullmatch(r"3\.\d+\.\d+", v)]
+def python_version(versions: list[str], reihe: str = "") -> str:
+    """Neueste stabile 3.x-Version aus dem NuGet-Verzeichnis, mit reihe (etwa „3.14“) nur aus dieser."""
+    stable = [v for v in versions if re.fullmatch(r"3\.\d+\.\d+", v) and (not reihe or v.startswith(reihe + "."))]
     if not stable:
         raise ToolError(sprache.t("Keine stabile Python-Version auf nuget.org gefunden."))
     return max(stable, key=lambda v: tuple(int(x) for x in v.split(".")))
 
 
-def install_python(log, progress) -> str:
-    ver = python_version(json.loads(_get(PYTHON_INDEX)).get("versions") or [])
+def install_python(log, progress, reihe: str = "") -> str:
+    ver = python_version(json.loads(_get(PYTHON_INDEX)).get("versions") or [], reihe)
     reg = json.loads(_get(PYTHON_REG.format(v=ver)))
     entry = json.loads(_get(reg["catalogEntry"]))
     sha = entry.get("packageHash") if (entry.get("packageHashAlgorithm") or "").upper() == "SHA512" else None
@@ -445,13 +449,13 @@ def install_git(log, progress) -> str:
     return f"Git {ver}"
 
 
-def dotnet_channel(index: dict) -> str:
-    """Adresse der Versionsliste zur neuesten unterstützten LTS-Fassung."""
+def dotnet_channel(index: dict, reihe: str = "") -> str:
+    """Adresse der Versionsliste zur neuesten unterstützten LTS-Fassung. reihe: möglichst in derselben bleiben, etwa „8.0“."""
     lts = [r for r in index.get("releases-index") or []
            if r.get("release-type") == "lts" and r.get("support-phase") in ("active", "maintenance")]
     if not lts:
         raise ToolError(sprache.t("Keine passende .NET-Version gefunden."))
-    return max(lts, key=lambda r: [int(x) for x in re.findall(r"\d+", r["channel-version"])])["releases.json"]
+    return max(lts, key=lambda r: (r["channel-version"] == reihe, [int(x) for x in re.findall(r"\d+", r["channel-version"])]))["releases.json"]
 
 
 def dotnet_source(releases: dict, rid: str) -> tuple[str, str, str]:
@@ -467,11 +471,11 @@ def dotnet_source(releases: dict, rid: str) -> tuple[str, str, str]:
     raise ToolError(sprache.t("Kein .NET SDK mit Prüfsumme für dieses System ({0}) gefunden.", rid))
 
 
-def install_dotnet(log, progress) -> str:
+def install_dotnet(log, progress, reihe: str = "") -> str:
     machine = os.environ.get("PROCESSOR_ARCHITECTURE", "") if WIN else os.uname().machine
     system = "win" if WIN else "osx" if sys.platform == "darwin" else "linux"
     rid = f"{system}-{'arm64' if machine.lower() in ('arm64', 'aarch64') else 'x64'}"
-    ver, url, sha = dotnet_source(json.loads(_get(dotnet_channel(json.loads(_get(DOTNET_INDEX))))), rid)
+    ver, url, sha = dotnet_source(json.loads(_get(dotnet_channel(json.loads(_get(DOTNET_INDEX)), reihe))), rid)
     log(sprache.t("Lade das .NET SDK {0} …", ver))
     f = download(url, None, progress, sha512_b64=sha)
     dest = base() / "dotnet"
@@ -521,8 +525,228 @@ ORDER = [c[0] for c in COMPONENTS]
 NEEDS = {"sprachserver": "node", "csharp-ls": "dotnet"}
 
 
-def install(ids: list[str], log=print, progress=None) -> list[dict]:
-    """Bausteine der Reihe nach einrichten. Ein Fehler hält die anderen nicht auf (außer abhängige)."""
+# --------------------------------------------------------------------------------------------- Fassungen und Erneuern
+ORDNER = {"node": "node", "sprachserver": "npm", "python": "python", "php": "php", "git": "git", "dotnet": "dotnet",
+          "csharp-ls": "dotnet-tools"}
+# Eigene Skripte und Pakete des Nutzers überleben nur innerhalb derselben Reihe (3.14, 8.4 …)
+MIT_REIHE = ("python", "php", "dotnet")
+VERSUCHT = ":versucht"
+FERTIG = "abgeloest"                            # Datei in einer alten Fassung, die sich noch nicht umbenennen ließ
+
+
+def _plugin_bausteine() -> dict:
+    from . import plugins
+    return {b.id: b for b in plugins.bausteine() if b.ordner and b.fassung}
+
+
+def _ordner(cid: str) -> Path:
+    b = _plugin_bausteine().get(cid)
+    return base() / (b.ordner if b else ORDNER[cid])
+
+
+def _gemerkt() -> dict[str, str]:
+    try:
+        d = json.loads((base() / "fassungen.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
+
+
+def _fest(cid: str) -> str:
+    """Fassung, die der Code vorgibt; "" bei Werkzeugen, von denen immer die neueste geladen wird."""
+    if cid == "sprachserver":
+        return " ".join(NPM_PACKAGES)
+    if cid == "csharp-ls":
+        return CSHARP_LS
+    b = _plugin_bausteine().get(cid)
+    return b.fassung if b else ""
+
+
+def merken(cid: str, text: str = "") -> None:
+    m = re.search(r"\d+(?:\.\d+)+(?:\.windows\.\d+)?", text)
+    da, fest = m[0] if m else "", _fest(cid)
+    neu = {cid: da if cid == "csharp-ls" and da else fest or da}
+    if fest and neu[cid] != fest:               # verträgt sich nicht mit dem .NET SDK, es kam eine ältere: nicht immer wieder anbieten
+        neu[cid + VERSUCHT] = fest
+    if neu[cid]:
+        from .config import privat_schreiben
+        privat_schreiben(base() / "fassungen.json", json.dumps({**_gemerkt(), **neu}, indent=1))
+
+
+def _reihe(cid: str, version: str) -> dict:
+    return {"reihe": ".".join(version.split(".")[:2])} if cid in MIT_REIHE and version else {}
+
+
+def _neueste(cid: str, version: str) -> str:
+    """Neueste Fassung, auf die `erneuern` wechseln würde. Fragt bei Bedarf den Hersteller."""
+    if fest := _fest(cid):
+        return fest
+    reihe = _reihe(cid, version).get("reihe", "")
+    if cid == "node":
+        v = node_source()[0]
+    elif cid == "php":
+        v = php_source(json.loads(_get(PHP_INDEX)), reihe)[0]
+    elif cid == "python":
+        v = python_version(json.loads(_get(PYTHON_INDEX)).get("versions") or [], reihe)
+    elif cid == "git":
+        v = git_source(json.loads(_get(GIT_RELEASE)))[0]
+    else:
+        v = json.loads(_get(dotnet_channel(json.loads(_get(DOTNET_INDEX)), reihe)))["latest-sdk"]
+    return v.lstrip("v")
+
+
+def _nr(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v))
+
+
+def veraltet() -> dict:
+    """{"alt": [{id, label, mb, version, neu}], "offen": [Namen, die sich nicht prüfen ließen]}. Nur von der App geladene
+    Werkzeuge. version ist leer, wenn sie aus einer App-Version stammen, die sich das noch nicht gemerkt hat."""
+    gemerkt, alt, offen = _gemerkt(), [], []
+    alle = [(c, sprache.t(label), mb) for c, label, mb, _ in COMPONENTS]
+    alle += [(b.id, sprache.t(b.name), b.mb) for b in _plugin_bausteine().values()]
+    for cid, label, mb in alle:
+        if not _ordner(cid).is_dir():
+            continue
+        jetzt = gemerkt.get(cid, "")
+        try:
+            neu = _neueste(cid, jetzt)
+        except (ToolError, OSError, ValueError, KeyError, StopIteration):
+            offen.append(label)
+            continue
+        if neu not in (jetzt, gemerkt.get(cid + VERSUCHT)) and (_fest(cid) or _nr(neu) > _nr(jetzt)):
+            kurz = cid != "sprachserver"                # dort stünden fünf Pakete
+            alt.append({"id": cid, "label": label, "mb": mb, "version": jetzt if kurz else "", "neu": neu if kurz else ""})
+    return {"alt": alt, "offen": offen}
+
+
+def _programme(cid: str) -> list[list[str]]:
+    d, ext, cmd = _dirs(), ".exe" if WIN else "", ".cmd" if WIN else ""
+    return {"node": [[str(d["node"] / f"node{ext}"), "--version"]],
+            "sprachserver": [[str(d["npm"] / f"{p}{cmd}"), "--version"] for p in ("pyright", "typescript-language-server", "abaplint")],
+            "python": [[str(d["python"] / "python.exe"), "-c", "import ssl, sqlite3, pip"]],
+            "php": [[str(d["php"] / "php.exe"), "-v"]],
+            "git": [[str(d["git"] / "git.exe"), "--version"]],
+            "dotnet": [[str(d["dotnet"] / f"dotnet{ext}"), "--version"]],
+            "csharp-ls": [[str(d["dotnet-tools"] / f"csharp-ls{ext}"), "--version"]]}.get(cid, [])
+
+
+def _startet(cid: str) -> None:
+    for befehl in _programme(cid):
+        r = _run(befehl, timeout=120)
+        if r.returncode != 0:
+            raise ToolError(sprache.t("Die neue Fassung startet nicht: {0}", (r.stderr or r.stdout).strip()[-300:] or Path(befehl[0]).name))
+    b = _plugin_bausteine().get(cid)
+    if b and not b.da():
+        raise ToolError(sprache.t("Die neue Fassung startet nicht: {0}", b.name))
+
+
+def _eigenes(cid: str, alt: Path, neu: Path) -> None:
+    """Was der Nutzer oder das Modell in der alten Fassung ergänzt hat: Pakete für Python kommen mit, bei Node.js bleibt die alte."""
+    if cid == "python":
+        for teil in ("Lib/site-packages", "Scripts"):
+            quelle, ziel = alt / "tools" / teil, neu / "tools" / teil
+            for p in quelle.iterdir() if quelle.is_dir() else ():
+                if not (ziel / p.name).exists() and not re.match(r"(?i)pip([-.\d]|$)", p.name):
+                    (shutil.copytree if p.is_dir() else shutil.copy2)(p, ziel / p.name)
+    if cid == "node":
+        def pakete(d: Path) -> set[str]:
+            m = d / "node_modules" if WIN else d / "lib" / "node_modules"
+            return {p.name for p in m.iterdir()} if m.is_dir() else set()
+        if mehr := pakete(alt) - pakete(neu) - {"corepack", "npm"}:
+            raise ToolError(sprache.t("In diesem Node.js liegen selbst installierte Pakete ({0}). Es bleibt, wie es ist.", ", ".join(sorted(mehr)[:5])))
+
+
+def _tauschen(von: Path, nach: Path) -> None:
+    """Umbenennen; unter Windows geht das erst, wenn kein Programm mehr in dem Ordner arbeitet."""
+    for i in range(10):
+        try:
+            von.rename(nach)
+            return
+        except OSError:
+            if i == 9:
+                raise
+            time.sleep(0.3)
+
+
+def _loeschen(weg: Path) -> None:
+    """Abgelöste Fassung löschen. Läuft noch ein Programm daraus, bleibt sie ganz, bis die App wieder startet: Windows sperrt nur
+    das Programm selbst, den Rest nähme man ihm im Betrieb weg."""
+    try:
+        for exe in weg.rglob("*.exe"):
+            with exe.open("r+b"):               # geht bei einem laufenden Programm nicht
+                pass
+    except OSError:
+        return
+    shutil.rmtree(weg, ignore_errors=True)
+
+
+def _abloesen(alt: Path) -> None:
+    """Die neue Fassung ist geprüft: Die alte heißt ab jetzt .weg, denn .alt steht für ein Erneuern, das nicht fertig wurde."""
+    weg = next(w for i in range(1000) if not (w := alt.with_suffix(f".{i}.weg")).exists())
+    try:
+        _tauschen(alt, weg)
+    except OSError:
+        (alt / FERTIG).touch()                  # sonst käme sie beim nächsten Start zurück
+        return
+    _loeschen(weg)
+
+
+def aufraeumen() -> None:
+    """Beim Start: Brach ein Erneuern mittendrin ab, kommt die alte Fassung zurück. Reste verschwinden."""
+    if not base().is_dir():
+        return
+    for p in base().glob("*.weg"):
+        _loeschen(p)
+    for alt in base().glob("*.alt"):
+        try:
+            if (alt / FERTIG).exists():
+                _abloesen(alt)
+                continue
+            shutil.rmtree(alt.with_suffix(""), ignore_errors=True)
+            _tauschen(alt, alt.with_suffix(""))
+        except OSError:
+            continue
+
+
+def erneuern(cid: str, log=print, progress=None) -> str:
+    """Neue Fassung laden und prüfen. Die alte verschwindet erst, wenn die neue startet; bei jedem Fehler kommt sie zurück."""
+    ziel = _ordner(cid)
+    alt = ziel.with_name(ziel.name + ".alt")
+    if not ziel.is_dir():
+        raise ToolError(sprache.t("Dieses Werkzeug hat die App nicht selbst geladen."))
+    from . import sprachserver
+    sprachserver.close_all()                    # die laufen womöglich aus genau diesem Ordner
+    try:
+        if (alt / FERTIG).exists():
+            _abloesen(alt)
+        _tauschen(ziel, alt)
+    except OSError:
+        raise ToolError(sprache.t("Das Werkzeug wird gerade benutzt. Beende laufende Programme und MCP-Server und versuche es noch einmal.")) from None
+    try:
+        if b := _plugin_bausteine().get(cid):
+            ok, text = b.laden(log)
+            if not ok:
+                raise ToolError(text)
+        else:
+            text = INSTALLERS[cid](log, progress, **_reihe(cid, _gemerkt().get(cid, "")))
+        _eigenes(cid, alt, ziel)
+        _startet(cid)
+    except BaseException:
+        if alt.is_dir():                        # sonst hat ein zweites Fenster der App sie schon zurückgeholt
+            shutil.rmtree(ziel, ignore_errors=True)
+            _tauschen(alt, ziel)
+        raise
+    merken(cid, text)
+    try:
+        _abloesen(alt)
+    except OSError as e:
+        log(str(e))
+    return text
+
+
+def install(ids: list[str], log=print, progress=None, neu: bool = False) -> list[dict]:
+    """Bausteine der Reihe nach einrichten, mit neu: erneuern. Ein Fehler hält die anderen nicht auf (außer abhängige)."""
     base().mkdir(parents=True, exist_ok=True)
     from . import plugins
     vom_plugin = {b.id: b for b in plugins.bausteine()}
@@ -533,13 +757,15 @@ def install(ids: list[str], log=print, progress=None) -> list[dict]:
             if progress:
                 progress(cid, (i + max(0.0, min(1.0, x))) / len(todo))
         prog(0)
-        if (vom_plugin[cid].braucht if cid in vom_plugin else NEEDS.get(cid)) in failed:
+        if not neu and (vom_plugin[cid].braucht if cid in vom_plugin else NEEDS.get(cid)) in failed:
             results.append({"id": cid, "ok": False, "text": sprache.t("übersprungen – Voraussetzung fehlt")})
             failed.add(cid)
             continue
         t0 = time.time()
         try:
-            if cid.startswith(NACHSCHLAGEN):
+            if neu:
+                text = erneuern(cid, log, prog)
+            elif cid.startswith(NACHSCHLAGEN):
                 from . import nachschlagen
                 text = nachschlagen.laden(cid.removeprefix(NACHSCHLAGEN).split(","), log, prog)
             elif cid in vom_plugin:
@@ -549,6 +775,8 @@ def install(ids: list[str], log=print, progress=None) -> list[dict]:
             else:
                 text = INSTALLERS[cid](log, prog)
             activate()
+            if not neu and not cid.startswith(NACHSCHLAGEN):
+                merken(cid, text)
             results.append({"id": cid, "ok": True, "text": text, "s": round(time.time() - t0)})
         except (ToolError, OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError,
                 zipfile.BadZipFile, tarfile.TarError, json.JSONDecodeError) as e:

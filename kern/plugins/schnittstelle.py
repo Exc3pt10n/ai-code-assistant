@@ -89,6 +89,8 @@ class Baustein:
     braucht: str                            # Baustein der App, der vorher da sein muss, z. B. „node“
     da: Callable                            # () → bool
     laden: Callable                         # laden(log) → (gelungen, übersetzte Meldung)
+    ordner: str = ""                        # Unterordner im Werkzeugordner und feste Fassung: Damit zeigt die App ältere an
+    fassung: str = ""                       # und kann sie auf Klick erneuern
 
 
 @dataclass(frozen=True)
