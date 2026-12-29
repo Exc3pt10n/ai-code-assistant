@@ -530,6 +530,7 @@ ORDNER = {"node": "node", "sprachserver": "npm", "python": "python", "php": "php
           "csharp-ls": "dotnet-tools"}
 # Eigene Skripte und Pakete des Nutzers überleben nur innerhalb derselben Reihe (3.14, 8.4 …)
 MIT_REIHE = ("python", "php", "dotnet")
+VERSUCHT = ":versucht"
 FERTIG = "abgeloest"                            # Datei in einer alten Fassung, die sich noch nicht umbenennen ließ
 
 
@@ -563,10 +564,13 @@ def _fest(cid: str) -> str:
 
 def merken(cid: str, text: str = "") -> None:
     m = re.search(r"\d+(?:\.\d+)+(?:\.windows\.\d+)?", text)
-    neu = _fest(cid) or (m[0] if m else "")
-    if neu:
+    da, fest = m[0] if m else "", _fest(cid)
+    neu = {cid: da if cid == "csharp-ls" and da else fest or da}
+    if fest and neu[cid] != fest:               # verträgt sich nicht mit dem .NET SDK, es kam eine ältere: nicht immer wieder anbieten
+        neu[cid + VERSUCHT] = fest
+    if neu[cid]:
         from .config import privat_schreiben
-        privat_schreiben(base() / "fassungen.json", json.dumps({**_gemerkt(), cid: neu}, indent=1))
+        privat_schreiben(base() / "fassungen.json", json.dumps({**_gemerkt(), **neu}, indent=1))
 
 
 def _reihe(cid: str, version: str) -> dict:
@@ -610,7 +614,7 @@ def veraltet() -> dict:
         except (ToolError, OSError, ValueError, KeyError, StopIteration):
             offen.append(label)
             continue
-        if jetzt != neu and (_fest(cid) or _nr(neu) > _nr(jetzt)):
+        if neu not in (jetzt, gemerkt.get(cid + VERSUCHT)) and (_fest(cid) or _nr(neu) > _nr(jetzt)):
             kurz = cid != "sprachserver"                # dort stünden fünf Pakete
             alt.append({"id": cid, "label": label, "mb": mb, "version": jetzt if kurz else "", "neu": neu if kurz else ""})
     return {"alt": alt, "offen": offen}

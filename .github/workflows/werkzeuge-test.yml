@@ -85,7 +85,7 @@ jobs:
           d = w.veraltet()
           assert d == {"alt": [], "offen": []}, d
           # so, als wären sie älter: gleiche Reihe, erste Fassung
-          alt = {k: v if k in ("sprachserver", "csharp-ls", "abapunit") else ".".join(v.split(".")[:2]) + ".0" for k, v in w._gemerkt().items()}
+          alt = {k: v if k in ("sprachserver", "csharp-ls", "abapunit") else ".".join(v.split(".")[:2]) + ".0" for k, v in w._gemerkt().items() if ":" not in k}
           alt.update({"csharp-ls": "0.1.0", "abapunit": "1.0.0", "sprachserver": "alt", "node": "18.0.0", "git": "2.1.0"})
           (w.base() / "fassungen.json").write_text(json.dumps(alt))
           ids = [x["id"] for x in w.veraltet()["alt"]]
@@ -114,6 +114,9 @@ jobs:
           res = w.install([*dict.fromkeys([*ids, "python"])], neu=True)
           for x in res: print("ERNEUERT", json.dumps(x, ensure_ascii=False))
           assert all(x["ok"] for x in res)
+          cs = subprocess.run([str(w.base() / "dotnet-tools/csharp-ls.exe"), "--version"], capture_output=True, text=True).stdout
+          print("GEMERKT", w._gemerkt(), cs)
+          assert w._gemerkt()["csharp-ls"] in cs
           assert w.veraltet() == {"alt": [], "offen": []}, w.veraltet()
           assert not [p.name for p in w.base().iterdir() if p.suffix in (".alt", ".weg", ".neu")]
           subprocess.run([str(w.base() / "python/tools/python.exe"), "-c", "import colorama"], check=True)

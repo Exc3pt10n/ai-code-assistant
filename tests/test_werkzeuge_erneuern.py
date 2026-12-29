@@ -77,6 +77,16 @@ def test_ohne_internet_nichts_behaupten(b, monkeypatch):
     assert w.veraltet() == {"alt": [], "offen": ["Node.js"]}
 
 
+def test_ausgewichen_merkt_sich_die_echte_fassung(b, monkeypatch):
+    """csharp-ls: Verträgt sich die neueste nicht mit dem .NET SDK, lädt die App eine ältere."""
+    p = _da(b, "csharp-ls", "C#-Sprachserver 0.1.0")
+    _lader(monkeypatch, "csharp-ls", "C#-Sprachserver 0.2.0")
+    assert w.install(["csharp-ls"], log=lambda m: None, neu=True)[0]["ok"] and p.is_dir()
+    assert w._gemerkt()["csharp-ls"] == "0.2.0" and w.veraltet()["alt"] == []
+    monkeypatch.setattr(w, "CSHARP_LS", "99.0.0")                # erst eine neue Vorgabe wird wieder angeboten
+    assert [(x["version"], x["neu"]) for x in w.veraltet()["alt"]] == [("0.2.0", "99.0.0")]
+
+
 def test_in_derselben_reihe_bleiben():
     assert w.python_version(["3.13.9", "3.14.1", "3.14.12", "3.15.0"], "3.14") == "3.14.12"
     def php(v):
