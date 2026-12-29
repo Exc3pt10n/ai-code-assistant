@@ -1321,6 +1321,7 @@
  "Repository '{0}' nicht gefunden. Mit github_repos auflisten.": "Repository '{0}' not found. List them with github_repos.",
  "nach {0}": "to {0}",
  "erst committen": "commit first",
+ "nicht geöffnet – {0} geänderte Dateien ohne Commit": "not opened – {0} changed files without a commit",
  "{0} hochgeladen": "{0} uploaded",
  "(keine Antwort)": "(no answer)",
  "git pull fehlgeschlagen: ": "git pull failed: ",

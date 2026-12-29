@@ -1121,6 +1121,10 @@ function ghStatus() {
   return st;
 }
 
+// Dateien ohne Commit und Commits, die GitHub noch nicht hat, sind zweierlei: nie zusammenzählen
+const ghOffen = (st) => [st.changed ? T`${st.changed} Datei${st.changed === 1 ? "" : "en"} ohne Commit` : "",
+  st.ahead ? T`↑ ${st.ahead} Commit${st.ahead === 1 ? "" : "s"} nicht hochgeladen` : ""].filter(Boolean);
+
 function renderGhChip() {
   const st = ghStatus();
   const seg = $("projectGh"), real = !!(S.project && !S.project.free);
@@ -1130,10 +1134,11 @@ function renderGhChip() {
   // Zweiter Teil der Projekt-Anzeige: liegt der Ordner auch auf GitHub?
   seg.innerHTML = st.remote ? `${ic("repo")}<span>${esc(st.repo || "GitHub")}</span>` : T`<span class="muted">nicht auf GitHub</span>`;
   seg.classList.toggle("linked", !!st.remote);
-  if (st.remote && st.toUpload) parts.push(`↑${st.toUpload}`);
+  if (st.remote && st.changed) parts.push(`±${st.changed}`);
+  if (st.remote && st.ahead) parts.push(`↑${st.ahead}`);
   if (st.remote && st.behind) parts.push(`↓${st.behind}`);
   badge.hidden = !parts.length; badge.textContent = parts.join(" ");
-  $("projectGhBtn").title = !st.remote ? T("Dieses Projekt liegt nur auf diesem PC. Klicken für Details und GitHub.") : T`GitHub: ${st.repo || st.remote} · ${st.toUpload ? st.toUpload + T(" Änderung(en) noch nicht hochgeladen") : T("alles hochgeladen")}${st.behind ? T` · ${st.behind} neue(r) Stand/Stände auf GitHub` : ""}\nKlicken für Details`;
+  $("projectGhBtn").title = !st.remote ? T("Dieses Projekt liegt nur auf diesem PC. Klicken für Details und GitHub.") : T`GitHub: ${st.repo || st.remote} · ${ghOffen(st).join(" · ") || T("alles hochgeladen")}${st.behind ? T` · ${st.behind} neue(r) Stand/Stände auf GitHub` : ""}\nKlicken für Details`;
 }
 
 function ghProjectHtml(st, checking) {
@@ -2947,6 +2952,7 @@ function renderEmpty() {
 
 function clearChat() {
   turns.clear();
+  beoWartend = [];
   $("messages").innerHTML = "";
   stayAtEnd = true;
 }
@@ -2985,7 +2991,9 @@ function setBusy(b, fest) {
   if (lesen && !fest) return;               // der gelesene Verlauf sagt nichts über den laufenden Auftrag
   if (b && !busy) busySince = Date.now();
   if (!b && busy) cloudNutzung.nachAuftrag();
+  const fertig = busy && !b;
   busy = b;
+  if (fertig) beoNachholen();
   frageZustand();
   const btn = $("sendBtn"), stopp = b && !lesen;
   btn.classList.toggle("stop", stopp);
@@ -3386,6 +3394,7 @@ function handle(ev) {
         if (CHANGE_TOOLS_UI.test(tool) || (tw.aendert && tw.aendert.has(ev.step))) { if (ev.ok) tw.changed.add(label); }      // abgelehnt: nichts geändert
         else if (tool === "run_command") tw.cmds += 1;
         else if (READ_TOOLS.test(tool)) tw.read.add(label);
+        gitStandNachholen(tool);
       }
       const content = ev.diff || ev.detail;
       if (content) {
@@ -5187,6 +5196,14 @@ async function openSession(id) {
   }
 }
 
+// Während eines Auftrags fragt die Oberfläche den Stand sonst nicht ab: nach Git-Schritten und Befehlen nachholen
+let gitTimer = 0;
+function gitStandNachholen(tool) {
+  if (!busy || lesen || !/^(git_commit|git_branch|create_pull_request|run_command)$/.test(tool || "")) return;
+  clearTimeout(gitTimer);
+  gitTimer = setTimeout(onSessionsEvent, 1500);
+}
+
 let sessionsTimer = 0;
 function onSessionsEvent() {
   clearTimeout(sessionsTimer);
@@ -6065,7 +6082,7 @@ function envGhHtml() {
   const st = ghStatus();
   if (!st.connected) return T`<button class="btn small" data-gh>GitHub verbinden</button>`;
   if (!st.remote) return T`nicht veröffentlicht<div><button class="btn small" data-gh>${ic("upload")} Veröffentlichen …</button></div>`;
-  const state = [st.toUpload ? T`<span class="warn">↑ ${st.toUpload} nicht hochgeladen</span>` : "", st.behind ? T`<span class="warn">↓ ${st.behind} neu</span>` : ""]
+  const state = [...ghOffen(st).map((x) => `<span class="warn">${x}</span>`), st.behind ? T`<span class="warn">↓ ${st.behind} neu</span>` : ""]
     .filter(Boolean).join(" · ") || T`<span class="ok">aktuell</span>`;
   const pr = prNow();
   return `${st.url ? `<a href="#" data-url="${esc(st.url)}">${esc(st.repo).replace("/", "/<wbr>")}</a>` : esc(st.remote)}<br>${state}${pr
