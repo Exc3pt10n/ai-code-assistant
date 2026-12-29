@@ -496,6 +496,7 @@ def test_damaged_file_is_not_overwritten(tmp_path):
     assert f.read_text(encoding="utf-8") == kaputt
 
 
+@unix
 def test_real_copy_keeps_credentials_private(tmp_path, server):
     """Eine neue Datei mit Zugangsdaten darf auf dem Server nur der angemeldete Benutzer lesen."""
     bestaetigt()
