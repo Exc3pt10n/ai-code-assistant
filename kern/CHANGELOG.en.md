@@ -2,7 +2,7 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
-## 0.47.3 – December 30, 2026
+## 0.47.3 – December 29, 2026
 
 **Fixed**
 - **Nothing is left running when you quit:** MCP servers that do not notice the end of AICA kept running. AICA now stops them, and the language servers too, also when it restarts after an update.

@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.47.3 – 30.12.2026
+## 0.47.3 – 29.12.2026
 
 **Behoben**
 - **Beim Beenden bleibt nichts mehr übrig:** MCP-Server, die das Ende von AICA nicht bemerken, liefen danach weiter. Jetzt beendet AICA sie, genauso die Sprachserver, auch beim Neustart nach einem Update.
