@@ -427,7 +427,10 @@ def kennen(e: dict, stop=None) -> dict:
     """Server, die vor 0.47.1 eingetragen wurden, haben noch keine Shell: einmal nachsehen."""
     if e["system"] not in UNIX or e.get("shell"):
         return e
-    system, shell = _erkannt(ausfuehren(e, _KENNEN, 20, stop).aus)
+    r = ausfuehren(e, _KENNEN, 20, stop)
+    system, shell = _erkannt(r.aus)
+    if r.status or not system:                      # keine brauchbare Antwort: jetzt fragen, beim nächsten Mal wieder nachsehen
+        return {**e, "shell": "unknown"}
     neu = {"system": system, "shell": shell or "unknown"}
     _aendern(e["name"], **neu)
     return {**e, **neu}

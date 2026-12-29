@@ -460,3 +460,24 @@ def test_task_on_the_server_does_not_push_for_code(tmp_path, server):
     a.agent.toolbox.ask = lambda art, d: "ja"
     a.agent.run_turn("Erstelle auf dem Server einen Ordner für Backups")
     assert marke.exists() and not (a.project.root / "neu.py").exists()
+
+
+@pytest.mark.parametrize("datei", ["~/.my.cnf.bak", "~/.bash_history.1", "~/.my.cnf.gz", "/etc/shadow.bak.gz", "~/.pgpass~", "/srv/.env.old.gz"])
+def test_backup_copies_of_secret_files_ask(datei):
+    from kern import sshlesen
+    with pytest.raises(sshlesen.Unklar):
+        sshlesen.pruefen("zcat " + datei)
+    assert sshlesen.pruefen("zcat /var/log/syslog.2.gz")
+
+
+def test_a_slow_server_is_checked_again(monkeypatch):
+    from types import SimpleNamespace
+    from kern import ssh
+    gemerkt = []
+    monkeypatch.setattr(ssh, "_aendern", lambda name, **k: gemerkt.append(k))
+    antwort = SimpleNamespace(aus="", status="Zeitlimit")
+    monkeypatch.setattr(ssh, "ausfuehren", lambda *a: antwort)
+    e = {"name": "s", "system": "Linux", "shell": ""}
+    assert not ssh.liest_frei(ssh.kennen(e)) and not gemerkt
+    antwort.aus, antwort.status = "Linux\nshell=/bin/bash\n", ""
+    assert ssh.liest_frei(ssh.kennen(e)) and gemerkt == [{"system": "Linux", "shell": "bash"}]

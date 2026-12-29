@@ -22,7 +22,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import plugins, protokoll, sprache
+from . import guard, plugins, protokoll, sprache
 from .config import data_dir, ersetzen
 from .github import scan_text
 
@@ -42,6 +42,7 @@ FREMDE_WERKZEUGE = {"server_run", "web_search", "web_fetch", "open_repository", 
 RUECKFRAGE_NACH = {"server_run", "login_request", "website_pages", "website_read", "website_edit", "github_read", "github_issue", "db_query"}
 # Und davon: aus nicht öffentlichen Quellen. Danach fragt die App auch, wenn das Internet auf „Erlaubt“ steht.
 VERTRAULICH = {"server_run", "login_request", "website_pages", "website_read", "website_edit", "db_query"}
+BEFEHLE = {"run_command", "start_program", "run_in_linux"}
 _FREMDER_BEFEHL = re.compile(r"https?://(?!localhost|127\.0\.0\.1)|\b(curl|wget|iwr|irm|invoke-webrequest|"
                              r"invoke-restmethod)\b|(^|[\s;&|])gh\s", re.I)
 # Klingt nach Anweisung, Herunterladen oder Rechten statt nach einer Tatsache
@@ -278,6 +279,14 @@ def rueckfrage_nach(name: str) -> bool:
     return name in RUECKFRAGE_NACH or name.startswith("mcp__") or name in plugins.namen("fremd")
 
 
+def _befehle(m: dict) -> list[str]:
+    """Befehle in einer Nachricht: aus dem Aufruf und aus der ersten Zeile des Ergebnisses („$ gh issue view 5“)."""
+    out = [str(c["arguments"].get("command") or "") for c in m.get("tool_calls") or [] if isinstance(c.get("arguments"), dict)]
+    if m.get("role") in ("tool", "user"):
+        out += re.findall(r"^(?:\[Linux\] )?\$ (.+)$", str(m.get("content") or ""), re.M)[:20]
+    return out
+
+
 def quellen(nachrichten: list) -> set[str]:
     """Werkzeuge im Verlauf, nach denen die App wieder fragt (rueckfrage_nach). Eine Zusammenfassung merkt sie sich in „_fremd“."""
     out: set[str] = set()
@@ -287,6 +296,8 @@ def quellen(nachrichten: list) -> set[str]:
         if m.get("role") == "user" and not m.get("_summary"):
             namen += re.findall(r'^<tool_result name="([^"]+)">', str(m.get("content") or ""))
         out |= {n for n in namen if rueckfrage_nach(n)} | set(m.get("_fremd") or ())
+        if BEFEHLE & set(namen) and any(guard.liest_von_github(b) for b in _befehle(m)):
+            out.add("github_issue")
     return out
 
 

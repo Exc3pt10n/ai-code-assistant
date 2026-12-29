@@ -845,3 +845,73 @@ def laedt_hoch(command: str, windows: bool | None = None) -> str | None:
                     or t.lower() == "-form" for i, t in enumerate(rest))) and fremd:
                 return name
     return None
+
+
+_NETZADRESSE = re.compile(r"(?:https?|ftps?|wss?|git|ssh)://[^\s\"'`)>,;]+", _I)
+_ABRUFER = {"curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod", "aria2c", "http", "https", "httpie", "xh", "lynx", "w3m", "links", "elinks",
+            "bitsadmin", "start-bitstransfer", "nslookup", "dig", "host", "ping", "resolve-dnsname"}
+# Hier ist eine Adresse nur Text
+_ZEIGT_NUR = {"echo", "printf", "write-host", "write-output", "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sed", "awk", "cat", "type", "test",
+             "[", "[[", "set", "export", "jq"}
+_GIT_NETZ = {"clone", "fetch", "pull", "push", "ls-remote", "submodule", "archive", "remote"}
+
+
+def ins_netz(command: str, windows: bool | None = None) -> str | None:
+    """Programm, mit dem der Befehl erkennbar eine Adresse im Netz erreicht, auch wenn es nur abruft: Schon die Adresse kann Daten hinaustragen.
+    Der eigene Rechner zählt nicht. Erkannt wird es am Text, Skripte bleiben unbemerkt."""
+    windows = os.name == "nt" if windows is None else windows
+    for teil, _ in _teile(normal(command, windows), windows):
+        toks = _programm_ab(_tokens(teil.strip(" \t({@")))
+        if not toks:
+            continue
+        name, rest = _name(toks[0]), [t.rstrip(")") for t in toks[1:]]
+        if name in _KONSOLE and (inner := _inner(name, toks)) and inner != "?":
+            if n := ins_netz(inner, windows):
+                return n
+            continue
+        fremd = any(not _LOKAL.match(a) for a in _NETZADRESSE.findall(teil))
+        if name in _ABRUFER:
+            if fremd or any(not t.startswith("-") for t in rest) and not any(_LOKAL.match(t) for t in rest) or any(
+                    re.match(r"-[a-wyzA-Z]*x|--(?:proxy|preproxy|socks\w*|connect-to|resolve)\b", t) for t in rest) or _weiterer_rechner(rest):
+                return name
+        elif "/dev/tcp/" in teil or "/dev/udp/" in teil:
+            return name
+        elif name == "git":
+            if fremd and _GIT_NETZ & {t.lower() for t in rest}:
+                return name
+        elif name == "gh":
+            if fremd and rest and gh_befehl(rest)[0] == "api":
+                return name
+        elif fremd and name not in _ZEIGT_NUR:
+            return name
+    for inhalt in _eingesetzt(command, windows):
+        if n := ins_netz(inhalt, windows):
+            return n
+    return None
+
+
+def _weiterer_rechner(rest: list[str]) -> bool:
+    """„curl localhost:3000 example.org/x“: noch eine Adresse ohne https:// davor? Werte von Schaltern („-o a.json“) zählen nicht."""
+    for davor, t in zip(["", *rest], rest):
+        wert = davor.startswith("--") or re.fullmatch(r"-\w+", davor) and davor[-1] in _CURL_WERT
+        if not wert and not _LOKAL.match(t) and re.match(r"[\w-]+(?:\.[\w-]+)+(?:[:/?].*)?$", t):
+            return True
+    return False
+
+
+def liest_von_github(command: str, windows: bool | None = None) -> bool:
+    """Holt der Befehl mit gh Texte, die Fremde schreiben können (Issues, Pull-Requests, Kommentare, Suche)?"""
+    windows = os.name == "nt" if windows is None else windows
+    for teil, _ in _teile(normal(command, windows), windows):
+        toks = _programm_ab(_tokens(teil.strip(" \t({@")))
+        if not toks:
+            continue
+        name = _name(toks[0])
+        if name in _KONSOLE and (inner := _inner(name, toks)) and inner != "?" and liest_von_github(inner, windows):
+            return True
+        if name == "gh":
+            gruppe, unter, _klar = gh_befehl([t.rstrip(")") for t in toks[1:]])
+            if gruppe in ("api", "search", "status") or gruppe in ("pr", "issue") and unter in (None, "view", "list", "status", "diff") \
+                    or gruppe in ("gist", "release", "repo", "project") and unter in ("view", "item-list"):
+                return True
+    return any(liest_von_github(x, windows) for x in _eingesetzt(command, windows))
