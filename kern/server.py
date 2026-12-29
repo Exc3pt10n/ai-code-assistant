@@ -2862,7 +2862,7 @@ def make_handler(app: App):
                     alle = befehle.all_commands(root) + skills.commands(root)
                     alle += [c for c in plugins.befehle(root, app.settings) if c["name"] not in {x["name"] for x in alle}]
                     return self._json({"ok": True, "commands": [
-                        {**{k: c.get(k, "") for k in ("name", "beschreibung", "argumente", "quelle", "modus")},
+                        {**{k: c.get(k, "") for k in ("name", "beschreibung", "argumente", "quelle", "plugin", "modus")},
                          **({"beschreibung": (c["beschreibung"] + sprache.t(" · braucht deine Freigabe")).strip(" ·")}
                             if c.get("frei") is False else {})}
                         for c in alle], "dir": befehle.PROJECT_DIR if root else ""})

@@ -75,7 +75,7 @@ Ein `Werkzeug` ruft das Modell auf. Trag es bei `werkzeuge` ein und beschreib es
 - `testlauf`: startet etwas im Wegwerf-Linux
 - `fremd`: liefert fremden Text, zum Beispiel den Inhalt einer Seite
 
-Ein `Befehl` ist ein „/name“ mit festem Ablauf, den der Nutzer eintippt. Er steht bei `befehle` und bekommt einen `Ablauf` mit `modell`, `schritt` (sichtbarer Schritt), `fragen` (ein Modellaufruf) und `helfer` (das Modell liest selbst nach). Mit `Abbruch` beendest du ihn mit einer Meldung.
+Ein `Befehl` ist ein „/name“ mit festem Ablauf, den der Nutzer eintippt. In der Liste nach `/` kennzeichnet ihn die App mit dem Namen des Plugins. Er steht bei `befehle` und bekommt einen `Ablauf` mit `modell`, `schritt` (sichtbarer Schritt), `fragen` (ein Modellaufruf) und `helfer` (das Modell liest selbst nach). Mit `Abbruch` beendest du ihn mit einer Meldung.
 
 ### Was die `App` kann
 

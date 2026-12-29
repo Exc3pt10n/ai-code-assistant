@@ -77,7 +77,7 @@ The model calls a `Werkzeug` (tool). List it in `werkzeuge` and describe it in `
 - `testlauf`: starts something in the disposable Linux
 - `fremd`: returns text from outside, such as the content of a page
 
-A `Befehl` (command) is a “/name” with fixed steps that the user types. It is listed in `befehle` and gets an `Ablauf` with `modell`, `schritt` (a visible step), `fragen` (one model call) and `helfer` (the model reads the project itself). Raise `Abbruch` to end it with a message.
+A `Befehl` (command) is a “/name” with fixed steps that the user types. In the list after `/`, the app labels it with the name of the plugin. It is listed in `befehle` and gets an `Ablauf` with `modell`, `schritt` (a visible step), `fragen` (one model call) and `helfer` (the model reads the project itself). Raise `Abbruch` to end it with a message.
 
 ### What the `App` can do
 

@@ -83,7 +83,8 @@ def server_liest(settings) -> dict[str, tuple[str, ...]]:
 # ---------------------------------------------------------------- Befehle mit „/“
 def befehle(root, settings) -> list[dict]:
     """Für die Vorschlagsliste, wie befehle.all_commands."""
-    return [{"name": b.name, "quelle": "eingebaut", "modus": "antwort", "beschreibung": b.beschreibung(), "argumente": b.argumente()}
+    return [{"name": b.name, "quelle": "plugin", "plugin": p.name, "modus": "antwort", "beschreibung": b.beschreibung(),
+             "argumente": b.argumente()}
             for p in aktive(root, settings, "befehle") for b in p.befehle] if root and not settings.get("messlauf") else []
 
 

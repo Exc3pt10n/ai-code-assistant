@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.45.1 – December 29, 2026
+
+**Improved**
+- **Commands from plugins are labeled:** in the list after `/`, such commands show which plugin they come from, for example “Plugin: ioBroker” for `/precheck` and `/submit`. Until now they looked like built-in commands.
+
 ## 0.45.0 – December 29, 2026
 
 **New**
