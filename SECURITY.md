@@ -33,6 +33,9 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
 - **Schlüssel:** GitHub-Zugang und Websuche-Schlüssel werden unter Windows mit der Windows-Datenschutz-API (DPAPI)
   verschlüsselt gespeichert, ebenso Datenbank-Passwörter und MCP-Schlüssel. Schlüssel und Passwörter, die die App
   kennt, werden aus Protokoll und Fehlerbericht entfernt; Werte unter 8 Zeichen lassen sich nicht sicher erkennen.
+- **Anmeldedaten für Websites:** Das Modell bekommt Name und Adresse, nie das Passwort. Die App setzt es ein und schickt es nur an
+  die eingetragene Adresse, nie an eine Weiterleitung zu einem anderen Server, und ohne Verschlüsselung (`http://`) nur an den eigenen
+  Rechner. Steht es in der Antwort, wird es ersetzt. Jede Änderung fragt nach, Aufträge ohne Zuschauer nutzen keine Anmeldedaten.
 - **GitHub-Schlüssel:** geht nur an einzelne Git- und `gh`-Netzbefehle zu GitHub, nie an Hooks, Tests oder Aufträge
   ohne Zuschauer.
 - **Git:** Nennt ein Ordner in seinen Git-Einstellungen Programme, bleibt Git dort aus, bis der Nutzer zustimmt. Hooks
@@ -77,4 +80,7 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
 - Prüfsummen allein schützen nicht vor jemandem, der Releases erstellen darf. Dagegen hilft die Unterschrift.
   Sie gilt für Updates aus der App, nicht für das von Hand geladene Installationsprogramm, und
   sie schützt nicht, wenn der Rechner des Herausgebers selbst übernommen wird.
+- Die Verschlüsselung der Schlüssel und Passwörter schützt vor anderen Benutzern und kopierten Dateien, nicht vor Programmen, die unter
+  deinem Konto laufen, auch nicht vor Befehlen, die du dem Modell erlaubst. Unter Linux und macOS liegen sie unverschlüsselt in Dateien,
+  die nur dein Benutzerkonto lesen darf.
 - Mit einem Cloud-Modell verlassen Auftrag, gelesene Dateiausschnitte und Befehlsausgaben den Rechner.
