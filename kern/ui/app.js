@@ -901,18 +901,24 @@ const UPDATE_TEXT = {
   idle: "", checking: T("Suche nach Updates …"), current: T("AI Code Assistant ist aktuell."),
   available: T("Eine neue Version ist verfügbar."), installing: T("Update wird installiert …"),
   installed: T("Update installiert – aktiv nach einem Neustart."),
+  installer: T("Installationsprogramm wird geladen und geprüft …"),
+  installer_started: T("AI Code Assistant wird beendet. Das Installationsprogramm übernimmt und startet AI Code Assistant neu."),
 };
 
 function renderUpdate() {
   const u = S && S.update;
   const bar = $("updateBar");
   if (!u) return (bar.hidden = true);
+  const setupBtn = u.installer_noetig && u.installer_moeglich
+    ? T` <button class="btn${u.status === "available" ? "" : " primary"}" id="uSetup">Installationsprogramm installieren</button>` : "";
   if (u.status === "installed") {
     bar.innerHTML = T`<span>AI Code Assistant wurde auf Version <b>${esc(u.latest)}</b> aktualisiert.</span>
       <button class="btn primary" id="uRestart">Jetzt neu starten</button>`;
   } else if (u.status === "available") {
     bar.innerHTML = T`<span>Version <b>${esc(u.latest)}</b> ist verfügbar (du hast ${esc(u.current)}).</span>
-      <button class="btn primary" id="uInstall">Installieren</button>`;
+      <button class="btn primary" id="uInstall">Installieren</button>${setupBtn}`;
+  } else if (u.status === "installer" || u.status === "installer_started") {
+    bar.innerHTML = `<span>${esc(UPDATE_TEXT[u.status] || "")}</span>`;
   } else if (u.status === "installing") {
     bar.innerHTML = T`<span>Update auf Version ${esc(u.latest || "")} wird installiert …</span>`;
   } else if (u.freigabe) {                    // nur beim Herausgeber
@@ -925,6 +931,7 @@ function renderUpdate() {
   if ($("uRestart")) $("uRestart").onclick = restartApp;
   if ($("uFreigabe")) $("uFreigabe").onclick = () => openSettings("updates");
   if ($("uInstall")) $("uInstall").onclick = () => api("/api/update/install", {}).catch((e) => toast(e.message));
+  if ($("uSetup")) $("uSetup").onclick = () => api("/api/update/installer", {}).catch((e) => toast(e.message));
 }
 
 function onUpdateEvent(ev) {
@@ -941,10 +948,14 @@ function onUpdateEvent(ev) {
 // Neustart direkt im Einstellungsfenster anbieten – ohne erst den Dialog schließen zu müssen
 function updateActionsHtml() {
   const u = (S && S.update) || {};
-  return u.status === "installed" ? T` <button class="btn primary" id="sRestart">Jetzt neu starten</button>` : "";
+  if (u.status === "installed") return T` <button class="btn primary" id="sRestart">Jetzt neu starten</button>`;
+  if (u.installer_noetig && u.installer_moeglich && u.status !== "installer" && u.status !== "installer_started")
+    return T` <button class="btn primary" id="sSetup">Installationsprogramm installieren</button>`;
+  return "";
 }
 function bindUpdateActions() {
   if ($("sRestart")) $("sRestart").onclick = () => { closeModal(); restartApp(); };
+  if ($("sSetup")) $("sSetup").onclick = () => api("/api/update/installer", {}).catch((e) => toast(e.message));
 }
 
 function updateStatusHtml() {
@@ -954,7 +965,13 @@ function updateStatusHtml() {
   if (u.status === "available") t = T`Version ${esc(u.latest)} ist verfügbar.`;
   if (u.status === "installed") t = T`Version ${esc(u.latest)} installiert – aktiv nach einem Neustart.`;
   if (u.message) t = esc(u.message);
-  return T`<b>Installiert:</b> Version ${esc(u.current)}${t ? " · " + t : ""}${u.python_alt ? T`<br>Die App läuft mit Python ${esc(u.python_alt)}, für das keine fertigen Korrekturen für Windows mehr erscheinen. Updates aus der App tauschen es nicht aus: Lade einmal das <a href="https://github.com/${esc(u.repo)}/releases/latest" target="_blank" rel="noopener">neue Installationsprogramm</a> und installiere es darüber. Einstellungen und Chats bleiben.` : ""}`;
+  const setup = !u.installer_noetig ? "" : u.installer_moeglich
+    ? T("<br>Dieses Update braucht ein neues Python oder neue Pakete. Ein Tausch des Programmcodes allein reicht nicht: "
+      + "<b>Installationsprogramm installieren</b> lädt es, prüft Prüfsumme und Unterschrift des Herausgebers, beendet AI Code Assistant, "
+      + "installiert es darüber und startet AI Code Assistant neu. Einstellungen und Chats bleiben erhalten.")
+    : T("<br>Dieses Update braucht ein neues Python oder neue Pakete. Unter Linux kommt Python vom System – "
+      + "aktualisiere AI Code Assistant dort mit deinem Paketmanager oder mit start.sh.");
+  return T`<b>Installiert:</b> Version ${esc(u.current)}${t ? " · " + t : ""}${u.python_alt ? T`<br>Die App läuft mit Python ${esc(u.python_alt)}, für das keine fertigen Korrekturen für Windows mehr erscheinen. Updates aus der App tauschen es nicht aus: Lade einmal das <a href="https://github.com/${esc(u.repo)}/releases/latest" target="_blank" rel="noopener">neue Installationsprogramm</a> und installiere es darüber. Einstellungen und Chats bleiben.` : ""}${setup}`;
 }
 
 // Versionen freigeben: Der Server meldet „darf“ nur, wenn das GitHub-Konto in das Update-Repository schreiben darf.

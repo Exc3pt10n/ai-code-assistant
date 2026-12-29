@@ -457,7 +457,8 @@ class App:
                        "login_available": bool(self._gh_client_id()),
                        "login": {k: v for k, v in self.gh_login.items() if k != "device_code"}},
             "update": {**self.update, "auto": bool(s.get("auto_update")), "repo": s.get("update_repo"),
-                       "token_set": bool(s.get("github_token")), "git": updater.is_git_checkout(), "python_alt": updater.altes_python()},
+                       "token_set": bool(s.get("github_token")), "git": updater.is_git_checkout(), "python_alt": updater.altes_python(),
+                       "windows": sys.platform == "win32", "installer_moeglich": updater.installer_moeglich()},
         }
 
     def update_settings(self, values: dict):
@@ -1118,7 +1119,8 @@ class App:
 
     # ---------- Updates ----------
     def _set_update(self, **kw):
-        self.update = {"current": __version__, "freigabe": self.update.get("freigabe"), **kw}
+        self.update = {"current": __version__, "freigabe": self.update.get("freigabe"),
+                       "installer_noetig": self.update.get("installer_noetig", False), **kw}
         self.bus.publish({"type": "update", **self.update})
 
     def start_update_check(self, install: bool | None = None):
@@ -1143,6 +1145,7 @@ class App:
             return self._set_update(status="error", message=str(e))
         if not info["available"]:
             return self._set_update(status="current", latest=info["latest"])
+        self.update["installer_noetig"] = self._installer_noetig(info["tag"])
         if install is None:
             install = bool(s.get("auto_update"))
         if not install:
@@ -1193,6 +1196,41 @@ class App:
         finally:
             self.update_lock.release()
         self._set_update(status="installed", latest=res["version"])
+
+    def _installer_noetig(self, tag: str) -> bool:
+        """Reicht der Tausch des Programmcodes? Vergleicht Python und Pakete des Releases mit der Installation."""
+        if not updater.installer_moeglich():
+            return False
+        s = self.settings
+        try:
+            info = updater.laufzeit(s["update_repo"], tag, s.get("github_token") or "", s["update_api"])
+        except (updater.UpdateError, OSError, ValueError):
+            return False
+        return updater.braucht_installer(info)["noetig"]
+
+    def install_update_installer(self):
+        """Installationsprogramm laden, prüfen, AICA beenden, darüber installieren und neu starten.
+        Bricht etwas ab, läuft die alte Fassung weiter."""
+        s = self.settings
+        if not updater.installer_moeglich():
+            return self._set_update(status="error", message=sprache.t(
+                "Das Installationsprogramm gibt es nur für Windows. Unter Linux kommt Python vom System – "
+                "aktualisiere AI Code Assistant dort mit deinem Paketmanager oder mit start.sh."))
+        if not self.update_lock.acquire(blocking=False):
+            return
+        try:
+            self._set_update(status="installer")
+            try:
+                tag, _ = updater.latest_release(s["update_repo"], s.get("github_token") or "", s["update_api"])
+                setup = updater.lade_installer(s["update_repo"], tag, s.get("github_token") or "", s["update_api"])
+            except (updater.UpdateError, OSError, ValueError, subprocess.SubprocessError) as e:
+                return self._set_update(status="error", message=sprache.t("Installationsprogramm nicht geladen: {0}", e))
+            updater.installer_starten(setup)
+            self._set_update(status="installer_started")
+        finally:
+            self.update_lock.release()
+        programme.stop_everything()
+        threading.Timer(1.0, lambda: os._exit(0)).start()
 
     def restart(self):
         if self.beschaeftigt():
@@ -2787,6 +2825,8 @@ def make_handler(app: App):
                     app.start_update_check(install=b.get("install"))
                 elif p == "/api/update/install":
                     threading.Thread(target=app.install_update, args=(app.update.get("latest"),), daemon=True).start()
+                elif p == "/api/update/installer":
+                    threading.Thread(target=app.install_update_installer, daemon=True).start()
                 elif p == "/api/restart":
                     app.restart()
                 elif p == "/api/speedtest":

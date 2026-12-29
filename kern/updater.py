@@ -22,10 +22,12 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 import zipfile
@@ -38,11 +40,13 @@ INSTALL_DIR = Path(__file__).resolve().parent.parent
 # Diese Pfade gehören dem Nutzer bzw. der lokalen Installation und werden nie angefasst.
 KEEP = {".venv", ".git", ".kern-fenster", "__pycache__"}
 MAX_ZIP = 50 * 1024 * 1024
+MAX_SETUP = 600 * 1024 * 1024
 UPDATABLE_ROOT_FILES = {"requirements.txt", "AI Code Assistant starten.bat", "start.sh", "LICENSE", "THIRD-PARTY-NOTICES.md"}
 
 
 PRUEFSUMMEN = "SHA256SUMS.txt"           # liegt jedem Release bei, siehe .github/scripts/pruefsummen.py
 PRUEFSUMMEN_AB = (0, 27, 3)              # ältere Releases haben noch keine
+LAUFZEIT = "AICA-LAUFZEIT.json"          # nennt Python und Pakete eines Releases, siehe .github/scripts/laufzeit.py
 
 
 class UpdateError(Exception):
@@ -53,14 +57,15 @@ def parse_version(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4]) or (0,)
 
 
-def _request(url: str, token: str = "", accept: str = "application/vnd.github+json", timeout: float = 20) -> bytes:
+def _request(url: str, token: str = "", accept: str = "application/vnd.github+json", timeout: float = 20,
+             max_bytes: int = MAX_ZIP) -> bytes:
     headers = {"Accept": accept, "User-Agent": "AI-Code-Assistant-Updater", "X-GitHub-Api-Version": "2022-11-28"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, headers=headers)
     try:
         with umleitung.oeffnen(req, timeout) as r:
-            data = r.read(MAX_ZIP + 1)
+            data = r.read(max_bytes + 1)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403, 404):
             if token:                            # abgelaufener Schlüssel: Öffentliche Repositorys gehen auch ohne
@@ -69,7 +74,7 @@ def _request(url: str, token: str = "", accept: str = "application/vnd.github+js
         raise UpdateError(sprache.t("GitHub antwortet mit Fehler {0}.", e.code)) from None
     except (urllib.error.URLError, OSError) as e:
         raise UpdateError(sprache.t("GitHub nicht erreichbar ({0}).", getattr(e, 'reason', e))) from None
-    if len(data) > MAX_ZIP:
+    if len(data) > max_bytes:
         raise UpdateError(sprache.t("Update-Archiv ist unerwartet groß."))
     return data
 
@@ -342,6 +347,118 @@ def ensure_packages(root: Path = INSTALL_DIR, site: Path | None = None, fetch=No
         except (UpdateError, KeyError, ValueError, zipfile.BadZipFile, OSError) as e:
             res["failed"][name] = str(e)
     return res
+
+
+# ------------------------------------------------------------------------------------------------ Laufzeit und Installationsprogramm
+def laufzeit(repo: str, tag: str, token: str = "", api: str = "https://api.github.com") -> dict | None:
+    """Welches Python und welche Pakete ein Release braucht (AICA-LAUFZEIT.json). None: älteres Release ohne die Datei.
+    Die Datei muss zu den vom Herausgeber unterschriebenen Prüfsummen passen."""
+    summen, _ = _pruefsummen(repo, tag, token, api)          # wirft, wenn die Unterschrift fehlt oder nicht passt
+    if not summen:
+        return None
+    try:
+        info = json.loads(_request(f"{api}/repos/{repo}/releases/tags/{tag}", token).decode("utf-8", "replace"))
+        nr = next((int(a["id"]) for a in info.get("assets") or [] if a.get("name") == LAUFZEIT), None)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise UpdateError(sprache.t("Antwort von GitHub nicht lesbar.")) from None
+    if nr is None:
+        return None
+    roh = _request(f"{api}/repos/{repo}/releases/assets/{nr}", token, accept="application/octet-stream")
+    if hashlib.sha256(roh).hexdigest() != summen.get(LAUFZEIT):
+        raise UpdateError(sprache.t("Die Angaben zum Release passen nicht zu den Prüfsummen."))
+    try:
+        d = json.loads(roh.decode("utf-8", "replace"))
+    except ValueError:
+        raise UpdateError(sprache.t("Antwort von GitHub nicht lesbar.")) from None
+    return {"python": str(d.get("python") or ""), "reihe": str(d.get("reihe") or ""),
+            "pakete": {str(k): str(v) for k, v in (d.get("pakete") or {}).items()}}
+
+
+def paket_fassung(name: str) -> str | None:
+    """Fassung eines installierten Pakets, None wenn es fehlt."""
+    try:
+        from importlib import metadata
+        return metadata.version(name)
+    except Exception:                                        # noqa: BLE001 – fehlend, kaputt oder kein Paket
+        return None
+
+
+def braucht_installer(info: dict | None, python_version: tuple | None = None, fassungen: dict | None = None,
+                      eingebettet: bool | None = None) -> dict:
+    """Reicht der Tausch des Programmcodes, oder braucht es das Installationsprogramm?
+    Vergleicht Python und Pakete des Releases mit der Installation – auch kleinere Unterschiede zählen.
+    Ohne mitgeliefertes Python (Linux, .venv) gibt es nichts zu vergleichen: dort kommt Python vom System."""
+    version = ".".join(map(str, python_version or sys.version_info[:3]))
+    eingebettet = (_embedded_site_packages() is not None) if eingebettet is None else eingebettet
+    out = {"noetig": False, "gruende": [], "python": version, "release": (info or {}).get("python", "")}
+    if not info or not eingebettet:
+        return out
+    if info.get("python") and version != info["python"]:
+        out["gruende"].append(f"Python {version} statt {info['python']}")
+    for name, soll in sorted((info.get("pakete") or {}).items()):
+        ist = (fassungen if fassungen is not None else {n: paket_fassung(n) for n in info["pakete"]}).get(name)
+        if ist != soll:
+            out["gruende"].append(f"{name} {ist or 'fehlt'} statt {soll}")
+    out["noetig"] = bool(out["gruende"])
+    return out
+
+
+def installer_moeglich() -> bool:
+    """Das Installationsprogramm gibt es nur für Windows mit dem mitgelieferten Python."""
+    return sys.platform == "win32" and _embedded_site_packages() is not None
+
+
+def installationsprogramm(repo: str, tag: str, token: str = "", api: str = "https://api.github.com") -> dict:
+    """Das Installationsprogramm dieses Releases. Prüfsumme und Unterschrift des Herausgebers müssen passen."""
+    summen, commit = _pruefsummen(repo, tag, token, api)
+    if not summen:
+        raise UpdateError(sprache.t("Diesem Release liegen keine Prüfsummen bei, sie wird deshalb nicht installiert."))
+    try:
+        info = json.loads(_request(f"{api}/repos/{repo}/releases/tags/{tag}", token).decode("utf-8", "replace"))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise UpdateError(sprache.t("Antwort von GitHub nicht lesbar.")) from None
+    exe = next((a for a in info.get("assets") or []
+                if str(a.get("name", "")).startswith("AI-Code-Assistant-Setup-") and str(a.get("name", "")).endswith(".exe")), None)
+    if exe is None:
+        raise UpdateError(sprache.t("Diesem Release liegt kein Installationsprogramm bei."))
+    name = str(exe["name"])
+    soll = summen.get(name)
+    if not soll:
+        raise UpdateError(sprache.t("Das Installationsprogramm steht nicht in den Prüfsummen – es wird nicht geladen."))
+    if str(exe.get("digest") or "") and exe["digest"] != f"sha256:{soll}":
+        raise UpdateError(sprache.t("Die Prüfsumme des Installationsprogramms stimmt nicht – es wird nicht geladen."))
+    return {"name": name, "id": int(exe["id"]), "sha256": soll, "version": tag.lstrip("v"), "commit": commit}
+
+
+def lade_installer(repo: str, tag: str, token: str = "", api: str = "https://api.github.com",
+                   ziel: Path | None = None, fetch=None) -> Path:
+    """Lädt das Installationsprogramm und prüft seine Prüfsumme. Passt sie nicht, wird die Datei gelöscht."""
+    info = installationsprogramm(repo, tag, token, api)
+    ziel = ziel or Path(tempfile.gettempdir()) / info["name"]
+    fetch = fetch or (lambda url: _request(url, token, accept="application/octet-stream", timeout=600, max_bytes=MAX_SETUP))
+    try:
+        daten = fetch(f"{api}/repos/{repo}/releases/assets/{info['id']}")
+    except UpdateError:
+        raise
+    except (urllib.error.URLError, OSError) as e:
+        raise UpdateError(sprache.t("GitHub nicht erreichbar ({0}).", getattr(e, "reason", e))) from None
+    if hashlib.sha256(daten).hexdigest() != info["sha256"]:
+        ziel.unlink(missing_ok=True)
+        raise UpdateError(sprache.t("Die Prüfsumme des Installationsprogramms stimmt nicht – es wird nicht gestartet."))
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    ziel.write_bytes(daten)
+    return ziel
+
+
+def installer_starten(setup: Path, root: Path = INSTALL_DIR, pid: int | None = None) -> None:
+    """Startet einen Helfer, der wartet, bis AICA beendet ist, das Installationsprogramm darüber ausführt und AICA
+    neu startet (kern/installerhelfer.py). Der Aufrufer beendet danach den alten Prozess."""
+    exe = root / "python" / "AI Code Assistant.exe"
+    args = [sys.executable, "-m", "kern.installerhelfer", str(pid or os.getpid()), str(setup), str(exe if exe.exists() else "")]
+    flags = 0x00000008 | 0x00000200 if sys.platform == "win32" else 0     # DETACHED_PROCESS | NEW_PROCESS_GROUP
+    subprocess.Popen(args, cwd=str(root), creationflags=flags, close_fds=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                     start_new_session=sys.platform != "win32")
 
 
 def _local_version(root: Path) -> str:

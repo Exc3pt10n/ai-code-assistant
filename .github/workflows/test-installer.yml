@@ -45,6 +45,13 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
         run: ./installer/smoke-test.ps1 -Setup "dist/AI-Code-Assistant-Setup-$env:VERSION.exe"
 
+      - name: Installation über eine ältere Fassung testen
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./installer/upgrade-test.ps1 -Setup "dist/AI-Code-Assistant-Setup-$env:VERSION.exe" -Repo "${{ github.repository }}"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: AI-Code-Assistant-Test-${{ steps.v.outputs.version }}-${{ github.sha }}

@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.44.0 – December 30, 2026
+
+**New**
+- **Every release names what it needs:** `AICA-LAUFZEIT.json` comes with every release and is listed in the publisher's checksums: which Python and which packages the version needs. AICA compares that with its own installation – also for smaller differences (Python 3.14.11 instead of 3.14.12, for example). If replacing the program files is not enough, or a package is missing that is not pure Python, AICA offers the installer.
+- **Installer with one click:** one click downloads it, checks the checksum and the publisher's signature, shuts AICA down, installs it over the old version and starts AICA again. Settings and chats are kept. If the download, the check or the installation is cancelled, the old version keeps running. On Linux there is only a note, because Python comes from the system there.
+- **Installing over an older version is tested:** the Windows build first installs the last published release on a fresh machine, creates settings and a chat, and installs the new version over it (`installer/upgrade-test.ps1`).
+
 ## 0.43.0 – December 30, 2026
 
 **New**

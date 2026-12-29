@@ -143,8 +143,10 @@ def _pruefen(gh: github.GitHub, repo: str, r: dict) -> dict:
     dateien = updater.programmdateien(updater._request(f"{gh.api}/repos/{repo}/zipball/{commit}", gh.token, timeout=120))
     if updater.version_in(dateien) != version or not updater.summen_passen(liste, dateien):
         raise FreigabeError(sprache.t("Der Entwurf passt nicht zum Quelltext auf GitHub. Gib ihn nicht frei."))
-    for a in r.get("assets") or []:      # das Installationsprogramm: GitHub nennt die Prüfsumme der abgelegten Datei
+    for a in r.get("assets") or []:      # Installationsprogramm und Laufzeit-Angaben: GitHub nennt die Prüfsumme der abgelegten Datei
         if str(a.get("name")).endswith(".exe") and a.get("digest") != f"sha256:{liste.get(a['name'])}":
+            raise FreigabeError(sprache.t("Das Installationsprogramm passt nicht zu den Prüfsummen. Gib den Entwurf nicht frei."))
+        if a.get("name") == updater.LAUFZEIT and a.get("digest") != f"sha256:{liste.get(updater.LAUFZEIT)}":
             raise FreigabeError(sprache.t("Das Installationsprogramm passt nicht zu den Prüfsummen. Gib den Entwurf nicht frei."))
     return {"version": version, "commit": commit, "summen": summen, "pruefwert": hashlib.sha256(summen).hexdigest()}
 

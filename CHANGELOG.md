@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.44.0 – 30.12.2026
+
+**Neu**
+- **Jedes Release nennt, was es braucht:** `AICA-LAUFZEIT.json` liegt jedem Release bei und steht in den Prüfsummen des Herausgebers: welches Python und welche Pakete die Version braucht. AICA vergleicht das mit der eigenen Installation – auch bei kleineren Unterschieden (etwa Python 3.14.11 statt 3.14.12). Reicht der Tausch des Programmcodes nicht oder fehlt ein Paket, das nicht reines Python ist, bietet AICA das Installationsprogramm an.
+- **Installationsprogramm auf Klick:** Ein Klick lädt es, prüft Prüfsumme und Unterschrift des Herausgebers, beendet AICA, installiert es darüber und startet AICA neu. Einstellungen und Chats bleiben erhalten. Bricht der Download, die Prüfung oder die Installation ab, läuft die alte Fassung weiter. Unter Linux erscheint nur ein Hinweis, denn dort kommt Python vom System.
+- **Installation über eine ältere Fassung wird getestet:** Der Windows-Bau installiert auf einem frischen Rechner erst das letzte veröffentlichte Release, legt Einstellungen und einen Chat an und installiert die neue Fassung darüber (`installer/upgrade-test.ps1`).
+
 ## 0.43.0 – 30.12.2026
 
 **Neu**

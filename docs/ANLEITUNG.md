@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.43.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.44.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -263,6 +263,15 @@ sich beim ersten Start von Version 0.1.32 oder neuer selbst um.
 
 Automatische Updates lassen sich in ⚙ abschalten. Ist der Programmordner ein Git-Klon, aktualisiert AI Code Assistant per `git pull`.
 
+Reicht der Tausch des Programmcodes nicht, weil die neue Version ein anderes Python (auch eine kleinere Fassung) oder
+andere Pakete braucht, bietet die App statt „Installieren“ den Knopf **Installationsprogramm installieren** an. Ein
+Klick lädt es, prüft Prüfsumme und Unterschrift des Herausgebers, beendet AI Code Assistant, installiert es über die
+bestehende Installation und startet AI Code Assistant neu. Einstellungen und Chats liegen im Datenordner und bleiben
+unberührt. Bricht der Download, die Prüfung oder die Installation ab, läuft die alte Fassung weiter. Welches Python und
+welche Pakete eine Version braucht, steht in `AICA-LAUFZEIT.json`, die jedem Release beiliegt und in den Prüfsummen
+des Herausgebers steht. Unter Linux erscheint nur ein Hinweis: Dort kommt Python vom System, aktualisiert wird mit dem
+Paketmanager oder mit `start.sh`.
+
 ### Wie neue Fassungen der Bausteine ankommen
 
 Python, die Pakete des Installationsprogramms, die Werkzeuge (Node.js, Git, PHP, .NET, Sprachserver), die
@@ -476,7 +485,8 @@ kern/
   diagnose.py   Fehlerbericht als ZIP (ohne bekannte Schlüssel)
 
   Updates
-  updater.py, unterschrift.py   Update von GitHub, Unterschrift prüfen
+  updater.py, unterschrift.py   Update von GitHub, Unterschrift prüfen, Installationsprogramm laden und prüfen
+  installerhelfer.py  wartet auf das Ende von AICA, installiert darüber und startet AICA neu
   freigeben.py  Versionen unterschreiben und veröffentlichen (nur Herausgeber)
   changelog.py  liest CHANGELOG.md und kern/CHANGELOG.en.md für „Was ist neu“ und die Release-Notizen
   bausteine.py, bausteine.json   alle festen Fassungen mit Fundstelle, Quelle und Wartezeit
@@ -499,7 +509,7 @@ Entwurf ab. Veröffentlicht wird sie erst, wenn der Herausgeber sie in der App a
 (Einstellungen → Allgemein). Was vorher zu prüfen ist, steht in [PRUEFLISTE_WINDOWS.md](PRUEFLISTE_WINDOWS.md) und
 [VERLAESSLICHKEIT.md](VERLAESSLICHKEIT.md).
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.43.0` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.44.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

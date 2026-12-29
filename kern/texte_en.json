@@ -2190,5 +2190,13 @@
  "Die Datei gibt es nicht mehr: {0}": "The file no longer exists: {0}",
  "Speichern ging nicht: {0}": "Saving failed: {0}",
  "Biete Datei an: {0}": "Offer file: {0}",
- "{0} Datei{1} angeboten": "{0} {0|file|files} offered"
+ "{0} Datei{1} angeboten": "{0} {0|file|files} offered",
+ "Die Angaben zum Release passen nicht zu den Prüfsummen.": "The release details do not match the checksums.",
+ "Diesem Release liegt kein Installationsprogramm bei.": "This release does not include an installer.",
+ "Diesem Release liegen keine Prüfsummen bei, sie wird deshalb nicht installiert.": "This release comes without checksums, so it is not installed.",
+ "Das Installationsprogramm steht nicht in den Prüfsummen – es wird nicht geladen.": "The installer is not listed in the checksums – it will not be downloaded.",
+ "Die Prüfsumme des Installationsprogramms stimmt nicht – es wird nicht geladen.": "The installer's checksum does not match – it will not be downloaded.",
+ "Die Prüfsumme des Installationsprogramms stimmt nicht – es wird nicht gestartet.": "The installer's checksum does not match – it will not be started.",
+ "Das Installationsprogramm gibt es nur für Windows. Unter Linux kommt Python vom System – aktualisiere AI Code Assistant dort mit deinem Paketmanager oder mit start.sh.": "The installer is only available for Windows. On Linux, Python comes from the system – update AI Code Assistant there with your package manager or with start.sh.",
+ "Installationsprogramm nicht geladen: {0}": "Installer not downloaded: {0}"
 }

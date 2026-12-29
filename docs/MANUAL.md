@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.43.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.44.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -259,6 +259,15 @@ You do not need a GitHub connection for this.
 
 You can turn off automatic updates in ⚙. If the program folder is a Git clone, AI Code Assistant updates via `git pull`.
 
+If replacing the program files is not enough, because the new version needs a different Python (also a smaller
+difference) or other packages, the app offers **Install using the installer** instead of “Install”. One click
+downloads it, checks the checksum and the publisher's signature, shuts AI Code Assistant down, installs it over the
+existing installation and starts AI Code Assistant again. Settings and chats live in the data folder and stay
+untouched. If the download, the check or the installation is cancelled, the old version keeps running. Which Python and
+which packages a version needs is listed in `AICA-LAUFZEIT.json`, which comes with every release and is covered by the
+publisher's checksums. On Linux there is only a note: Python comes from the system there, updates go through your
+package manager or `start.sh`.
+
 ### How new versions of the components arrive
 
 Python, the packages of the installer, the tools (Node.js, Git, PHP, .NET, language servers), the lookup libraries of
@@ -420,7 +429,8 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Translations: the German text in the code is the key. English texts are in `kern/ui/en.json` (interface) and `kern/texte_en.json` (messages); every version also needs a section in `kern/CHANGELOG.en.md`.
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
-- Build the installer locally: `.\installer\build.ps1 -Version 0.43.0` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.44.0` (needs Python 3.14 and Inno Setup 6)
+- Each release carries `AICA-LAUFZEIT.json` (Python and packages it needs, see `.github/scripts/laufzeit.py`), listed in `SHA256SUMS.txt` so the publisher's signature covers it; `installer/upgrade-test.ps1` installs the new setup over the last published release on a fresh Windows runner.
 - Fixed versions of all components: `kern/bausteine.json`, checked by `kern/bausteine.py` and the weekly workflow `.github/workflows/bausteine.yml` (Python `.github/scripts/bausteine.py`)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).

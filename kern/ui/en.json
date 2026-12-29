@@ -1969,5 +1969,10 @@
  "Der Browser lädt die Datei herunter.": "The browser is downloading the file.",
  "{0} Speichern unter …": "{0} Save as …",
  "{0} Im Ordner zeigen": "{0} Show in folder",
- "{0} Dateien für dich": "{0} files for you"
+ "{0} Dateien für dich": "{0} files for you",
+ "Installationsprogramm wird geladen und geprüft …": "Downloading and verifying the installer …",
+ "AI Code Assistant wird beendet. Das Installationsprogramm übernimmt und startet AI Code Assistant neu.": "AI Code Assistant is shutting down. The installer takes over and starts AI Code Assistant again.",
+ "Installationsprogramm installieren": "Install using the installer",
+ "<br>Dieses Update braucht ein neues Python oder neue Pakete. Ein Tausch des Programmcodes allein reicht nicht: <b>Installationsprogramm installieren</b> lädt es, prüft Prüfsumme und Unterschrift des Herausgebers, beendet AI Code Assistant, installiert es darüber und startet AI Code Assistant neu. Einstellungen und Chats bleiben erhalten.": "<br>This update needs a new Python or new packages. Replacing the program files alone is not enough: <b>Install using the installer</b> downloads it, checks the checksum and the publisher's signature, shuts AI Code Assistant down, installs it over the old version and starts AI Code Assistant again. Settings and chats are kept.",
+ "<br>Dieses Update braucht ein neues Python oder neue Pakete. Unter Linux kommt Python vom System – aktualisiere AI Code Assistant dort mit deinem Paketmanager oder mit start.sh.": "<br>This update needs a new Python or new packages. On Linux, Python comes from the system – update AI Code Assistant there with your package manager or with start.sh."
 }
