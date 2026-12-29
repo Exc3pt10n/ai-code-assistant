@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.42.2 – 29.12.2026
+
+**Verbessert**
+- **Ehrlicherer Bericht bei `/precheck`:** Im Bericht für das ioBroker-Repository steht unter „bestanden“ nur noch, welche Abschnitte der Anleitung das Modell geprüft hat. Vorher standen dort auch seine Begründungen, und ein kleines Modell lobte dabei Dinge, die es im Adapter gar nicht gibt. Abschnitte, zu denen das Modell nichts gesagt hat, werden jetzt einzeln genannt.
+
+**Behoben**
+- **Rollen aus Testdateien:** `/precheck` hielt Rollen aus Tests und Beispieldaten für Rollen des Adapters.
+
 ## 0.42.1 – 29.12.2026
 
 **Behoben**

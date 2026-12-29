@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.42.2 – December 29, 2026
+
+**Improved**
+- **More honest report from `/precheck`:** under "passed", the report for the ioBroker repository now only lists which sections of the guide the model checked. Before, it also contained the model's reasons, and a small model praised things there that do not exist in the adapter. Sections the model said nothing about are now named one by one.
+
+**Fixed**
+- **Roles from test files:** `/precheck` took roles from tests and sample data for roles of the adapter.
+
 ## 0.42.1 – December 29, 2026
 
 **Fixed**
