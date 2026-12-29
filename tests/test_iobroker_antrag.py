@@ -121,6 +121,7 @@ def lage(tmp_path, monkeypatch):
 def test_commands_only_in_matching_projects(tmp_path, lage):
     s = settings(tmp_path)
     assert {c["name"] for c in plugins.befehle(lage.root, s)} == {"precheck", "submit"}
+    assert {(c["quelle"], c["plugin"]) for c in plugins.befehle(lage.root, s)} == {("plugin", "ioBroker")}      # Kennzeichnung in der Liste
     assert plugins.befehl(lage.root, s, "/precheck fast")[0] == "precheck"
     assert not plugins.befehle(None, s) and not plugins.befehle(tmp_path, s)
     assert plugins.befehl(lage.root, s, "/unbekannt") is None

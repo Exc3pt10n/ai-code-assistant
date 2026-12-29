@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.45.1 – 29.12.2026
+
+**Verbessert**
+- **Befehle aus Plugins sind gekennzeichnet:** In der Liste nach `/` steht bei solchen Befehlen, aus welchem Plugin sie kommen, zum Beispiel „Plugin: ioBroker“ bei `/precheck` und `/submit`. Bisher sahen sie aus wie eingebaute Befehle.
+
 ## 0.45.0 – 29.12.2026
 
 **Neu**

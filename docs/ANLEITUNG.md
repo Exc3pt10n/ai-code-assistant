@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.45.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.45.1 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -213,9 +213,9 @@ Tippe `/` ins Eingabefeld, dann erscheint die Liste.
 | `/website` | WordPress-Seiten und Dokumentation zum Programm auf den aktuellen Stand bringen |
 | `/watch` | Pull-Request beobachten, mit `stop` beenden, mit `list` auflisten |
 | `/compact` | bisherige Unterhaltung zusammenfassen und Platz im Kontext schaffen |
-| `/precheck`, `/submit` | nur bei ioBroker-Adaptern: Vorprüfung und Antrag auf Aufnahme |
+| `/precheck`, `/submit` | **Plugin: ioBroker**, nur bei Adaptern: Vorprüfung und Antrag auf Aufnahme |
 
-Dazu kommen deine eigenen Befehle und Skills.
+Dazu kommen deine eigenen Befehle und Skills. Befehle aus einem Plugin erscheinen nur in passenden Projekten und tragen in der Liste den Namen des Plugins, zum Beispiel „Plugin: ioBroker“.
 
 ### Messen und vergleichen
 
@@ -510,7 +510,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.45.0` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.45.1` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

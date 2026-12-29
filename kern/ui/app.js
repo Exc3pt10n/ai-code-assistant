@@ -5993,7 +5993,7 @@ function suggestShow(items, pick, footer) {
   sug.items = items; sug.pick = pick; sug.sel = Math.min(sug.sel, Math.max(0, items.length - 1));
   box.innerHTML = items.map((it, i) => `<div class="sug-row${i === sug.sel ? " sel" : ""}" role="option" data-i="${i}" aria-selected="${i === sug.sel}">
       <span class="sug-name">${esc(it.label)}</span>${it.hint ? `<span class="sug-args">${esc(it.hint)}</span>` : ""}
-      <span class="sug-desc" title="${esc(it.desc || "")}">${esc(it.desc || "")}</span>${it.badge ? `<span class="sug-badge">${esc(it.badge)}</span>` : ""}</div>`).join("")
+      <span class="sug-desc" title="${esc(it.desc || "")}">${esc(it.desc || "")}</span>${it.badge ? `<span class="sug-badge${it.plugin ? " plugin" : ""}">${esc(it.badge)}</span>` : ""}</div>`).join("")
     + (footer ? `<div class="sug-foot">${footer}</div>` : "");
   box.hidden = false;
   box.querySelectorAll(".sug-row").forEach((r) => {
@@ -6038,7 +6038,7 @@ async function commandSuggest() {
   const q = m[1].toLowerCase();
   const items = sug.cmds.filter((c) => c.name.startsWith(q)).map((c) => ({
     label: "/" + c.name, hint: c.argumente, desc: c.beschreibung + (c.modus === "antwort" ? T(" · ändert nichts") : ""),
-    badge: QUELLE[c.quelle] || "", name: c.name }));
+    badge: c.plugin ? T`Plugin: ${c.plugin}` : QUELLE[c.quelle] || "", plugin: !!c.plugin, name: c.name }));
   if (!items.length && q) return suggestHide();
   sug.sel = 0;
   const foot = sug.cmdsDir ? T`Eigene Befehle: Textdatei <code>${esc(sug.cmdsDir)}/name.md</code> im Projekt · <a href="#" data-cmd-example>Beispiel anlegen</a>` : "";
