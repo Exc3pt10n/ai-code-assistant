@@ -7,6 +7,9 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Neu**
 - **Geladene Werkzeuge erneuern:** AICA merkt sich die Fassung jedes Werkzeugs, das es selbst geladen hat. Gibt es eine neuere, steht sie unter Einstellungen → Programmiersprachen und lässt sich mit einem Klick erneuern. Die alte Fassung verschwindet erst, wenn die neue geprüft ist und startet. Werkzeuge, die du selbst installiert hast, bleiben unberührt.
 
+**Behoben**
+- **Aussagekraft der Tests:** Wer die nächste Prüfung sofort nach dem Ende der vorigen startete, bekam manchmal „Die Prüfung läuft schon.“
+
 ## 0.42.6 – 29.12.2026
 
 **Neu**

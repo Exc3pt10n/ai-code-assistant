@@ -7,6 +7,9 @@ Newest version first. The “What's new” window in the app shows the sections 
 **New**
 - **Renew downloaded tools:** AICA remembers the version of every tool it downloaded itself. If there is a newer one, it appears under Settings → Programming languages and can be renewed with one click. The old version only disappears once the new one is checked and starts. Tools you installed yourself are never touched.
 
+**Fixed**
+- **How meaningful the tests are:** starting the next check right after the previous one ended sometimes failed with a message that the check was already running.
+
 ## 0.42.6 – December 29, 2026
 
 **New**

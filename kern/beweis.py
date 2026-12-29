@@ -787,13 +787,14 @@ class Hintergrund:
         self._vorlage: Vorlage | None = None         # zum jüngsten Befund: gilt er für den heutigen Stand noch?
         self._halt = threading.Event()
         self._thread: threading.Thread | None = None
+        self._aktiv = False                          # der Thread lebt nach der letzten Meldung noch einen Augenblick
         self._lock = threading.Lock()
 
     def merken(self, tid: str, v: Vorlage | None):
         self.offen = (tid, v) if v else None
 
     def laeuft(self) -> bool:
-        return bool(self._thread and self._thread.is_alive())
+        return bool(self._aktiv and self._thread and self._thread.is_alive())
 
     def starten(self, tid: str | None = None):
         """Vorgemerkte Prüfung beginnen (ValueError, wenn sie nicht mehr passt)."""
@@ -805,12 +806,13 @@ class Hintergrund:
             (t, v), self.offen = self.offen, None
             self._halt.clear()
             self.emit({"type": "beweis", "turn": t, "status": "läuft"})
-            self._thread = threading.Thread(target=self._lauf, args=(t, v), daemon=True, name="beweis")
+            self._thread, self._aktiv = threading.Thread(target=self._lauf, args=(t, v), daemon=True, name="beweis"), True
             self._thread.start()
 
     def _lauf(self, tid: str, v: Vorlage):
         b = pruefen(v, self._halt.is_set)
         self.fertig[tid], self._vorlage = b, v
+        self._aktiv = False
         self.emit({"type": "beweis", "turn": tid, **b})
 
     def jetzt(self, tid: str, stopp: Callable[[], bool]):
