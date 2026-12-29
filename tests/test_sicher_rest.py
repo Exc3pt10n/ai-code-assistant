@@ -231,14 +231,6 @@ def test_unbekanntes_paket_wird_nicht_geladen(tmp_path):
     assert r["failed"] == {"aica-gibtsnicht": sprache.t("keine geprüfte Fassung bekannt")} and not r["installed"]
 
 
-def test_hinweis_auf_altes_python(tmp_path):
-    assert updater.altes_python(tmp_path, (3, 12, 10)) == "3.12.10"
-    assert updater.altes_python(tmp_path, (*updater.PYTHON_INSTALLER, 0)) == ""
-    assert updater.altes_python(None, (3, 12, 10)) == ""                         # nicht das mitgelieferte Python
-    bau = (ROOT / "installer" / "build.ps1").read_text(encoding="utf-8")
-    assert '$PyVersion = "{}.{}.'.format(*updater.PYTHON_INSTALLER) in bau
-
-
 def test_startcode_laeuft_ab(tmp_path, monkeypatch):
     from kern import server
     app = server.App.__new__(server.App)

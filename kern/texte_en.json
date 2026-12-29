@@ -2191,5 +2191,10 @@
  "Die Datei gibt es nicht mehr: {0}": "The file no longer exists: {0}",
  "Speichern ging nicht: {0}": "Saving failed: {0}",
  "Biete Datei an: {0}": "Offer file: {0}",
- "{0} Datei{1} angeboten": "{0} {0|file|files} offered"
+ "{0} Datei{1} angeboten": "{0} {0|file|files} offered",
+ "Die neue Version braucht Python {0} oder neuer, hier läuft {1}. Python kommt vom System, aktualisiere es dort. Bis dahin bleibt die bisherige Version.": "The new version needs Python {0} or newer, this computer runs {1}. Python comes from the system, please update it there. Until then the current version stays.",
+ "Version {0} ließ sich nicht einrichten, die bisherige läuft weiter. Schließe andere Fenster der App und versuche es noch einmal. Das Protokoll liegt in {1}.": "Version {0} could not be set up, the current one keeps running. Close other windows of the app and try again. The log is in {1}.",
+ "Inzwischen gibt es eine andere Version. Bitte suche noch einmal nach Updates.": "There is a different version by now. Please check for updates again.",
+ "Dieser Version liegt kein Installationsprogramm bei.": "This version comes without an installer.",
+ "Das Installationsprogramm passt nicht zu seiner Prüfsumme und wird nicht gestartet.": "The installer does not match its checksum and will not be started."
 }

@@ -1,0 +1,16 @@
+{
+ "python": "3.14.11",
+ "mindestens": "3.10",
+ "pakete": {
+  "bottle": "0.13.5",
+  "cffi": "2.1.1",
+  "clr-loader": "0.3.1",
+  "proxy-tools": "0.1.0",
+  "pycparser": "3.12",
+  "pyodbc": "5.5.0",
+  "pythonnet": "3.2.1",
+  "pywebview": "6.2.1",
+  "sqlglot": "30.39.0",
+  "typing-extensions": "4.16.0"
+ }
+}

@@ -26,6 +26,14 @@ def test_liste_passt_zum_code():
     assert liste == b.sammeln(), "Bitte ausführen: python .github/scripts/bausteine.py --liste"
 
 
+def test_laufzeit_passt_zum_installationsprogramm():
+    d = json.loads((ROOT / "kern/laufzeit.json").read_text(encoding="utf-8"))
+    assert d == b.laufzeit(), "Bitte ausführen: python .github/scripts/bausteine.py --liste"
+    start = (ROOT / "start.sh").read_text(encoding="utf-8")
+    assert f"sys.version_info < ({d['mindestens'].replace('.', ', ')})" in start
+    assert {"pywebview", "sqlglot", "pyodbc"} <= set(d["pakete"])
+
+
 def test_jede_feste_fassung_gehoert_zu_einer_regel():
     assert b.unbekannte() == [], "Neue Regel in REGELN (.github/scripts/bausteine.py) eintragen"
 

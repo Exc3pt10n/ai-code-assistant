@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.42.6 – December 29, 2026
+
+**New**
+- **New Python and new packages with one click:** if a version needs more than new program code, AICA now offers the installer itself on Windows. After the click, AICA downloads it, checks signature and checksum, closes, installs and starts again. Settings and chats stay. On Linux, Python comes from the system, so AICA only names the version that is missing.
+
+**Improved**
+- **Old version as a way back:** the installer sets the existing version aside instead of deleting it first. If the installation fails or AICA is still running, the existing version is kept.
+
 ## 0.42.5 – December 29, 2026
 
 **Security**

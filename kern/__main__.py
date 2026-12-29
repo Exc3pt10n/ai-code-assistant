@@ -201,6 +201,8 @@ def main(argv=None):
     url = f"{base}?token={app.token}"        # ohne Zugang liefert der Server nichts aus
     if args.project:
         app.open_project(args.project)
+    elif (zuletzt := app.installiert.get("project")) and Path(zuletzt).is_dir():
+        app.open_project(zuletzt)            # wie beim Neustart nach einem Update
     def reste():
         from . import beweis
         _schutz_aufraeumen()
@@ -208,7 +210,7 @@ def main(argv=None):
     threading.Thread(target=reste, daemon=True).start()
     app.geplant.starten()
     app.beobachtung.starten()
-    if not args.headless and app.settings.get("auto_update"):
+    if not args.headless and app.settings.get("auto_update") and not app.installiert.get("fehler"):
         app.start_update_check()
     else:
         threading.Thread(target=app.freigabe_suchen, daemon=True).start()

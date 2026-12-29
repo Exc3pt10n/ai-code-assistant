@@ -11,6 +11,10 @@ Ablauf:
    beiliegen. Dann reicht es nicht, Releases erstellen zu dürfen.
    Ist der Programmordner ein Git-Klon, wird stattdessen `git pull --ff-only` ausgeführt, mit hinterlegtem Schlüssel
    nur bis zu dem unterschriebenen Commit.
+   Braucht die neue Version ein neueres Python oder neuere Pakete als die Installation hat (`laufzeit.json`), genügt der
+   Tausch der Programmdateien nicht. Dann bleibt alles, wie es ist, und die App bietet das Installationsprogramm an:
+   `installer_laden` prüft Unterschrift und Prüfsumme, `installer_starten` startet es, und die App beendet sich. Es wartet
+   darauf, stellt bei einem Fehler die alte Fassung wieder her und startet die App neu (installer/setup.iss).
 3. Aktiv wird die neue Version nach einem Neustart (Knopf in der Oberfläche oder nächster Start).
 
 Für private Repositories braucht GitHub einen Zugangsschlüssel (Einstellung `github_token`,
@@ -22,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -32,7 +37,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 from . import __version__, gitsicher, sprache, umleitung, unterschrift
-from .config import ersetzen
+from .config import data_dir, ersetzen
 
 INSTALL_DIR = Path(__file__).resolve().parent.parent
 # Diese Pfade gehören dem Nutzer bzw. der lokalen Installation und werden nie angefasst.
@@ -89,7 +94,7 @@ def latest_release(repo: str, token: str = "", api: str = "https://api.github.co
 def check(repo: str, token: str = "", api: str = "https://api.github.com", branch: str = "main") -> dict:
     """Liefert {"current", "latest", "available", "tag"} – nur geprüfte Releases, nie der Stand eines Zweigs."""
     tag, latest = latest_release(repo, token, api)
-    return {"current": __version__, "latest": latest, "tag": tag,
+    return {"current": __version__, "latest": latest, "tag": tag, "fehlt": fehlt() if latest == __version__ else [],
             "available": parse_version(latest) > parse_version(__version__)}
 
 
@@ -105,14 +110,18 @@ def summen_passen(summen: dict[str, str], dateien: dict[str, bytes]) -> bool:
         {rel: hashlib.sha256(inhalt).hexdigest() for rel, inhalt in dateien.items()}
 
 
+def _anhang(repo: str, tag: str, name: str, token: str, api: str, timeout: float = 20) -> bytes | None:
+    info = json.loads(_request(f"{api}/repos/{repo}/releases/tags/{tag}", token).decode("utf-8", "replace"))
+    nr = next((int(a["id"]) for a in info.get("assets") or [] if a.get("name") == name), None)
+    return None if nr is None else _request(f"{api}/repos/{repo}/releases/assets/{nr}", token, "application/octet-stream", timeout)
+
+
 def _pruefsummen(repo: str, tag: str, token: str, api: str) -> tuple[dict[str, str] | None, str | None]:
     """(Datei → SHA-256 aus dem Release, freigegebener Commit). Summen None: ein älteres Release, das noch keine hat.
     Commit None: AICA kennt keinen Schlüssel. Fehlt die Unterschrift oder passt sie nicht, bricht das Update ab."""
     def anhang(name: str) -> bytes | None:
-        nr = next((int(a["id"]) for a in info.get("assets") or [] if a.get("name") == name), None)
-        return None if nr is None else _request(f"{api}/repos/{repo}/releases/assets/{nr}", token, accept="application/octet-stream")
+        return _anhang(repo, tag, name, token, api)
     try:
-        info = json.loads(_request(f"{api}/repos/{repo}/releases/tags/{tag}", token).decode("utf-8", "replace"))
         daten = anhang(PRUEFSUMMEN)
         beleg = anhang(unterschrift.DATEI) if unterschrift.OEFFENTLICH else None
     except (ValueError, KeyError, TypeError, AttributeError):
@@ -167,7 +176,8 @@ def is_git_checkout(root: Path = INSTALL_DIR) -> bool:
 
 def install(repo: str, token: str = "", api: str = "https://api.github.com", branch: str = "main",
             root: Path = INSTALL_DIR) -> dict:
-    """Lädt die neue Version und ersetzt die Programmdateien. Gibt {"version", "changed"} zurück."""
+    """Lädt die neue Version und ersetzt die Programmdateien. Gibt {"version", "changed"} zurück, oder {"version", "fehlt"},
+    wenn sie das Installationsprogramm braucht. Dann hat sich nichts geändert."""
     if not (root / "kern" / "__init__.py").exists():
         raise UpdateError(sprache.t("Programmordner nicht erkannt: {0}", root))
     if is_git_checkout(root):
@@ -194,6 +204,12 @@ def install(repo: str, token: str = "", api: str = "https://api.github.com", bra
     summen, _ = _pruefsummen(repo, tag, token, api)
     if summen is not None and not summen_passen(summen, files):
         raise UpdateError(sprache.t("Das Archiv passt nicht zu den Prüfsummen der veröffentlichten Version – Update abgebrochen."))
+
+    laufzeit = laufzeit_lesen(files.get(LAUFZEIT, b""))
+    if offen := fehlt(laufzeit):
+        return {"version": release_version, "fehlt": offen}
+    if grund := system_python_zu_alt(laufzeit):
+        raise UpdateError(grund)
 
     # Erst alles in einen Zwischenordner schreiben, dann Datei für Datei austauschen.
     stage = root / ".kern-update"
@@ -272,16 +288,114 @@ def _embedded_site_packages() -> Path | None:
     return sp if sp.is_dir() else None
 
 
-PYTHON_INSTALLER = (3, 14)          # Reihe, die das heutige Installationsprogramm mitbringt (installer/build.ps1)
+# ------------------------------------------------------------------------------------------------ Python und Pakete
+# Was diese Version braucht: mitgeliefertes Python und Pakete unter Windows, dazu das älteste Python, mit dem der Quellcode
+# läuft (Linux). Die Datei schreibt .github/scripts/bausteine.py aus installer/build.ps1 und installer/requirements.lock.
+LAUFZEIT = "kern/laufzeit.json"
 
 
-def altes_python(site: Path | None = None, version: tuple | None = None) -> str:
-    """Fassung des mitgelieferten Python, wenn das Installationsprogramm inzwischen eine neuere Reihe mitbringt, sonst "".
-    Ein Update aus der App tauscht nur den Programmcode."""
-    version = version or tuple(sys.version_info[:3])
-    if (site or _embedded_site_packages()) is None or version[:2] >= PYTHON_INSTALLER:
+def laufzeit_lesen(roh: bytes) -> dict:
+    """Inhalt von laufzeit.json; {} bei älteren Versionen ohne diese Datei."""
+    try:
+        d = json.loads(roh.decode("utf-8")) if roh else {}
+    except ValueError:
+        return {}
+    return d if isinstance(d, dict) and isinstance(d.get("pakete", {}), dict) else {}
+
+
+def _hiesige_laufzeit() -> dict:
+    try:
+        return laufzeit_lesen((INSTALL_DIR / LAUFZEIT).read_bytes())
+    except OSError:
+        return {}
+
+
+def _paketname(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def fehlt(laufzeit: dict | None = None, site: Path | None = None, version: tuple | None = None) -> list[str]:
+    """Was der Installation zu dieser Laufzeit fehlt oder zu alt ist, etwa ["Python 3.14.12"]. Ohne Angabe: zur laufenden Version.
+    Nur für das mitgelieferte Python, ein eigenes Python oder eine .venv pflegt der Nutzer."""
+    import importlib.metadata
+    site = site or _embedded_site_packages()
+    laufzeit = _hiesige_laufzeit() if laufzeit is None else laufzeit
+    if site is None or not laufzeit:
+        return []
+    out = []
+    if parse_version(laufzeit.get("python", "")) > tuple(version or sys.version_info[:3]):
+        out.append(f"Python {laufzeit['python']}")
+    da: dict[str, tuple[int, ...]] = {}
+    for d in importlib.metadata.distributions(path=[str(site)]):
+        if d.metadata["Name"]:
+            n = _paketname(d.metadata["Name"])
+            da[n] = max(da.get(n, (0,)), parse_version(d.version))
+    return out + [f"{n} {v}" for n, v in laufzeit.get("pakete", {}).items() if da.get(_paketname(n), (0,)) < parse_version(v)]
+
+
+def system_python_zu_alt(laufzeit: dict, version: tuple | None = None) -> str:
+    """Hinweis, wenn die neue Version auf dem eigenen Python des Rechners nicht mehr liefe, sonst ""."""
+    version = tuple(version or sys.version_info[:3])
+    mindestens = str(laufzeit.get("mindestens") or "")
+    if parse_version(mindestens) <= version:
         return ""
-    return ".".join(map(str, version))
+    return sprache.t("Die neue Version braucht Python {0} oder neuer, hier läuft {1}. Python kommt vom System, aktualisiere es dort. "
+                     "Bis dahin bleibt die bisherige Version.", mindestens, ".".join(map(str, version)))
+
+
+# ------------------------------------------------------------------------------------------------ Installationsprogramm
+def _ablage() -> Path:
+    return data_dir() / "update"
+
+
+def installer_laden(repo: str, version: str, token: str = "", api: str = "https://api.github.com") -> Path:
+    """Installationsprogramm dieser Version laden. Ohne gültige Unterschrift und passende Prüfsumme liegt danach nichts da."""
+    tag, neueste = latest_release(repo, token, api)
+    if neueste != version or parse_version(version) < parse_version(__version__):
+        raise UpdateError(sprache.t("Inzwischen gibt es eine andere Version. Bitte suche noch einmal nach Updates."))
+    summen, _ = _pruefsummen(repo, tag, token, api)
+    name = f"AI-Code-Assistant-Setup-{version}.exe"
+    try:
+        daten = _anhang(repo, tag, name, token, api, timeout=120)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise UpdateError(sprache.t("Antwort von GitHub nicht lesbar.")) from None
+    if daten is None:
+        raise UpdateError(sprache.t("Dieser Version liegt kein Installationsprogramm bei."))
+    if hashlib.sha256(daten).hexdigest() != (summen or {}).get(name):
+        raise UpdateError(sprache.t("Das Installationsprogramm passt nicht zu seiner Prüfsumme und wird nicht gestartet."))
+    ordner = _ablage()
+    shutil.rmtree(ordner, ignore_errors=True)
+    ordner.mkdir(parents=True, exist_ok=True)
+    (ordner / name).write_bytes(daten)
+    return ordner / name
+
+
+def installer_starten(setup: Path, version: str, project: str | None = None, root: Path = INSTALL_DIR) -> None:
+    """Startet das geprüfte Installationsprogramm. Der Aufrufer beendet danach die App, darauf wartet es."""
+    (setup.parent / "versuch.json").write_text(json.dumps({"version": version, "project": project}), encoding="utf-8")
+    args = [str(setup), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCLOSEAPPLICATIONS", f"/DIR={root}",
+            f"/LOG={setup.parent / 'installation.log'}", f"/WARTEN={os.getpid()}", "/NEUSTART=1"]
+    flags = 0x00000008 | 0x00000200 if sys.platform == "win32" else 0   # DETACHED_PROCESS | NEW_PROCESS_GROUP
+    # Arbeitsordner außerhalb der Installation, sonst ließe sie sich nicht austauschen
+    subprocess.Popen(args, cwd=str(setup.parent), creationflags=flags, close_fds=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+
+
+def installer_ergebnis() -> dict:
+    """Nach einem Neustart durch das Installationsprogramm: {"project", "fehler"}, sonst {}. Räumt bei Erfolg auf."""
+    ordner = _ablage()
+    try:
+        d = json.loads((ordner / "versuch.json").read_text(encoding="utf-8"))
+        version, project = str(d["version"]), d.get("project")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+    (ordner / "versuch.json").unlink(missing_ok=True)
+    if version == __version__ and not fehlt():
+        shutil.rmtree(ordner, ignore_errors=True)
+        return {"project": project, "fehler": ""}
+    return {"project": project, "fehler": sprache.t(
+        "Version {0} ließ sich nicht einrichten, die bisherige läuft weiter. Schließe andere Fenster der App und versuche es noch "
+        "einmal. Das Protokoll liegt in {1}.", version, ordner / "installation.log")}
 
 
 def _requirements(text: str) -> list[tuple[str, str]]:

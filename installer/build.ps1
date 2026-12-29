@@ -10,7 +10,7 @@ param([Parameter(Mandatory = $true)][ValidatePattern('^\d+\.\d+\.\d+$')][string]
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
-# Neue Reihe: auch PYTHON_INSTALLER in kern/updater.py und python-version in den Workflows ändern
+# Neue Fassung: danach „python .github/scripts/bausteine.py --liste“, bei einer neuen Reihe auch python-version in den Workflows
 $PyVersion = "3.14.11"
 $PySha     = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 $RceditSha = "3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a"
