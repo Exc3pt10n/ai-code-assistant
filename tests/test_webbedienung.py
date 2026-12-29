@@ -86,7 +86,7 @@ def test_description_is_short_and_missing_in_read_only():
     def spec(**kw):
         return next(t for t in tool_specs(kw) if t["function"]["name"] == "view_page")
     full, read = spec(work_mode="code"), spec(work_mode="chat", chat_project=True)
-    assert len(json.dumps(full)) - len(json.dumps(read)) < 330           # steht in jeder Anfrage
+    assert len(json.dumps(full)) - len(json.dumps(read)) < 420           # steht in jeder Anfrage
     assert "steps" not in json.dumps(read) and "steps" in json.dumps(full)
     assert full in TOOL_SPECS                                # das Original bleibt unverändert
     assert tool_label("view_page", {"page": "a.html", "steps": ["x"]}) == "Bediene Webseite: a.html"

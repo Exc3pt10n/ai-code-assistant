@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.45.2 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.46.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -103,7 +103,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 ### Änderungen ansehen und zurücknehmen
 
 - **Schritte:** Unter jeder Antwort siehst du, was AI Code Assistant getan hat (gesucht, gelesen, geändert, ausgeführt). Ein Klick auf einen Schritt zeigt Details.
-- **Änderungen:** Am Ende steht ein Kasten mit einer Zeile je Punkt: Ergebnis, geänderte Dateien, Aussagekraft der Tests. Ein Klick auf die Zeile zeigt die Einzelheiten. Dort kannst du die Änderungen **ansehen** oder **rückgängig machen**. Gibt es zum Zweig einen offenen Pull-Request, dem die Änderungen noch fehlen, steht das in der letzten Zeile, mit **Hochladen …**.
+- **Änderungen:** Am Ende steht ein Kasten mit einer Zeile je Punkt: Ergebnis, geänderte Dateien, Aussagekraft der Tests. Ein Klick auf die Zeile zeigt die Einzelheiten. Dort kannst du die Änderungen **ansehen** oder **rückgängig machen**. Gibt es zum Zweig einen offenen Pull-Request, dem die Änderungen noch fehlen, steht das in der letzten Zeile, mit **Hochladen …**. Ist ein Pull-Request zusammengeführt und der Chat schon lang, steht dort auch **„Neuer Chat mit Kurzfassung“**: Das Modell nimmt das Wichtigste in einen neuen Chat mit, der alte bleibt erhalten.
 - **Zeilen kommentieren:** In der Änderungsansicht eine Zeile anklicken, Kommentar schreiben, mehrere sammeln und zusammen als einen Auftrag abschicken.
 - **Ab hier neu:** An jeder eigenen Nachricht kannst du die Unterhaltung, den Code oder beides auf den Stand davor zurücksetzen oder dort einen neuen Chat abzweigen. Was du selbst geändert hast, zeigt die App vorher.
 
@@ -295,7 +295,7 @@ Danach findest du alles im **GitHub-Fenster** (Knopf „GitHub“ oben neben dem
 - **Hochladen:** kurze Beschreibung eingeben, AI Code Assistant speichert die Änderungen (Commit) und lädt sie hoch. Die Zahl am Knopf (z. B. ↑2) zeigt, was noch nicht hochgeladen ist, ↓1 einen neueren Stand auf GitHub.
 - **Als Pull-Request oder direkt:** Beim Hochladen wählst du, ob die Änderung direkt auf den Hauptzweig (`main`) geht oder als **Pull-Request** auf einem eigenen Zweig (z. B. `ai/calm-river-fix`). Beim Pull-Request bleibt `main` unverändert, bis du ihn auf GitHub prüfst und zusammenführst. Das Fenster zeigt dann den Zweig, einen Link zum Pull-Request und **„Zurück zu main“**. Die Wahl wird gemerkt.
 - **Eigener Zweig je Aufgabe:** In Projekten mit GitHub legt AI Code Assistant vor der ersten Änderung einen Zweig `ai/…` an, `main` bleibt unverändert. Ist der Pull-Request zusammengeführt, holt **„Aufräumen“** den neuesten Stand und löscht den erledigten Zweig auf deinem PC. Abschaltbar in den Einstellungen.
-- **Committen und hochladen in einem Auftrag:** „Behebe das und öffne einen Pull-Request“ geht in einem Schritt. Vor dem Hochladen prüft die App die Änderung mit den Tests des Projekts und committet sie. Sind die Tests rot, wird nichts hochgeladen. Hat das Projekt keine Tests, wird ungeprüft committet, und das Modell soll es dir sagen. Das Hochladen bestätigst du vorher. Nur bei „Alles ohne Nachfrage“ entfällt das, wenn dein Auftrag es ausdrücklich verlangt.
+- **Committen und hochladen in einem Auftrag:** „Behebe das und öffne einen Pull-Request“ geht in einem Schritt. Vor dem Hochladen prüft die App die Änderung mit den Tests des Projekts und committet sie. Sind die Tests rot, wird nichts hochgeladen. Hat das Projekt keine Tests, wird ungeprüft committet, und das Modell soll es dir sagen. Das Hochladen bestätigst du vorher. Nur bei „Alles ohne Nachfrage“ entfällt das, wenn dein Auftrag es ausdrücklich verlangt. Läuft in den GitHub-Workflows `npm audit`, prüft die App das vor dem Pull-Request schon auf deinem PC, bei ioBroker-Adaptern auch die neue Version.
 - **Issues lösen (`/issue`):** `/issue 591` oder „Behebe Issue 591 und öffne einen PR“ liest das Issue samt Kommentaren und gibt es dem Modell als Auftrag. Es prüft das Problem zuerst am Code. Trifft es zu, ändert es den Code auf einem eigenen Zweig und öffnet einen Pull-Request, den du vorher bestätigst. „Fixes #591“ ergänzt die App selbst. Hinter der Nummer kannst du einen Wunsch angeben, zum Beispiel `/issue 591 ändere die Einstellungen nicht`. `/issue` allein zeigt die offenen Issues, ohne Modell. Vor Internet-Zugriffen und Hochladen fragt die App dabei auch bei „Alles ohne Nachfrage“. Bei einem Fork gelten die Issues des ursprünglichen Repositorys, wenn es im Fork keine passenden gibt. In geplanten Aufträgen geht das nicht, denn der Text der Issues kommt von Fremden.
 - **Issues und Pull-Requests lesen:** „Welche Issues sind offen?“ oder „Worum geht es in PR 13?“ beantwortet das Modell mit deinem GitHub-Konto, auch in privaten Repositories. Gehört das private Repository nicht zum offenen Projekt, fragt die App vorher.
 - **Kommentieren, schließen, mergen:** „Schließ Issue 9 mit einer kurzen Begründung“ oder „Merge PR 13“ erledigt AI Code Assistant mit deinem GitHub-Konto. Jeder einzelne Schritt fragt vorher und zeigt Titel und vollen Text, auch bei „Alles ohne Nachfrage“. Vor dem Mergen siehst du, ob Prüfungen rot oder noch nicht fertig sind. Gemergt wird genau der Stand, den du bestätigt hast. Entwürfe und Pull-Requests mit Konflikten werden nicht gemergt.
@@ -510,7 +510,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.45.2` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.46.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

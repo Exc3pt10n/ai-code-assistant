@@ -222,6 +222,17 @@ def pruefbefehl(root, settings) -> str | None:
     return next((b for p in aktive(root, settings, "pruefbefehl") if (b := p.pruefbefehl(Path(root)))), None)
 
 
+def vor_aenderung(kasten, rel: str, vorher: str, nachher: str) -> tuple[str, str] | None:
+    root, s = kasten.project.root, kasten.settings
+    return next((r for p in aktive(root, s, "vor_aenderung") if _angebot(p, root, s)
+                 and (r := p.vor_aenderung(App(kasten, p.id), rel, vorher, nachher))), None)
+
+
+def vor_pull_request(kasten, ablaeufe: list[str]) -> list[tuple[str, str]]:
+    root, s = kasten.project.root, kasten.settings
+    return [r for p in aktive(root, s, "vor_pull_request") if _angebot(p, root, s) and (r := p.vor_pull_request(App(kasten, p.id), ablaeufe))]
+
+
 def nach_hochladen(kasten, pull_request: bool) -> list[tuple[str, str]]:
     root, s = kasten.project.root, kasten.settings
     return [r for p in aktive(root, s, "nach_hochladen") if _angebot(p, root, s) and (r := p.nach_hochladen(App(kasten, p.id), pull_request))]

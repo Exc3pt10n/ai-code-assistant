@@ -1525,3 +1525,10 @@ button.env-klick:focus-visible { outline: 2px solid var(--accent); outline-offse
 .of-info, .of-stand { font-size: 12.5px; color: var(--muted); }
 .of-stand { color: var(--ok, var(--text)); }
 .of-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Kurzfassung aus dem vorigen Chat (uebergabe.js) */
+.uebergabe summary { cursor: pointer; display: flex; align-items: center; gap: 8px; list-style: none; font-weight: 600; }
+.uebergabe summary::-webkit-details-marker { display: none; }
+.uebergabe details[open] > summary > .chev { transform: none; }
+.uebergabe .md { margin-top: 8px; }
+.abschluss:empty { display: none; }

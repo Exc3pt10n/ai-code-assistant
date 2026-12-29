@@ -126,6 +126,7 @@ function onWatchEvent(ev) {
   const vorige = ev.karte && karten.find((k) => k._karte === ev.karte), still = ev.punkte.every((p) => p.still);
   const ids = ev.punkte.flatMap((p) => (p.items || []).filter((i) => i.kind === "check" || i.text).filter((i) => i.state !== "APPROVED").map((i) => i.id));
   const ende = ev.punkte.some((p) => ["merged", "closed", "weg"].includes(p.art));
+  if (ev.punkte.some((p) => p.art === "merged")) gemergtMerken(ev.number);
   const c = el("div", "card pr-meldung");
   c._watch = ev.watch; c._karte = ev.karte; c._ids = ids;
   c.innerHTML = T`<div class="card-title">${ic("eye")}<span>${ev.art === "start" ? T`Pull-Request #${ev.number} wird beobachtet` : T`Pull-Request #${ev.number}`}</span>
