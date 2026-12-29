@@ -740,6 +740,13 @@ _GIT_VOR = r"\bgit(?:\.exe)?\s+(?:-\S+\s+(?:[^\s-]\S*\s+)?)*"
 _HOCHLADEN = re.compile(_GIT_VOR + r"push(?![\w-])|\bgh(?:\.exe)?\s+pr\s+create\b", re.I)
 _ZWEIGWECHSEL = re.compile(_GIT_VOR + r"(?:switch(?![\w-])|checkout\s+-[bB]\b)", re.I)
 _CHECKOUT = re.compile(_GIT_VOR + r"checkout\s+([^\s&|;-][^\s&|;]*)\s*(?=$|[&|;])", re.I)
+# Letzter Schritt eines Plans, der nur prüft: Den hakt die App ab, wenn die Prüfung grün ist. Alles, was etwas ändert, hochlädt
+# oder einen Blick des Menschen braucht, gehört nicht dazu.
+NUR_PRUEFEN = re.compile(r"prüf|kontroll|verifi|validat|\b(?:tests?|testen|testlauf|lint\w*|check\w*|audit|build)\b", re.I)
+NICHT_NUR_PRUEFEN = re.compile(r"commit|push|hochlad|upload|pull.?request|\bprs?\b|\bmerge|release|veröffentl|publish|schreib|\bwrite|ergänz|"
+                               r"anpass|\badd|\bfix|\bbeheb|änder|\bchange|updat|aktualisier|implement|umsetz|anleg|erstell|creat|"
+                               r"einbau|manuell|manual|browser|selbst ausprob", re.I)
+NUR_TESTS = re.compile(r"\W*(?:(?:alle|all|the|die|run|unit|unit-)\W+)*(?:unit)?tests?(?:\W+(?:ausführen|laufen lassen|prüfen|starten|run|pass))*\W*", re.I)
 TODO_MAHNEN, TODO_MAHNEN_PR = 25, 5      # so viele Aufrufe darf die Aufgabenliste alt sein (nach einem Pull-Request weniger)
 _SELBST_COMMITTET = re.compile(_GIT_VOR + r"commit(?![\w-])", re.I)
 _PYTEST_CMD = re.compile(r"(?:^|[\s/\\])(?:-m\s+)?pytest(?:\.exe)?\b[^&|;]*$")
@@ -1296,6 +1303,7 @@ class Agent:
         self.queued = False                 # Auftrag aus der Warteschlange: die regelt ihre Zweige selbst
         self.selbst = False                 # Auftrag, den die App von selbst gestartet hat
         self._todos_alter = 0               # Werkzeugaufrufe seit der letzten Änderung an der Aufgabenliste
+        self._todos_lief: bool | None = None        # ging der letzte Befehl seitdem gut? None: keiner gelaufen
         self._zweig: dict | None = None     # G1: Stand dieses Auftrags {base, before, branch}
         self._zweig_note = ""               # einmaliger Hinweis fürs Modell
         self._ordner = ordnerregeln.FolderRules()   # H2: Regeln aus Unterordnern, je Auftrag einmal
@@ -5680,6 +5688,8 @@ class Agent:
                     self._circle_stop = True          # K2: dich fragen statt einfach aufhören
                     final = True
                     break
+            if final and not self._stop and not halt:
+                self._todos_abhaken(tid)
             if final and self._todos_open() and not self._stop and not halt:
                 rest = self._todos_open()
                 self.emit({"type": "notice", "turn": tid, "text":
@@ -5908,6 +5918,8 @@ class Agent:
         except Exception as e:  # noqa: BLE001 – die Prüfung ist Zugabe und darf den Auftrag nicht stören
             protokoll.error("Beweisprüfung vorbereiten", e)
             return False
+        if v and not self.settings.get("unattended") and beweis.nur_angaben(v):
+            v = None                                     # „Tests ergänzen“ wäre hier kein sinnvoller Rat
         self.beweis.merken(tid, v)
         if not v or self.settings.get("unattended"):
             return False
@@ -6249,6 +6261,8 @@ class Agent:
 
         Gesehen 29.12.2026: Nach zwei Pull-Requests und über 180 Schritten stand der Plan noch auf 0 von 6."""
         offen = self._todos_open()
+        if name == "run_command":
+            self._todos_lief = ok
         if not offen or name == "update_todos":
             return ""
         self._todos_alter += 1
@@ -6259,13 +6273,30 @@ class Agent:
         return (f"\n[The user sees your task list. You last updated it {alter} tool calls ago: {len(self._todos) - len(offen)} of "
                 f"{len(self._todos)} done, now: {jetzt}. If that is out of date, call update_todos together with your next step.]")
 
+    def _todos_abhaken(self, tid: str) -> None:
+        """Offen ist nur noch der letzte Schritt, er besteht aus Prüfen, und die Prüfung ist grün: abhaken.
+
+        Gesehen 29.12.2026: Das Modell prüfte alles, schrieb die Antwort und vergaß die Liste. Neben „Fertig und geprüft“
+        stand der Plan weiter auf 3 von 4, mit laufendem Schritt."""
+        offen, pruefung = self._todos_open(), getattr(self, "_last_check", None) or {}
+        if len(offen) != 1 or offen[0]["status"] != "in_progress" or getattr(self, "_circle_stop", False) \
+                or pruefung.get("ok") is not True or pruefung.get("check") not in ("tests", "build", "selftest"):
+            return
+        text = offen[0]["text"]
+        if not NUR_PRUEFEN.search(text) or NICHT_NUR_PRUEFEN.search(text):
+            return
+        # Eigene Befehle des Modells müssen gelungen sein. Lief keiner, belegt der Testlauf der App nur „Tests ausführen“.
+        if self._todos_lief or (self._todos_lief is None and pruefung["check"] == "tests" and NUR_TESTS.fullmatch(text)):
+            self._todos = [{**i, "status": "done"} for i in self._todos]
+            self.emit({"type": "todos", "turn": tid, "items": self._todos})
+
     def _update_todos(self, tid: str, args: dict) -> ToolResult:
         """D3: Aufgabenliste des Modells übernehmen und in der Oberfläche zeigen."""
         items = normalize_todos(args.get("items"))
         if not items:
             return ToolResult("Error: give items as a list of {text, status} with status pending, in_progress or done.",
                               sprache.t("leere Aufgabenliste"), ok=False)
-        self._todos, self._todos_alter = items, 0
+        self._todos, self._todos_alter, self._todos_lief = items, 0, None
         self.emit({"type": "todos", "turn": tid, "items": items})
         done = sum(1 for i in items if i["status"] == "done")
         nxt = next((i["text"] for i in items if i["status"] == "in_progress"), None) or \

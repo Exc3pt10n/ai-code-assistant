@@ -2058,5 +2058,9 @@
  "AICA erinnert dich nach einer neuen Version daran, diese WordPress-Seiten anzupassen. {0}": "After a new version, AICA reminds you to update these WordPress pages. {0}",
  "Noch keine verknüpft. Schreib im Chat <b>/website</b>, dann sucht AICA sie mit dir zusammen.": "None linked yet. Type <b>/website</b> in the chat and AICA looks for them together with you.",
  "eine Datei hochladen": "upload a file",
- "Datei <b>{0}</b> ({1}) wird hochgeladen{2}": "File <b>{0}</b> ({1}) will be uploaded{2}"
+ "Datei <b>{0}</b> ({1}) wird hochgeladen{2}": "File <b>{0}</b> ({1}) will be uploaded{2}",
+ "Noch nicht hochgeladen": "Not uploaded yet",
+ "Hochladen …": "Upload …",
+ "Pull-Request #{0} bleibt rot, bis du die Änderungen hochlädst.": "Pull request #{0} stays red until you upload the changes.",
+ "Pull-Request #{0} hat die Änderungen noch nicht.": "Pull request #{0} does not have the changes yet."
 }

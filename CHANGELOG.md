@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.45.2 – 29.12.2026
+
+**Verbessert**
+- **Am Ende steht, was noch zu tun ist:** Liegt eine Änderung nur auf deinem PC, während auf GitHub ein Pull-Request offen ist, steht das jetzt als letzte Zeile im Kasten am Auftragsende, zum Beispiel „Pull-Request #84 bleibt rot, bis du die Änderungen hochlädst“, mit dem Knopf „Hochladen …“. Bisher stand dort nur „Fertig und geprüft“. Hochgeladen wird weiterhin nur, wenn du es willst.
+
+**Behoben**
+- **Plan blieb am letzten Schritt stehen:** Besteht der letzte Schritt nur noch aus Prüfen und sind die Prüfungen grün, hakt AICA ihn jetzt selbst ab, wenn das Modell es vergisst. Ist wirklich noch etwas offen, steht der Hinweis darauf sichtbar im Chat und nicht mehr im zugeklappten Arbeitsblock.
+- **Unpassender Rat „Tests ergänzen“:** Hat ein Auftrag nur Versionen, Paketlisten, Einstellungsdateien oder Texte geändert, bewertet AICA die Aussagekraft der Tests nicht mehr. Dafür gibt es keinen sinnvollen Test.
+
 ## 0.45.1 – 29.12.2026
 
 **Verbessert**

@@ -126,6 +126,17 @@ def vorlage(agent, text: str, ergebnis: dict) -> Vorlage | None:
                    schutz=agent.settings.get("sandbox") is True and _schutz_da())
 
 
+ANGABEN = (".md", ".txt", ".rst", ".json", ".lock", ".toml", ".yaml", ".yml", ".cfg", ".ini")
+
+
+def nur_angaben(v: Vorlage) -> bool:
+    """Nur Versionen, Paketlisten, Einstellungen und Texte geändert, kein Programmcode.
+
+    Gesehen 29.12.2026: Nach „npm audit fix“ und einer neuen Versionsnummer stand da „Aussagekraft der Tests: gering“ mit dem
+    Rat, Tests zu ergänzen. Ein Test, der an einer Versionsnummer scheitert, nützt niemandem."""
+    return all(v.ist_test(r) or r.lower().endswith(ANGABEN) for r in v.neu)
+
+
 # ---------------------------------------------------------------- Kopie mit altem oder neuem Stand
 class Kopie:
     def __init__(self, v: Vorlage, stopp: Callable[[], bool], schutz_fuer=None):

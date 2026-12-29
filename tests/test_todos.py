@@ -55,3 +55,38 @@ def test_finished_list_is_cleared_for_a_new_task(tmp_path):
     ag.run_turn("Baue f in a.py um")
     ag.run_turn("Was macht g?")
     assert ag._todos == []
+
+
+def _pruefschritt(tmp_path, letzter, befehl="python -m pytest -q", antwort="Fertig."):
+    items = [{"text": "f anpassen", "status": "done"}, {"text": letzter, "status": "in_progress"}]
+    p = _mkproj(tmp_path / "p", {"a.py": "def f():\n    return 1\n",
+                                 "test_a.py": "from a import f\n\n\ndef test_f():\n    assert f() > 0\n"})
+    events = []
+    ag = Agent(p, FakeBackend([("edit_file", {"path": "a.py", "old_text": "return 1", "new_text": "return 10"}),
+                               ("update_todos", {"items": items}),
+                               *([("run_command", {"command": befehl})] if befehl else []), antwort, antwort, antwort]),
+               settings(tmp_path, permission_mode="alles", selftest=False), events.append)
+    ag.run_turn("Ändere f in a.py so, dass es 10 liefert")
+    assert any(e["type"] == "verified" and e["ok"] for e in events)
+    offen = any(e["type"] == "notice" and e["text"].startswith("Laut Aufgabenliste noch offen") for e in events)
+    fertig = all(i["status"] == "done" for i in [e for e in events if e["type"] == "todos"][-1]["items"])
+    assert fertig != offen
+    return fertig
+
+
+def test_vergessener_pruefschritt_wird_abgehakt(tmp_path):
+    """Gesehen 29.12.2026: „Fertig und geprüft“, der Plan stand weiter auf 3 von 4."""
+    assert _pruefschritt(tmp_path, "audit, test, lint, check, build prüfen und Diffs kontrollieren")
+
+
+def test_testschritt_belegt_auch_der_lauf_der_app(tmp_path):
+    assert _pruefschritt(tmp_path, "Tests ausführen", befehl="")
+
+
+def test_offenes_bleibt_offen(tmp_path):
+    for n, (text, befehl) in enumerate([("Changelog schreiben und prüfen", "python -m pytest -q"),
+                                        ("Pull-Request öffnen und Checks prüfen", "python -m pytest -q"),
+                                        ("README anpassen", "python -m pytest -q"),
+                                        ("lint und build prüfen", ""),
+                                        ("lint und build prüfen", "python -c \"raise SystemExit(1)\"")]):
+        assert not _pruefschritt(tmp_path / str(n), text, befehl), text

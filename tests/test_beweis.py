@@ -429,3 +429,13 @@ def test_windows_line_endings_in_unittest_output():
     aus = ("test_ohne (test_preis.T.test_ohne)\r\nMit Beschreibung ... ok\r\ntest_mit (test_preis.T.test_mit) ... FAIL\r\n\r\n"
            + "=" * 70 + "\r\nFAIL: test_mit (test_preis.T.test_mit)\r\n" + "-" * 70 + "\r\nNameError: name 'x' is not defined\r\n")
     assert beweis._unittest(beweis._text(aus.encode())) == {"test_preis.T.test_ohne": "ok", "test_preis.T.test_mit": "fehlt"}
+
+
+def test_nur_angaben_geaendert(tmp_path):
+    """Gesehen 29.12.2026: Nach einer neuen Versionsnummer riet die App, Tests zu ergänzen."""
+    def nur(*dateien):
+        return beweis.nur_angaben(SimpleNamespace(neu=dict.fromkeys(dateien, b""), ist_test=beweis.is_test_path))
+    assert nur("package.json", "package-lock.json", "io-package.json", "README.md")
+    assert nur("pyproject.toml", "tests/test_a.py")
+    assert not nur("package.json", "src/main.ts")
+    assert not nur("schema.sql")

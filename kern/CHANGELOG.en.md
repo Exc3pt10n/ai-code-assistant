@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.45.2 – December 29, 2026
+
+**Improved**
+- **The end of a task says what is left to do:** if a change is only on your PC while a pull request is open on GitHub, the last line of the box at the end of the task now says so, for example “Pull request #84 stays red until you upload the changes”, with the button “Upload …”. Until now it only said “Done and checked”. As before, nothing is uploaded unless you want it.
+
+**Fixed**
+- **Plan stuck at the last step:** if the last step only consists of checking and the checks are green, AICA now ticks it off itself when the model forgets to. If something really is still open, the note about it is visible in the chat and no longer hidden in the collapsed work block.
+- **Unhelpful advice “Add tests”:** if a task only changed versions, package lists, settings files or texts, AICA no longer rates the test strength. There is no useful test for that.
+
 ## 0.45.1 – December 29, 2026
 
 **Improved**
