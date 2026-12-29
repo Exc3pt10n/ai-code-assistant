@@ -481,3 +481,31 @@ def test_a_slow_server_is_checked_again(monkeypatch):
     assert not ssh.liest_frei(ssh.kennen(e)) and not gemerkt
     antwort.aus, antwort.status = "Linux\nshell=/bin/bash\n", ""
     assert ssh.liest_frei(ssh.kennen(e)) and gemerkt == [{"system": "Linux", "shell": "bash"}]
+
+
+def test_damaged_file_is_not_overwritten(tmp_path):
+    """Eine unlesbare Datei gilt beim Ändern nicht als leer: Sonst löschte das nächste Speichern alle anderen Server."""
+    eintragen()
+    f = ssh._file()
+    kaputt = f.read_text(encoding="utf-8")[:-3]
+    f.write_text(kaputt, encoding="utf-8")
+    assert ssh.load() == []
+    for tun in (lambda: ssh.upsert({"name": "neu", "host": "10.0.0.9", "user": "ich"}), lambda: ssh.remove("echt"), lambda: ssh.set_enabled("echt", False)):
+        with pytest.raises(ValueError):
+            tun()
+    assert f.read_text(encoding="utf-8") == kaputt
+
+
+def test_real_copy_keeps_credentials_private(tmp_path, server):
+    """Eine neue Datei mit Zugangsdaten darf auf dem Server nur der angemeldete Benutzer lesen."""
+    bestaetigt()
+    ssh.test("echt")
+    tb, _ = kasten(tmp_path, "ja")
+    ziel = tmp_path / "ziel"
+    ziel.mkdir()
+    for name, rechte in ((".env", 0o600), ("seite.html", 0o644)):
+        (tmp_path / "projekt" / name).write_text("x=1", encoding="utf-8")
+        assert tb.run("server_copy", {"path": name, "target": str(ziel)}).ok
+        assert (ziel / name).stat().st_mode & 0o777 == rechte
+    r = tb.run("server_copy", {"path": "seite.html", "target": str(ziel / "fehlt" / "x.html")})
+    assert not r.ok and str(ziel / "fehlt") in r.text and "No such file" not in r.text and "rm:" not in r.text

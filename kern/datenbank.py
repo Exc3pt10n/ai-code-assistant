@@ -79,10 +79,15 @@ def _norm(e: dict) -> dict:
     return out
 
 
-def load() -> list[dict]:
+def load(streng: bool = False) -> list[dict]:
+    """streng: vor dem Ändern. Eine unlesbare Datei gilt dann als Fehler und nicht als leer, sonst gingen alle Verbindungen verloren."""
     try:
         d = json.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as e:
+        if streng:
+            raise ValueError(sprache.t("Die gespeicherten Datenbanken lassen sich nicht lesen: {0}", _file())) from e
         return []
     out, altbestand = [], False
     for e in d if isinstance(d, list) else []:
@@ -148,7 +153,7 @@ def prepare(entry: dict) -> dict:
 def upsert(entry: dict) -> dict:
     new = prepare(entry)
     old_name = clean_name(entry.get("old_name") or new["name"])
-    entries = load()
+    entries = load(streng=True)
     if old_name != new["name"] and any(e["name"] == new["name"] for e in entries):
         raise ValueError(sprache.t("Es gibt schon eine Datenbank mit dem Namen „{0}“.", new['name']))
     save([e for e in entries if e["name"] not in (old_name, new["name"])] + [new])
@@ -156,7 +161,7 @@ def upsert(entry: dict) -> dict:
 
 
 def set_enabled(name: str, on: bool) -> None:
-    entries = load()
+    entries = load(streng=True)
     for e in entries:
         if e["name"] == name:
             e["enabled"] = bool(on)
@@ -164,7 +169,7 @@ def set_enabled(name: str, on: bool) -> None:
 
 
 def remove(name: str) -> None:
-    save([e for e in load() if e["name"] != name])
+    save([e for e in load(streng=True) if e["name"] != name])
 
 
 def enabled() -> list[dict]:

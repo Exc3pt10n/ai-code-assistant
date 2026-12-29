@@ -204,6 +204,8 @@ def test_was_nie_hochgeht(wp, tmp_path):
 # ---------------------------------------------------------------- Version des Programms
 @pytest.mark.parametrize("datei,text,erwartet", [
     ("package.json", '{"version": "2.3.4"}', "2.3.4"), ("pyproject.toml", '[tool.x]\nversion = "9"\n[project]\nname = "a"\nversion = "1.2"\n', "1.2"),
+    ("pyproject.toml", '[project]\nname = "a"\nauthors = [{name = "X"}]\nversion = "1.3"\n[tool.y]\nversion = "9"\n', "1.3"),
+    ("pyproject.toml", '[project]\nname = "a"\ndynamic = ["version"]\n[tool.y]\nversion = "9"\n', ""),
     ("Cargo.toml", '[package]\nname = "a"\nversion = "0.3.0"\n[dependencies]\nb = "1"\n', "0.3.0"), ("mein.php", "<?php\n/**\n * Plugin Name: X\n * Version: 1.4\n */", "1.4"),
     ("style.css", "/*\nTheme Name: T\nVersion: 2.0\n*/", "2.0"), ("A.csproj", "<Project><Version>3.1.0</Version></Project>", "3.1.0"),
     ("kern/__init__.py", '__version__ = "0.45.0"', "0.45.0"), ("VERSION", "v5.0\n", "5.0"), (".git/packed-refs", "abc123 refs/tags/v1.9.0\nabc124 refs/tags/v1.10.0\nabc refs/tags/alt", "1.10.0"),
@@ -381,3 +383,15 @@ def test_gespeichertes_passwort_geht_auch_in_binaerdateien_nicht_hoch(wp, tmp_pa
     z.specs({})                                     # meldet die Passwörter an
     (box.project.root / "a.bin").write_bytes(b"\x00\x01\x02\xff" + PW.encode(art) + b"\x00\x07")
     assert not box.run("login_request", {"path": "/wp-json/wp/v2/media", "file": "a.bin"}).ok and not fragen
+
+
+def test_unlesbare_datei_wird_nicht_ueberschrieben(tmp_path):
+    seite = {"login": "blog", "url": "https://x.example", "ref": "pages/1", "title": "T", "link": "https://x.example/t"}
+    w.verknuepfen(tmp_path, [seite])
+    f = w._file()
+    kaputt = f.read_text(encoding="utf-8")[:-3]
+    f.write_text(kaputt, encoding="utf-8")
+    assert w.merkzettel(tmp_path)["pages"] == []
+    with pytest.raises(w.ZugangFehler):
+        w.verknuepfen(tmp_path, [seite])
+    assert f.read_text(encoding="utf-8") == kaputt
