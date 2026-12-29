@@ -18,11 +18,14 @@ Write-Host "Installieren nach $dir"
 $p = Start-Process -FilePath $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$dir`"" -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "Installation fehlgeschlagen (Code $($p.ExitCode))" }
 # Der Ordner liegt außerhalb des Benutzerordners: Andere Benutzer dürfen dort nur lesen
-$offen = (Get-Acl $dir).Access | Where-Object {
-  $_.AccessControlType -eq "Allow" -and
-  $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -in "S-1-1-0", "S-1-5-11", "S-1-5-32-545" -and
-  ($_.FileSystemRights.ToString() -match "Write|Modify|FullControl|Create|Append") }
-if ($offen) { throw "Andere Benutzer dürfen in den Programmordner schreiben: $($offen | Out-String)" }
+function Assert-NurLesen([string]$Ordner) {
+  $offen = (Get-Acl $Ordner).Access | Where-Object {
+    $_.AccessControlType -eq "Allow" -and
+    $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -in "S-1-1-0", "S-1-5-11", "S-1-5-32-545" -and
+    ($_.FileSystemRights.ToString() -match "Write|Modify|FullControl|Create|Append") }
+  if ($offen) { throw "Andere Benutzer dürfen in $Ordner schreiben: $($offen | Out-String)" }
+}
+Assert-NurLesen $dir
 $exe = Join-Path $dir "python\AI Code Assistant.exe"
 if (-not (Test-Path $exe)) { throw "Programmdatei fehlt: $exe" }
 $lnk = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\AI Code Assistant.lnk"
@@ -71,10 +74,13 @@ $global:LASTEXITCODE = 0      # die 1 war gewollt und darf nicht der Rückgabewe
 Write-Host "Ordner, in den alle Benutzer schreiben dürfen"
 New-Item -ItemType Directory -Force $offenerOrdner | Out-Null
 icacls $offenerOrdner /grant "*S-1-5-11:(OI)(CI)M" | Out-Null
+# so stehen die Rechte für „Benutzer“ üblicherweise an einem Laufwerk: Dateien und Ordner anlegen, je ein eigener Eintrag
+icacls $offenerOrdner /grant "*S-1-5-32-545:(CI)(AD)" | Out-Null
+icacls $offenerOrdner /grant "*S-1-5-32-545:(CI)(IO)(WD)" | Out-Null
 $p = Start-Process -FilePath $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$offenerOrdner`"" -Wait -PassThru
 if ($p.ExitCode -ne 0) { throw "Installation in offenen Ordner fehlgeschlagen (Code $($p.ExitCode))" }
-$acl = icacls $offenerOrdner | Out-String
-if ($acl -match "Authenticated Users") { throw "Alle Benutzer dürfen noch schreiben: $acl" }
+Assert-NurLesen $offenerOrdner
+Assert-NurLesen (Join-Path $offenerOrdner "python")
 & (Join-Path $offenerOrdner "python\python.exe") -c "import sys; assert sys.version_info >= (3, 14); import kern"
 if ($LASTEXITCODE) { throw "Programm startet im geschützten Ordner nicht" }
 $p = Start-Process -FilePath (Join-Path $offenerOrdner "unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
