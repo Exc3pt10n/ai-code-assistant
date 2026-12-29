@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, angebot, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, notizen, ollama_tuning, plugins, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, angebot, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, notizen, ollama_tuning, plugins, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, website, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -54,7 +54,7 @@ def _seite() -> str:
 STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/javascript", "/en.json": "application/json",
           "/app.js": "application/javascript", "/kommentare.js": "application/javascript",
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript", "/eichung.js": "application/javascript",
-          "/notizen.js": "application/javascript", "/rollen.js": "application/javascript", "/zugaenge.js": "application/javascript",
+          "/notizen.js": "application/javascript", "/rollen.js": "application/javascript", "/zugaenge.js": "application/javascript", "/website.js": "application/javascript",
           "/cloudnutzung.js": "application/javascript", "/beobachten.js": "application/javascript",
           "/nachrichten.js": "application/javascript", "/lesen.js": "application/javascript",
           "/markdown.js": "application/javascript", "/prlinks.js": "application/javascript",
@@ -444,6 +444,7 @@ class App:
                 "index_ms": round(self.project.last_index_ms), "indexing": self.indexing,
                 "test_command": self.project.detect_test_command() if self.project.indexed else None,
                 "git": git_info(self.project.root) if self.project.indexed else None,
+                "website": None if is_free_dir(self.project.root) or not self.project.indexed else website.offen(self.project.root, git_info(self.project.root)),
                 "git_karte": None if is_free_dir(self.project.root) else git_karte(self.project.root),
                 "rules": 0 if is_free_dir(self.project.root) else projektregeln.count(self.project.root),
                 "rules_frei": is_free_dir(self.project.root) or projektregeln.ist_frei(self.project.root),
@@ -1777,6 +1778,10 @@ class App:
                     f"[Note: the project is now on the git branch {branch}. Files may differ from what you saw "
                     "earlier. Read them again before you describe or change them.]"})
 
+    def website_seiten(self) -> list[dict] | None:
+        """Mit dem offenen Projekt verknüpfte WordPress-Seiten, None ohne Projekt"""
+        return None if not self.project or is_free_dir(self.project.root) else website.merkzettel(self.project.root)["pages"]
+
     def git_task_new(self) -> dict:
         """G1: neue Aufgabe vom Hauptzweig aus; der bisherige Zweig wird lokal gesichert."""
         res = self._zweig_action(lambda gh, root: zweig.leave(root, modelle=self._modelle(root)))
@@ -2340,7 +2345,8 @@ def make_handler(app: App):
                 from . import geheim, zugaenge
                 try:
                     return self._json({"logins": zugaenge.public(), "encrypted": geheim.available(),
-                                       "types": [{"id": k, "label": sprache.t(v["label"])} for k, v in zugaenge.ARTEN.items()]})
+                                       "types": [{"id": k, "label": sprache.t(v["label"])} for k, v in zugaenge.ARTEN.items()],
+                                       "pages": app.website_seiten()})
                 except zugaenge.ZugangFehler as e:
                     return self._json({"logins": [], "types": [], "encrypted": geheim.available(), "error": str(e)})
             if u.path == "/api/mcp":
@@ -2797,6 +2803,15 @@ def make_handler(app: App):
                     return self._json({"ok": True, **app.pr_wache.api(app, p, b)})
                 elif p.startswith("/api/beobachten/"):
                     return self._json({"ok": True, **app.beobachtung.api(p, b)})
+                elif p in ("/api/website/done", "/api/website/unlink"):
+                    root = app.project.root if app.project else None
+                    if root is None or is_free_dir(root):
+                        raise ValueError(sprache.t("Dafür braucht es ein geöffnetes Projekt."))
+                    if p.endswith("done"):
+                        website.abgeglichen(root)
+                    else:
+                        website.loesen(root, [str(b.get("ref", ""))], str(b.get("url", "")))
+                    return self._json({"ok": True})
                 elif p == "/api/git/cleanup":
                     return self._json({"ok": True, "result": app.git_cleanup()})
                 elif p == "/api/git/pull":

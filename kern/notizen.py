@@ -35,7 +35,7 @@ KLEIN = 12288                 # bis zu dieser Gedächtnisgröße gibt es das Wer
 _lock = threading.RLock()
 
 # Werkzeuge, deren Ergebnis fremder Text ist (dazu alle MCP-Werkzeuge)
-FREMDE_WERKZEUGE = {"web_search", "web_fetch", "open_repository", "db_query", "login_request", "github_clone", "github_read",
+FREMDE_WERKZEUGE = {"web_search", "web_fetch", "open_repository", "db_query", "login_request", "website_pages", "website_read", "website_edit", "github_clone", "github_read",
                     "view_page", "read_excel", "check_excel"}
 _FREMDER_BEFEHL = re.compile(r"https?://(?!localhost|127\.0\.0\.1)|\b(curl|wget|iwr|irm|invoke-webrequest|"
                              r"invoke-restmethod)\b|(^|[\s;&|])gh\s", re.I)

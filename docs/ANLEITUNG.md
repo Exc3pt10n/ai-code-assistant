@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.43.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.45.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -175,7 +175,8 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 
 - **Geschäftsregeln aus Excel:** `/excel preise.xlsx` erklärt Formeln und Makros einer Arbeitsmappe als Regeln mit ihrer Fundstelle, `/excel preise.xlsx als Python` schreibt sie als Code und vergleicht dessen Ergebnisse mit den Werten in der Datei. Liest .xlsx und .xlsm. Makros (VBA) werden nur gelesen, nie ausgeführt.
 - **Eigene Datenbank:** Unter Einstellungen → Datenbank verbindest du SQL Server, MySQL/MariaDB, PostgreSQL, SAP HANA oder andere Quellen über ODBC sowie SQLite-Dateien. Das Modell sieht Tabellen nach und führt nur lesende Abfragen aus. Vor jedem Zugriff fragt die App, auch bei „Alles ohne Nachfrage“. Gelesene Zeilen stehen danach in der Unterhaltung und gehen bei einem Cloud-Modell auch an den Anbieter.
-- **Anmeldedaten für Websites:** Unter Einstellungen → Anmeldedaten trägst du Adresse, Benutzer und Passwort oder Schlüssel ein. Für WordPress führt „In WordPress anlegen“ zu der Seite, auf der du ein Anwendungspasswort erzeugst. Das Modell kann dann Beiträge, Seiten und andere Inhalte über die Schnittstelle der Website (REST-API) lesen und ändern. Es sieht Name und Adresse, nie das Passwort. Vor jeder Anfrage fragt die App, auch bei „Alles ohne Nachfrage“; nur das Abrufen lässt sich bis zum Neustart erlauben. Anmeldefenster im Browser füllt die App nicht aus, und Dateien wie Bilder lädt sie nicht hoch.
+- **Anmeldedaten für Websites:** Unter Einstellungen → Anmeldedaten trägst du Adresse, Benutzer und Passwort oder Schlüssel ein. Für WordPress führt „In WordPress anlegen“ zu der Seite, auf der du ein Anwendungspasswort erzeugst. Das Modell kann dann Beiträge, Seiten und andere Inhalte über die Schnittstelle der Website (REST-API) lesen und ändern. Es sieht Name und Adresse, nie das Passwort. Vor jeder Anfrage fragt die App, auch bei „Alles ohne Nachfrage“; nur das Abrufen lässt sich bis zum Neustart erlauben. Dateien aus dem Projekt und Bilder, die du an den Chat gehängt hast, kann das Modell hochladen, zum Beispiel in die Mediathek. Die Rückfrage zeigt die Datei, Bilder als Vorschau. Höchstens 25 MB, Dateien mit Zugangsdaten nie. Anmeldefenster im Browser füllt die App nicht aus.
+- **Website aktuell halten (`/website`):** Zu jedem Projekt lassen sich die WordPress-Seiten verknüpfen, die das Programm beschreiben, zum Beispiel Produktseite, Dokumentation und Download. Beim ersten `/website` sucht AICA sie und fragt, welche dazugehören. Hat das Programm danach eine neue Version, erscheint über dem Eingabefeld „Website anpassen“. AICA liest dann jede Seite, vergleicht sie mit dem Programm und den Änderungen seit dem letzten Abgleich und ersetzt nur, was nicht mehr stimmt. Vor jeder Änderung siehst du den Vergleich. Die Version kommt aus `package.json`, `pyproject.toml`, dem Kopf eines WordPress-Plugins und ähnlichen Dateien, sonst vom höchsten Git-Tag. Auf einem Arbeitszweig erscheint der Hinweis nicht. Verknüpfungen löst du unter Einstellungen → Anmeldedaten. Seiten aus Elementor kann AICA nur lesen, und neue Bildschirmfotos macht sie dafür nicht selbst.
 
 ### Anpassen und erweitern
 
@@ -201,6 +202,7 @@ Tippe `/` ins Eingabefeld, dann erscheint die Liste.
 | `/excel` | Geschäftsregeln aus einer Excel-Datei auslesen |
 | `/commit` | offene Änderungen mit passender Nachricht committen |
 | `/issue` | ein Issue von GitHub lösen, ohne Nummer die offenen zeigen |
+| `/website` | WordPress-Seiten und Dokumentation zum Programm auf den aktuellen Stand bringen |
 | `/watch` | Pull-Request beobachten, mit `stop` beenden, mit `list` auflisten |
 | `/compact` | bisherige Unterhaltung zusammenfassen und Platz im Kontext schaffen |
 | `/precheck`, `/submit` | nur bei ioBroker-Adaptern: Vorprüfung und Antrag auf Aufnahme |
@@ -464,6 +466,7 @@ kern/
   web.py, browsersuche.py, webansicht.py, webbedienung.py   Internet-Recherche, lokale Seiten ansehen und bedienen
   mcp.py, mcp_http.py, mcp_oauth.py   MCP-Server
   zugaenge.py                 Anmeldedaten für Websites, Anfragen damit
+  website.py                  WordPress-Seiten zum Programm: verknüpfen, ändern, /website
 
   Messen
   compare.py, eichung.py, verlaesslich.py, speed.py   Modellvergleich, Projekt-Eichung, Verlässlichkeit, Tempo
@@ -497,7 +500,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.43.0` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.45.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

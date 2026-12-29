@@ -82,13 +82,16 @@ async function fillZugaenge() {
       sync(); $("zuName").focus();
     };
   });
+  websiteSeiten(box, d.pages);         // erst nach den Knöpfen oben: gleiche Karten
 }
 
 // Rückfrage: Was genau geht wohin?
 const zugangFrage = (ev) => {
   const liest = ev.method === "GET" || ev.method === "HEAD";
-  return T`<div class="card-title">${ic("key")} AI Code Assistant möchte mit „${klar(ev.login)}“ ${liest ? T("etwas abrufen") : ev.method === "DELETE" ? T("etwas löschen") : T("etwas ändern")}</div>
+  return T`<div class="card-title">${ic("key")} AI Code Assistant möchte mit „${klar(ev.login)}“ ${liest ? T("etwas abrufen") : ev.file ? T("eine Datei hochladen") : ev.method === "DELETE" ? T("etwas löschen") : T("etwas ändern")}</div>
     <div style="margin-top:6px"><code>${klar(ev.method)} ${klar(ev.url)}</code></div>
+    ${ev.file ? T`<div class="explain">Datei <b>${klar(ev.file)}</b> (${fmtSize(ev.size)}) wird hochgeladen${ev.body ? ":" : "."}</div>` : ""}
+    ${ev.bild ? `<img src="${esc(attUrl(ev.bild))}" alt="" style="max-width:100%;max-height:320px;margin-top:6px;border-radius:6px">` : ""}
     ${ev.body ? klarBox(ev.body) : ""}
     <div class="explain">${liest ? T("Die App meldet sich mit deinen gespeicherten Daten an. Das Passwort bekommt das Modell nicht.")
       : T("<b>Das wirkt sofort auf dem Server, und die App kann es nicht rückgängig machen.</b> Das Passwort bekommt das Modell nicht.")} ${ev.cloud

@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, verlauf, webansicht, wirkung, zeilenkommentar, zugaenge, zweig
+from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, verlauf, webansicht, website, wirkung, zeilenkommentar, zugaenge, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -905,7 +905,7 @@ IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 # Etwas ausführen oder nachfragen ist kein Lesen. Gesehen 27.12.2026: „Teste den Adapter in einer echten Instanz“, 42 Befehle
 # im Linux, dann „You have read 46 times without changing a file“.
 NACHSEHEN = {"read_file", "search", "find_symbol", "run_command", "run_in_linux", "view_page", "git_diff", "git_log", "git_status",
-             "read_excel", "check_excel", "db_schema", "db_query", zugaenge.TOOL} | plugins.namen("testlauf")
+             "read_excel", "check_excel", "db_schema", "db_query", zugaenge.TOOL, "website_pages", "website_read"} | plugins.namen("testlauf")
 KEIN_LESEN = {"run_command", "run_in_linux", "ask_user", "offer_file"} | PROGRAM_TOOLS | plugins.namen("testlauf")
 # Schreiben Dateien im Projekt
 DATEI_TOOLS = {"edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function",
@@ -1304,10 +1304,13 @@ class Agent:
         self._quellen: list = []            # Pakete und Quelltexte zum Nachschlagen, Stand der letzten Projektübersicht
         self._quellen_stand: tuple = ()
         self._namen_gesagt: set[str] = set()        # unbekannte Namen, auf die das Modell schon hingewiesen wurde
+        self._website_an = False                   # kleines Gedächtnis: Werkzeuge für WordPress-Seiten erst, wenn es darum geht
         self._mappen_ids: dict[str, str] = {}       # angehängte Excel-Dateien: Name -> Kennung des Anhangs
         self._excel_plan_gesagt = False
         self._excel_an = False                      # geht es in dieser Unterhaltung um eine Excel-Datei?
         self.toolbox.mappen = self._mappen
+        self._bilder_ids: dict[str, str] = {}      # angehängte Bilder: Name -> Kennung des Anhangs, zum Hochladen
+        self.toolbox.bilder = self._bilder
         self._notizen = notizen.ChatNotizen()       # Notizen zum Projekt: je Chat fester Abschnitt im Systemtext
         self.postfach: nachrichten.Postfach | None = None     # Nachrichten anderer Unterhaltungen (setzt der Server)
         self._rollen = rollen.ChatRollen()          # eigene Helfer-Rollen, Stand vom Beginn des Auftrags
@@ -1598,6 +1601,9 @@ class Agent:
             from . import datenbank, mcp
             specs = specs + datenbank.specs()       # F2: nur wenn eine eigene Datenbank eingetragen ist
             specs = specs + zugaenge.specs(self.settings)       # nur wenn Anmeldedaten eingetragen sind
+            self._website_an = bool(self._website_an or self._website_auftrag() or website.HINT.search(getattr(self, "_turn_text", "") or ""))
+            if self._website_an or int(self.settings.get("num_ctx") or 0) > SMALL_CTX:
+                specs = specs + website.specs(self.settings)
             specs = specs + mcp.MANAGER.specs()     # F4: Werkzeuge der eingetragenen MCP-Server
             specs = specs + skills.specs(self._skills)   # H1: nur wenn es nutzbare Skills gibt
             specs = specs + self._notizen.specs()
@@ -1621,6 +1627,13 @@ class Agent:
         return [] if self.free_chat() else plugins.specs(self.project.root, self.settings)
 
     # ---------- Excel ----------
+    def _bilder(self) -> dict[str, str]:
+        """Angehängte Bilder dieser Unterhaltung, auch nach dem Wiederöffnen. Bei gleichem Namen gilt das neueste."""
+        alle = {}
+        for m in self.history:
+            alle.update(m.get("_bilder") or {})
+        return {**alle, **self._bilder_ids}
+
     def _mappen(self) -> dict[str, Path]:
         """Angehängte Arbeitsmappen dieser Unterhaltung, auch nach dem Wiederöffnen."""
         for m in self.history:
@@ -4150,6 +4163,14 @@ class Agent:
                 return review.auftrag(self, tid, shown, cmd, fertig)
             cmd["prompt"], anhang, issue_text = fertig
             atts = atts + ([anhang] if anhang else [])
+        if cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == "website":
+            try:
+                cmd["prompt"], anhang = self._website_start(cmd["args"], ist_weiter)
+            except ValueError as e:
+                def fertig(e=e):
+                    raise BackendError(str(e))
+                return review.auftrag(self, tid, shown, cmd, fertig)
+            atts = atts + ([anhang] if anhang else [])
         if cmd:
             text = cmd["prompt"]
             if cmd["quelle"] == "skill" and is_report_request(text):
@@ -4203,6 +4224,8 @@ class Agent:
             map_files = getattr(self, "_map_files", set())
             skills_now = self._find_skills()
             self._mappen_ids.update({a["name"]: a["id"] for a in atts if a["kind"] == "excel"})
+            self._bilder_ids.update({a["name"]: a["id"] for a in atts if a["kind"] == "image"})
+            self.toolbox.website_gelesen, self.toolbox.website_geaendert, self.toolbox.website_offen = set(), set(), set()
             self._turn_text = text
             excel_da = [] if self.native_tools else [t["function"]["description"] for t in self._excel_specs()]
             if self.system is None or not map_files <= now_files or excel_da != getattr(self, "_excel_text", []) \
@@ -4242,7 +4265,7 @@ class Agent:
             att_text, att_images = self._attachment_block(tid, atts)
             chat_mode = self.settings.get("work_mode") == "chat"
             free = self.free_chat()
-            report_mode = chat_mode or (cmd["modus"] == "antwort" if cmd and cmd["modus"] != "git"
+            report_mode = chat_mode or self._website_auftrag() or (cmd["modus"] == "antwort" if cmd and cmd["modus"] != "git"
                                         else is_report_request(text) if not (cmd or kommentare) else False)
             letzte = next((str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "assistant"), "")
             vorher = self._vorige_frage() if letzte else ""
@@ -4255,7 +4278,7 @@ class Agent:
                                              or self.settings.get("unattended")) and ohneauftrag.rueckmeldung(text, bool(atts))
             tests_nur = not (cmd or kommentare or report_mode or free or nur_suche) and absicht.nur_tests(text)
             nur_frage = nur_frage or nachtrag or tests_nur
-            erklaeren = (report_mode or nur_frage) and not nur_suche and (
+            erklaeren = (report_mode or nur_frage) and not nur_suche and not self._website_auftrag() and (
                 ohneauftrag.will_verstehen(text) or nachtrag and ohneauftrag.ERKLAER_HINWEIS[1:40] in vorher)
             alt = self.toolbox.auftrag if ist_weiter else None
             war_nachricht, war_github = (alt.nachricht, alt.von_github) if alt is not None else (False, False)
@@ -4271,6 +4294,8 @@ class Agent:
                            "the chat; do not try to change files. If the task needs file changes or running commands, do the "
                            "reading part and say once that this needs 'Vor Änderungen fragen' or 'Dateien ändern', "
                            "selected at the input field.]" if chat_mode else
+                           "\n[This task is about the user's website. Do not create or change files in the project. Change pages with "
+                           "website_edit.]" if self._website_auftrag() else
                            "\n[This is a request for an answer in the chat (analysis/overview). Read what you need, "
                            "then answer directly in the chat. Do not create or change files. Ignore earlier "
                            "instructions to write code.]" if report_mode else
@@ -4313,6 +4338,7 @@ class Agent:
                                  + files_note + report_note,
                                  "_turn": tid,
                                  **({"_mappen": m} if (m := {a["name"]: a["id"] for a in atts if a["kind"] == "excel"}) else {}),
+                                 **({"_bilder": m} if (m := {a["name"]: a["id"] for a in atts if a["kind"] == "image"}) else {}),
                                  **({"_images": att_images} if att_images else {})})
             if post:                                   # erst jetzt: Der Server speichert den Verlauf und leert dann das Postfach
                 self.emit({"type": "nachricht", "turn": tid, "richtung": "ein", "items": post})
@@ -5421,7 +5447,7 @@ class Agent:
                         if r.ok and c["name"] in ("github_create_repo", "github_clone", "git_commit", "git_branch",
                                                   "create_pull_request", "github_action", angebot.TOOL):
                             acted = True
-                        if c["name"] == zugaenge.TOOL:
+                        if c["name"] == zugaenge.TOOL or c["name"] in website.TOOLS:
                             acted = True                 # Der Auftrag betrifft eine Website: nicht auf Code im Projekt drängen
                         if r.ok and c["name"] in ("edit_file", "write_file") \
                                 and (is_selftest_name(str(c["arguments"].get("path", "")))
@@ -5850,6 +5876,8 @@ class Agent:
             if not self.free_chat():
                 from . import sprachserver
                 self._pruefer_hinweise(tid, sprachserver.hinweise(self.project.root))
+            if not error and not self._stop:
+                self._website_ende()
             self._branch_finish()
             late = self._steer_take(close=True)
             # Kam erst zur Schlussantwort: als Folgeauftrag weitermachen. Nach Stopp, Fehler oder in der
@@ -6157,6 +6185,41 @@ class Agent:
         inhalt = ghissues.daten(d, ghissues.platz(self.settings))
         anhang = attachments.save(name, base64.b64encode(inhalt.encode("utf-8")).decode("ascii"))
         return text, anhang, "\n" + d["title"] + "\n" + d["text"][:4000]
+
+    def _website_auftrag(self) -> bool:
+        cmd = getattr(self, "_command", None)
+        return bool(cmd and cmd["name"] == "website" and cmd["quelle"] == "eingebaut")
+
+    def _website_start(self, wunsch: str, weiter: bool):
+        """`/website`: (Auftragstext, Anhang mit dem, was sich am Programm geändert hat)"""
+        if self.free_chat():
+            raise ValueError(sprache.t("Dafür braucht es ein geöffnetes Projekt."))
+        if self.settings.get("unattended"):
+            raise ValueError(sprache.t("Die Website ändert die App nur, wenn du dabei bist."))
+        if self.settings.get("work_mode") == "chat":
+            raise ValueError(sprache.t("Bei „Nur lesen“ kann die App die Website nicht ändern. Wähle am Eingabefeld einen anderen Modus."))
+        if not website.specs(self.settings):
+            raise ValueError(sprache.t("Es ist keine WordPress-Anmeldung eingetragen (⚙ → Anmeldedaten), oder das Internet ist ausgeschaltet."))
+        root, name = self.project.root, "aenderungen.md"
+        z = website.merkzettel(root)
+        text = website.auftragstext(z["pages"], name, wunsch, website.fassung(root))
+        if not z["pages"] or weiter:
+            return text, None
+        inhalt = website.aenderungen(root, z["commit"], 6000 if int(self.settings.get("num_ctx") or 0) <= SMALL_CTX else 24000)
+        inhalt = inhalt or "No list of changes is available. Compare the pages with the program itself."
+        return text, attachments.save(name, base64.b64encode(inhalt.encode("utf-8")).decode("ascii"))
+
+    def _website_ende(self) -> None:
+        """Alle verknüpften Seiten gelesen, keine Änderung abgelehnt oder gescheitert: Sie gelten als abgeglichen."""
+        box = self.toolbox
+        if self.free_chat() or box.website_offen or not (self._website_auftrag() or box.website_geaendert):
+            return
+        try:
+            seiten = website.merkzettel(self.project.root)["pages"]
+            if seiten and all((p.get("url"), p["ref"]) in box.website_gelesen for p in seiten):
+                website.abgeglichen(self.project.root)
+        except OSError as e:
+            protokoll.error("Stand der Website merken", e)
 
     def _wirkung(self, was: str) -> str:
         """`/impact`: fester Bericht aus dem Projektindex, ohne Modell."""

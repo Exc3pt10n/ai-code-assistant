@@ -123,6 +123,13 @@ BUILTIN: dict[str, dict] = {
         "modus": "aendern",
         "text": "(wird von AI Code Assistant selbst ausgeführt)",
     },
+    # Führt website.py aus: Die App nennt die verknüpften Seiten und gibt mit, was sich am Programm geändert hat.
+    "website": {
+        "beschreibung": "WordPress-Seiten und Dokumentation zu diesem Programm auf den aktuellen Stand bringen",
+        "argumente": "[Wunsch dazu]",
+        "modus": "website",
+        "text": "(wird von AI Code Assistant selbst ausgeführt)",
+    },
     "watch": {
         "beschreibung": "Pull-Request beobachten und hier melden, was sich tut",
         "argumente": "[Nummer oder Adresse, „stop“ oder „list“]",

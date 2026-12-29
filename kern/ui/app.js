@@ -251,6 +251,7 @@ async function doRefresh(nr) {
   prLinks.auffrischen();
   kommentare.render();
   renderTaskRow();
+  renderWebRow();
   renderPost();
   prTick();
   renderTop();
@@ -3047,7 +3048,7 @@ function setBusy(b, fest) {
   btn.innerHTML = ic(stopp ? "stop" : "send");
   btn.title = stopp ? T("Stoppen") : lesen ? T("In die Warteschlange stellen (Enter)") : T("Senden (Enter)");
   btn.setAttribute("aria-label", btn.title);
-  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPost(); renderPrRow(); renderSteer(); kommentare.render(); }
+  if (S) { renderTop(); renderSidebar(); renderQueue(); renderTaskRow(); renderPost(); renderPrRow(); renderWebRow(); renderSteer(); kommentare.render(); }
 }
 
 // Ein laufender Auftrag arbeitet entweder oder er wartet auf eine Antwort. Das zeigen Liste, Modell-Punkt und Fenstertitel.
@@ -3691,6 +3692,8 @@ function handle(ev) {
       } else if (ev.kind === "login") {
         if (ev.method === "DELETE") c.classList.add("risky");
         c.innerHTML = zugangFrage(ev);
+      } else if (ev.kind === "website") {
+        c.innerHTML = websiteFrage(ev);
       } else if (ev.kind === "mcp") {
         c.innerHTML = T`<div class="card-title">${ic("plug")} Externes Werkzeug: <code>${klar(ev.tool)}</code> vom MCP-Server „${klar(ev.server)}“</div>
           ${klarBox(ev.args)}
