@@ -2497,7 +2497,7 @@ class Toolbox:
         if refused:
             return refused
         paket = pakete.finden(self.project.root, path)       # gebaute Pakete liegen außerhalb des Projekts
-        if paket and not Path(path).is_absolute() and self.project.resolve(path).is_file():
+        if paket and not os.path.isabs(path) and self.project.resolve(path).is_file():
             paket = None                                     # gleicher Name im Projekt geht vor
         p = paket or self.project.resolve(path)
         if not p.is_file():
