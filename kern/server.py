@@ -54,7 +54,7 @@ def _seite() -> str:
 STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/javascript", "/en.json": "application/json",
           "/app.js": "application/javascript", "/kommentare.js": "application/javascript",
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript", "/eichung.js": "application/javascript",
-          "/notizen.js": "application/javascript", "/rollen.js": "application/javascript",
+          "/notizen.js": "application/javascript", "/rollen.js": "application/javascript", "/ssh.js": "application/javascript",
           "/cloudnutzung.js": "application/javascript", "/beobachten.js": "application/javascript",
           "/nachrichten.js": "application/javascript", "/lesen.js": "application/javascript",
           "/markdown.js": "application/javascript", "/prlinks.js": "application/javascript",
@@ -2336,6 +2336,9 @@ def make_handler(app: App):
                     {"id": k, "label": sprache.t(t["label"]), "port": t["port"], "install": t["install"],
                      "driver": (datenbank.pick_driver(k, have) or "") if t["drivers"] else None}
                     for k, t in datenbank.TYPES.items()]})
+            if u.path == "/api/ssh":
+                from . import ssh
+                return self._json({"servers": ssh.public(ssh.load()), "ssh": bool(ssh.programm()), "schluessel": ssh.eigener_schluessel()[1]})
             if u.path == "/api/mcp":
                 root = app.project.root if app.project and not is_free_dir(app.project.root) else None
                 return self._json({"servers": mcp.MANAGER.status(root), "starting": app.mcp_starting,
@@ -2520,6 +2523,26 @@ def make_handler(app: App):
                             return self._json({"ok": True, "works": False, "message": str(e)})
                     except datenbank.DbError as e:
                         raise ValueError(str(e)) from e
+                elif p.startswith("/api/ssh/"):
+                    from . import ssh
+                    name = str(b.get("name", ""))
+                    try:
+                        if p == "/api/ssh/save":
+                            return self._json({"ok": True, "name": ssh.upsert(b)["name"]})
+                        if p == "/api/ssh/key":
+                            return self._json({"ok": True, "schluessel": ssh.schluessel_anlegen()})
+                        if p == "/api/ssh/look":
+                            return self._json({"ok": True, "works": True, **ssh.nachsehen(name)})
+                        if p == "/api/ssh/confirm":
+                            ssh.bestaetigen(name, str(b.get("fingerprint", "")))
+                        elif p == "/api/ssh/test":
+                            return self._json({"ok": True, "works": True, "message": ssh.test(name)})
+                        elif p == "/api/ssh/enable":
+                            ssh.set_enabled(name, bool(b.get("enabled")))
+                        elif p == "/api/ssh/remove":
+                            ssh.remove(name)
+                    except ssh.SshError as e:
+                        return self._json({"ok": True, "works": False, "message": str(e)})
                 elif p == "/api/db/enable":
                     from . import datenbank
                     datenbank.set_enabled(str(b.get("name", "")), bool(b.get("enabled")))

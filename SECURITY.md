@@ -38,6 +38,11 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
 - **Git:** Nennt ein Ordner in seinen Git-Einstellungen Programme, bleibt Git dort aus, bis der Nutzer zustimmt. Hooks
   laufen erst nach Zustimmung. Zustimmungen liegen als Prüfsumme im Datenordner; ändern sich die Einträge, fragt die
   App neu.
+- **Server per SSH:** Die App erreicht nur Server, die der Nutzer eingetragen und deren Schlüssel er bestätigt hat. Ein anderer
+  Schlüssel bricht die Verbindung ab. Ohne Rückfrage laufen nur Befehle, die eine feste Liste als lesend kennt; die App
+  schreibt sie neu und mit Anführungszeichen, bevor sie zum Server gehen. Passwörter kennt sie nicht. Der auf Wunsch
+  angelegte Schlüssel liegt ohne Passwort im Datenordner, lesbar nur für das eigene Konto. Zugangsdaten in der Ausgabe
+  verdeckt sie nach üblichen Namen und Formen. Skripte, die selbst eine Verbindung aufbauen, erkennt sie nicht.
 - **Prüfer und Sprachserver**, die Projektcode ausführen, starten nur mit „Alles ohne Nachfrage“ oder nach
   ausdrücklicher Freigabe, nie in „Nur lesen“.
 - **GitHub-Anmeldung:** über den Geräte-Code-Ablauf von GitHub; die App kennt kein Passwort und kein Client-Secret.

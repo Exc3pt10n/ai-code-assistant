@@ -112,6 +112,7 @@ const ICONS = {
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>',
   puzzle: '<path d="M10 4a2 2 0 1 1 4 0v2h4v4h1a2 2 0 1 1 0 4h-1v6H5v-6h1a2 2 0 1 0 0-4H5V6h5z"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
   plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0V8ZM12 18v4"/>',
   globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
@@ -1642,7 +1643,7 @@ async function githubPicker() {
 const SETTINGS_NAV = [
   ["", [["allgemein", T("Allgemein"), "settings"], ["modell", T("Modell"), "cpu"], ["arbeitsweise", T("Arbeitsweise"), "list"],
     ["internet", T("Internet"), "globe"], ["github", T("Git und GitHub"), "branch"], ["sprachen", T("Programmiersprachen"), "code"]]],
-  [T("Erweiterungen"), [["plugins", T("Plugins"), "puzzle"], ["skills", T("Skills"), "file"], ["rollen", T("Helfer-Rollen"), "search"], ["datenbank", T("Datenbank"), "database"], ["mcp", T("MCP-Server"), "plug"]]],
+  [T("Erweiterungen"), [["plugins", T("Plugins"), "puzzle"], ["skills", T("Skills"), "file"], ["rollen", T("Helfer-Rollen"), "search"], ["datenbank", T("Datenbank"), "database"], ["ssh", T("Server (SSH)"), "server"], ["mcp", T("MCP-Server"), "plug"]]],
   ["", [["info", T("Über und Hilfe"), "info"]]],
 ];
 const SETTINGS_PAGES = SETTINGS_NAV.flatMap(([, pages]) => pages);
@@ -1783,6 +1784,7 @@ function settingsPage(tab) {
       <div id="skillBox"><div class="set-help">Wird geladen …</div></div>`;
   }
   if (tab === "rollen") return rollenTeil();        // rollen.js
+  if (tab === "ssh") return sshTeil();              // ssh.js
   if (tab === "datenbank") {
     return T`<div class="set-help">Das Modell kann hier Tabellen nachsehen und SQL in deiner Datenbank ausprobieren – <b>nur lesend</b>,
         und du wirst <b>vor jedem Zugriff gefragt</b>, auch bei „Alles ohne Nachfrage“. Am sichersten ist ein
@@ -2305,6 +2307,7 @@ function renderSettingsTab() {
   if ($("skillBox")) fillSkills();
   if ($("rollenBox")) fillRollen();
   if ($("dbBox")) fillDb();
+  if ($("sshBox")) fillSsh();
   if ($("freigabeBox")) fillFreigabe();
   if ($("mcpBox")) fillMcp();
   bindDiagnose();
@@ -3692,6 +3695,9 @@ function handle(ev) {
           <div class="card-actions"><button class="btn primary" data-a="ja">Erlauben</button>
           <button class="btn" data-a="immer">Immer erlauben (bis zum Neustart)</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "server") {
+        c.innerHTML = sshFrage(ev);           // ssh.js
+        if (ev.riskant || ev.geheim) c.classList.add("risky");
       } else if (ev.kind === "linux_netz") {
         c.innerHTML = T`<div class="card-title">${ic("search")} Darf dieser Befehl im Linux ins Internet?</div>
           ${klarBox(ev.command)}

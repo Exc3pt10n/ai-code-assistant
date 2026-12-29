@@ -160,6 +160,9 @@ class Plugin:
     # Programme, die auch den alten Stand brauchen: je (Pruefung, Texte der geänderten Dateien) → (Name, Probleme als (Datei, Zeile,
     # Regel, Text)) oder None. Die App ruft sie für den Stand nach und, wenn es Probleme gibt, vor der Änderung auf und meldet, was neu ist.
     vergleiche: tuple[Callable, ...] = ()
+    # Befehle auf einem Server (Einstellungen › Server), die nur lesen und deshalb ohne Rückfrage laufen: Programm → reguläre Ausdrücke,
+    # von denen einer auf alles dahinter passen muss. Nichts aufnehmen, was etwas ändert oder Zugangsdaten zeigt
+    server_liest: dict[str, tuple[str, ...]] = {}
     # Nennt die App dem Modell auch Funde von `dateifehler`, die schon vor dem Auftrag da waren? Nur, wenn davon kaum eine Datei welche hat
     alte_fehler = True
 

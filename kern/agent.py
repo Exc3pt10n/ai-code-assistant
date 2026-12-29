@@ -905,8 +905,8 @@ IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 # Etwas ausführen oder nachfragen ist kein Lesen. Gesehen 27.12.2026: „Teste den Adapter in einer echten Instanz“, 42 Befehle
 # im Linux, dann „You have read 46 times without changing a file“.
 NACHSEHEN = {"read_file", "search", "find_symbol", "run_command", "run_in_linux", "view_page", "git_diff", "git_log", "git_status",
-             "read_excel", "check_excel", "db_schema", "db_query"} | plugins.namen("testlauf")
-KEIN_LESEN = {"run_command", "run_in_linux", "ask_user", "offer_file"} | PROGRAM_TOOLS | plugins.namen("testlauf")
+             "read_excel", "check_excel", "db_schema", "db_query", "server_run"} | plugins.namen("testlauf")
+KEIN_LESEN = {"run_command", "run_in_linux", "server_run", "server_copy", "ask_user", "offer_file"} | PROGRAM_TOOLS | plugins.namen("testlauf")
 # Schreiben Dateien im Projekt
 DATEI_TOOLS = {"edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function",
                "restore_file"} | plugins.namen("aendert")
@@ -1595,7 +1595,8 @@ class Agent:
                 skip.add(angebot.TOOL)
             specs = [t for t in specs if t["function"]["name"] not in skip]
         if specs and not (self.settings.get("unattended") or self.settings.get("messlauf")):
-            from . import datenbank, mcp
+            from . import datenbank, mcp, ssh
+            specs = specs + ssh.specs(self.settings.get("work_mode") != "chat")     # nur bei eingetragenen Servern
             specs = specs + datenbank.specs()       # F2: nur wenn eine eigene Datenbank eingetragen ist
             specs = specs + mcp.MANAGER.specs()     # F4: Werkzeuge der eingetragenen MCP-Server
             specs = specs + skills.specs(self._skills)   # H1: nur wenn es nutzbare Skills gibt

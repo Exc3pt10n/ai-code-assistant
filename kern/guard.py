@@ -78,6 +78,18 @@ KILL_RULES: list[tuple[re.Pattern, str]] = [
 ]
 
 
+def riskant(command: str) -> str:
+    """Für die Rückfrage zu einem Befehl auf einem Server: Was daran ist besonders heikel? "" = nichts Bekanntes. sudo ist dort üblich."""
+    ohne = re.sub(r"\bsudo\s+(?:-n\s+)?", "", command)
+    for rx, why in [*BLOCK_RULES, *ASK_RULES, *ASK_TUN]:
+        if rx.search(ohne) and "sudo" not in why:
+            return sprache.t(why)
+    if any(_name(t) in _DELETE_CMDS for teil, _ in _teile(ohne, False) for t in _programm_ab(_tokens(teil.strip()))[:1]) or \
+            re.search(r"\s-delete\b|\btruncate\s|\bmkfs|\bwipefs\b", ohne):
+        return sprache.t("löscht Dateien")
+    return ""
+
+
 def kills_programs(command: str) -> str | None:
     """Beendet der Befehl laufende Programme? Dann die Begründung für die Rückfrage, sonst None."""
     return next((sprache.t(why) for rx, why in KILL_RULES if rx.search(command)), None)
@@ -737,6 +749,25 @@ def schreibt_aussen(command: str, root: Path, erlaubt=(), verboten: Path | None 
                 ziele.append(z[0])
         if z := next((z for z in ziele if draussen(z)), None):
             return z.strip("\"'")
+    return None
+
+
+def fern(command: str, windows: bool | None = None) -> str | None:
+    """Programm, mit dem sich der Befehl selbst an einem anderen Rechner anmeldet (ssh, scp, rsync …), sonst None. git über SSH zählt nicht."""
+    windows = os.name == "nt" if windows is None else windows
+    for teil, _ in _teile(normal(command, windows), windows):
+        toks = _weiter(_programm_ab(_tokens(teil.strip(" \t({@"))))
+        if not toks:
+            continue
+        name, rest = _name(toks[0]), [t.rstrip(")") for t in toks[1:]]
+        if name in _KONSOLE:
+            inner = _inner(name, toks)
+            if inner and inner != "?" and (f := fern(inner, windows)):
+                return f
+        elif name in ("ssh", "plink") and any(not t.startswith("-") for t in rest) or name in ("sftp", "psftp", "scp", "pscp", "sshpass") and rest:
+            return name
+        elif name == "rsync" and any(re.match(r"rsync://|[^/\\:\s-][^/\\:\s]+:", t) for t in rest):
+            return name
     return None
 
 
