@@ -5,13 +5,17 @@ Repositorys (vom Fork zum Original). Gemeldet werden grüne und rote Prüfungen,
 Kommentare, Reviews, Konflikte mit dem Zielzweig und das Ende. Nach Merge oder Schließen hört die Beobachtung von selbst auf;
 einen Neustart der App übersteht sie.
 
-Das Beobachten braucht kein Modell und liest nur (siehe _Leser). Kommentare sind fremder Text: Sie werden angezeigt und lösen
+Je Pull-Request gibt es in der Unterhaltung eine Kachel mit dem aktuellen Stand (_kachel); neue Kommentare bekommen eine eigene.
+
+Das Beobachten braucht kein Modell und liest nur (siehe _Leser). Geschrieben wird allein beim Mergen, wenn der Nutzer den Knopf in
+der Kachel drückt und den angezeigten Stand bestätigt (mergen). Kommentare sind fremder Text: Sie werden angezeigt und lösen
 nichts aus. „Beheben“ macht daraus einen Auftrag, mit allem Fremden im Anhang (prwache.auftrag).
 Rote Prüfungen an eigenen Pull-Requests behebt die App von selbst (Einstellung „pr_beheben“, siehe _nachbessern): je Stand des
 Pull-Requests einmal, mit den Rechten, die der Nutzer eingestellt hat, und ohne hochzuladen.
 Unveränderte Antworten holt die App mit „If-None-Match“; die zählen bei GitHub nicht zu den Abfragen je Stunde."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import secrets
@@ -34,7 +38,9 @@ MAX_TEXT = 700                 # Zeichen je Kommentar in der Meldung
 MAX_SELBST = 3                 # so oft bessert die App nach, ohne dass die Prüfungen dazwischen grün waren
 MAX_404 = 3                    # so oft hintereinander „nicht gefunden“, dann ist der Pull-Request weg
 WENIG_REST = 300               # so wenige Abfragen übrig: seltener fragen
+OHNE_PRUEFUNG = 180            # Sekunden: Erst danach gilt ein Stand ohne Prüfungen als „hat keine“, vorher könnten sie noch kommen
 NAME = r"[\w.-]+/[\w.-]+"
+KACHEL = {"rot", "gruen", "freigabe", "konflikt", "merged", "closed", "weg"}       # steht in der Kachel, alles andere in eigenen Karten
 
 
 class _Leser(github.GitHub):
@@ -158,7 +164,7 @@ def abfragen(gh, full: str, number: int, alt: dict | None = None) -> dict:
          "url": prwache._url(gh, p.get("html_url")), "sha": str(kopf.get("sha") or ""), "updated": p.get("updated_at") or "",
          "kopf": {"repo": str((kopf.get("repo") or {}).get("full_name") or ""), "ref": str(kopf.get("ref") or "")},
          "ende": "merged" if p.get("merged") or p.get("merged_at") else "closed" if p.get("state") == "closed" else None,
-         "autor": str((p.get("user") or {}).get("login") or ""),
+         "entwurf": bool(p.get("draft")), "autor": str((p.get("user") or {}).get("login") or ""),
          "von": prwache._line((p.get("merged_by") or {}).get("login"), 60),
          # None: GitHub rechnet noch
          "konflikt": True if p.get("mergeable_state") == "dirty" else False if p.get("mergeable") else None}
@@ -187,11 +193,10 @@ def _zeigen(items: list[dict], hoechstens: int = MAX_ITEMS) -> dict:
 
 def vergleichen(w: dict, d: dict, ich: str = "", erst: bool = False) -> list[dict]:
     """Was ist seit dem letzten Mal neu? Merkt es in w als gemeldet. erst: Beginn der Beobachtung, Kommentare gelten als bekannt.
-    Der Punkt „rot“ nennt immer alle roten Prüfungen, denn je Stand des Pull-Requests gibt es nur eine Karte dazu (_liefern).
-    Mit „still“ hat sich nur an der Karte etwas geändert, zum Beispiel laufen keine anderen Prüfungen mehr."""
+    Den ganzen Stand für die Kachel stellt Beobachtung._kachel zusammen."""
     n, out = zaehlen(d), []
     if d["sha"] != w.get("sha"):
-        w.update(sha=d["sha"], rot=[], fertig="", freigabe=False, karte=None)
+        w.update(sha=d["sha"], rot=[], sha_seit=time.time(), fertig="", freigabe=False)
     gesehen = set(w.get("gesehen") or [])
     neu = [c for c in d["comments"] if c["id"] not in gesehen]
     w["gesehen"] = [*(w.get("gesehen") or []), *(c["id"] for c in neu)][-prwache.MAX_SEEN:]
@@ -204,7 +209,6 @@ def vergleichen(w: dict, d: dict, ich: str = "", erst: bool = False) -> list[dic
     rot = [c for c in d["checks"] if c["stand"] == "rot"]
     frisch = any(c["id"] not in w["rot"] for c in rot)
     w["rot"] = [c["id"] for c in rot]
-    karte = {"rot": sorted(w["rot"]), "laeuft": bool(n["laeuft"])}         # was die Karte zeigt
     if frisch:
         w["fertig"] = ""
     if n["wartet"] and not w["freigabe"]:
@@ -213,11 +217,9 @@ def vergleichen(w: dict, d: dict, ich: str = "", erst: bool = False) -> list[dic
     if n["gruen"] and not (rot or n["laeuft"] or n["wartet"]):
         if w["fertig"] != (stand := f"{n['gruen']}/{n['abgebrochen']}"):
             w["fertig"], w["versuche"] = stand, 0
-            w["karte"] = None
             out.append({"art": "gruen", "n": n["gruen"], "abgebrochen": n["abgebrochen"]})
-    if frisch or (w.get("karte") and w["karte"] != karte):
-        w["karte"] = karte
-        out.append({"art": "rot", "n": len(rot), "laeuft": n["laeuft"], **({} if frisch else {"still": True}), **_zeigen(rot, MAX_ROT)})
+    if frisch:
+        out.append({"art": "rot", "n": len(rot)})
     if d["konflikt"] is not None:
         if d["konflikt"] and not w.get("konflikt"):
             out.append({"art": "konflikt"})
@@ -250,6 +252,7 @@ class Beobachtung:
         self.dran: dict[str, float] = {}          # Kennung → nächste Abfrage
         self.fehl: dict[str, int] = {}
         self.limit = 0.0
+        self.rechte: dict[str, bool] = {}         # Repository → darf das Konto dort mergen?
         self._gh: _Leser | None = None
         self._ich = ""
         self._liste: list[dict] | None = None
@@ -302,13 +305,28 @@ class Beobachtung:
         token, api = self.app.settings.get("github_token") or "", self.app.settings.get("update_api")
         if self._gh is None or self._gh.token != token.strip() or self._gh.api != api.rstrip("/"):
             self._gh, self._ich = _Leser(token, api), ""
-            self.dran.clear(), self.fehl.clear()                   # neu angemeldet: gleich wieder nachsehen
+            self.dran.clear(), self.fehl.clear(), self.rechte.clear()                   # neu angemeldet: gleich wieder nachsehen
         return self._gh
 
     def _wer(self, gh) -> str:
         if not self._ich:
             self._ich = str((self.app.gh_user or {}).get("login") or gh.user().get("login") or "")
         return self._ich
+
+    def _abfragen(self, gh, full: str, number: int, alt: dict | None = None) -> dict:
+        """Stand holen, dazu das Recht zum Mergen, sobald es darauf ankommt (je Repository einmal gefragt)."""
+        d = abfragen(gh, full, number, alt)
+        n = zaehlen(d)
+        if not (d["ende"] or n["rot"] or n["laeuft"] or n["wartet"]) and d["repo"] not in self.rechte:
+            try:
+                info, _ = gh._req("GET", f"/repos/{d['repo']}")
+                self.rechte[d["repo"]] = bool((info.get("permissions") or {}).get("push"))
+            except github.RateLimited:
+                raise
+            except github.GitHubError as e:                # nur der Knopf fehlt, der Stand ist trotzdem richtig
+                if e.status in (403, 404):
+                    self.rechte[d["repo"]] = False
+        return d
 
     def _projekt(self):
         proj = self.app.project
@@ -356,7 +374,7 @@ class Beobachtung:
                 raise ValueError(sprache.t("Dafür muss GitHub verbunden sein: Einstellungen → Git und GitHub."))
             try:
                 full, number = self._suchen(gh, ref)
-                d, ich = abfragen(gh, full, number), self._wer(gh)
+                d, ich = self._abfragen(gh, full, number), self._wer(gh)
             except github.GitHubError as e:
                 raise ValueError(str(e)) from None
             if d["ende"]:
@@ -379,7 +397,7 @@ class Beobachtung:
                 self.stand[w["id"]] = d
                 self.app.pr_wache.uebernehmen(w["repo"], w["number"], d["sha"], d["checks"], w["stand"]["laeuft"])
                 self._planen(w, gh)
-                self._liefern(w, {"art": "start", "stand": w["stand"], "punkte": punkte})
+                self._liefern(w, punkte, d, start=True)
                 self._speichern()
         self._geaendert()
         return w
@@ -406,6 +424,7 @@ class Beobachtung:
             w = self._finden(wid)
             if not w["ende"]:
                 self._beenden(w, "beendet")
+                self._liefern(w, [])
                 self._speichern()
         self._geaendert()
         return w
@@ -508,7 +527,7 @@ class Beobachtung:
             repo, number, alt = w["repo"], w["number"], self.stand.get(wid)
         d, fehler, wait, ich = None, "", 0.0, ""
         try:
-            d, ich = abfragen(gh, repo, number, alt), self._wer(gh)
+            d, ich = self._abfragen(gh, repo, number, alt), self._wer(gh)
         except github.RateLimited as e:
             self.limit, fehler, wait = time.time() + e.wait, str(e), e.wait
         except (github.GitHubError, KeyError, TypeError, ValueError, AttributeError) as e:
@@ -541,8 +560,8 @@ class Beobachtung:
                     self._beenden(w, d["ende"])
             if not w["ende"]:
                 self._planen(w, gh, wait)
-            if punkte:
-                self._liefern(w, {"art": "stand", "stand": w["stand"], "punkte": punkte})
+            if d:
+                self._liefern(w, punkte, d)
             self._speichern()
         if punkte or vorher != fehler:
             self._geaendert()
@@ -553,14 +572,10 @@ class Beobachtung:
         anderer ungefragt auf diesem Rechner. Und nur in eigenen Repositorys: Den Text der Prüfungen, den das Modell liest,
         bestimmt sonst deren Betreiber. Dort bleibt der Knopf „Beheben“."""
         rot = next((p for p in punkte if p["art"] == "rot"), None)
-        if rot and rot.get("still"):                       # nichts Neues: nur sagen, ob es noch vorgemerkt ist
-            if rot["n"] and w.get("vor") == d["sha"]:
-                rot["selbst"] = True
-        elif rot and self.app.settings.get("pr_beheben", True) is not False and ich and d["autor"].lower() == ich.lower() \
+        if rot and self.app.settings.get("pr_beheben", True) is not False and ich and d["autor"].lower() == ich.lower() \
                 and str(w["repo"]).split("/")[0].lower() == ich.lower() \
                 and w.get("selbst") != d["sha"] and w.get("versuche", 0) < MAX_SELBST:
             w["vor"] = d["sha"]
-            rot["selbst"] = True
 
     def _bereit(self, w: dict) -> bool:
         """Darf jetzt nachgebessert werden? Nur in der offenen Unterhaltung, auf genau dem geprüften Stand, ohne offene Änderungen."""
@@ -597,7 +612,7 @@ class Beobachtung:
                 if w["ende"] or not w["vor"] or not self._bereit(w):
                     continue
                 w.update(vor="", selbst=w["sha"], versuche=w.get("versuche", 0) + 1)
-                self._liefern(w, {"art": "stand", "stand": w["stand"], "punkte": [{"art": "selbst"}]})
+                self._liefern(w, [{"art": "selbst"}], self.stand[w["id"]])
                 self._speichern()
                 try:
                     self.app.chat(res["text"], [res["attachment"]["id"]], selbst=True)
@@ -606,29 +621,91 @@ class Beobachtung:
                     self.app.bus.publish({"type": "notice_global", "text": str(e)})
 
     # ---------- Meldung in die Unterhaltung ----------
-    def _liefern(self, w: dict, ev: dict) -> None:
-        """Das Ergebnis der Prüfungen kommt in eine eigene Karte. „karte“ ist ihre Kennung: Die Oberfläche ersetzt damit die
-        vorige zum selben Stand, statt für jede fertige Prüfung eine weitere zu zeigen."""
-        app, start = self.app, ev["art"] == "start"
-        fest = [p for p in ev["punkte"] if p["art"] == "rot" or (p["art"] == "gruen" and not start)]
-        rest = [p for p in ev["punkte"] if p not in fest]
-        teile = [{**ev, "punkte": rest}] if rest or start else []
-        if fest:
-            teile.append({**ev, "art": "stand", "punkte": fest, "karte": f"{w['id']}-{w['sha'][:12]}"})
+    def _kachel(self, w: dict, d: dict | None) -> dict:
+        """Der ganze Stand eines Pull-Requests: {punkte, mergen}. mergen: Hier bietet die Oberfläche „Mergen“ an."""
+        if w["ende"]:
+            return {"punkte": [{"art": w["ende"], "von": (d or {}).get("von", "")}], "mergen": False}
+        n, rot, punkte = w["stand"], [c for c in d["checks"] if c["stand"] == "rot"], []
+        if rot:
+            punkte.append({"art": "rot", "n": len(rot), "laeuft": n["laeuft"], "selbst": w.get("vor") == d["sha"], **_zeigen(rot, MAX_ROT)})
+        if n["wartet"]:
+            punkte.append({"art": "freigabe", "n": n["wartet"]})
+        fertig = not (rot or n["laeuft"] or n["wartet"])
+        if fertig and n["gruen"]:
+            punkte.append({"art": "gruen", "n": n["gruen"], "abgebrochen": n["abgebrochen"]})
+        if w.get("konflikt"):
+            punkte.append({"art": "konflikt"})
+        return {"punkte": punkte, "mergen": bool(
+            fertig and not w.get("konflikt") and not d["entwurf"] and self.rechte.get(d["repo"])
+            and (n["gruen"] or time.time() - w.get("sha_seit", 0) >= OHNE_PRUEFUNG))}
+
+    def _liefern(self, w: dict, punkte: list[dict], d: dict | None = None, start: bool = False) -> None:
+        """Neues in die Unterhaltung. Je Pull-Request gibt es eine Kachel: „karte“ ist ihre Kennung, die Oberfläche ersetzt damit
+        die vorige. „neu“ nennt, was sich daran getan hat; ist es leer, hat sich nur die Anzeige geändert."""
+        app = self.app
+        teile = []
+        if rest := [p for p in punkte if p["art"] not in KACHEL]:
+            teile.append({"art": "stand", "punkte": rest})
+        kachel = self._kachel(w, d)
+        neu = [p["art"] for p in punkte if p["art"] in KACHEL]
+        zeigt = [w["title"], bool(w["stand"]["laeuft"]), kachel["mergen"], [
+            [p["art"], p.get("n"), bool(p.get("laeuft")), p.get("selbst"), [i["id"] for i in p.get("items") or []]] for p in kachel["punkte"]]]
+        abdruck = hashlib.sha1(json.dumps(zeigt).encode()).hexdigest()
+        if start or neu or abdruck != w.get("kachel"):
+            w["kachel"] = abdruck
+            teile.append({"art": "start" if start else "stand", **kachel, "karte": w["id"], "neu": [] if start else neu})
         for teil in teile:
             offen = app.ereignis_in(w["sid"], {"type": "pr_meldung", "id": secrets.token_hex(4), "watch": w["id"], "repo": w["repo"],
-                                               "number": w["number"], "title": w["title"], "url": w["url"], "zeit": time.time(), **teil})
+                                               "number": w["number"], "title": w["title"], "url": w["url"], "zeit": time.time(),
+                                               "stand": w["stand"], **teil})
             if offen is None:                              # Unterhaltung ist weg
                 if not w["ende"]:
                     self._beenden(w, "beendet")
                 return
-        neu = [p for p in ev["punkte"] if not p.get("still")]
-        if start or not neu:
+        if start or not punkte:
             return
-        text = sprache.t("Pull-Request #{0}: {1}", w["number"], ", ".join(kurz(p) for p in neu))
+        text = sprache.t("Pull-Request #{0}: {1}", w["number"], ", ".join(kurz(p) for p in punkte))
         if not offen:
             app.bus.publish({"type": "notice_global", "text": f"{text} ({w['repo']})"})
         app.melder.melden(text, w["sid"])
+
+    # ---------- Mergen ----------
+    def mergen(self, wid: str, sha: str = "", art: str = "") -> dict:
+        """„Mergen“ in der Kachel, in zwei Schritten. Ohne sha: was gemergt würde, frisch von GitHub. Mit sha: genau diesen Stand
+        mergen, den der Nutzer gesehen und bestätigt hat. Kam inzwischen ein Commit dazu, lehnt GitHub ab."""
+        with self.lock:
+            w = dict(self._finden(wid))
+        gh, repo, number = self.app._gh(), w["repo"], w["number"]
+        if w["ende"]:
+            raise ValueError(sprache.t("Der Pull-Request #{0} wird nicht mehr beobachtet.", number))
+        if not gh.token:
+            raise ValueError(sprache.t("Dafür muss GitHub verbunden sein: Einstellungen → Git und GitHub."))
+        try:
+            if not sha:
+                s = gh.pr_stand(repo, number)
+                if s["state"] == "closed":
+                    raise ValueError(sprache.t("Der Pull-Request #{0} ist schon zusammengeführt.", number) if s["merged"]
+                                     else sprache.t("Der Pull-Request #{0} ist schon geschlossen.", number))
+                if s["draft"]:
+                    raise ValueError(sprache.t("#{0} ist noch ein Entwurf", number))
+                if s["konflikt"]:
+                    raise ValueError(sprache.t("#{0} hat Konflikte", number))
+                return {**s, "rot": s["rot"][:10], "offen": s["offen"][:10], "repo": repo, "number": number}
+            if not re.fullmatch(r"[0-9a-f]{40,64}", sha) or art not in ("merge", "squash", "rebase"):
+                raise ValueError(sprache.t("Unbekannter Aufruf."))
+            gh.mergen(repo, number, sha, art)
+        except github.GitHubError as e:
+            if e.status == 409:
+                raise ValueError(sprache.t("Nicht gemergt: Inzwischen ist ein neuer Commit dazugekommen. Bitte noch einmal ansehen.")) from None
+            raise ValueError(str(e)) from None
+        with self.lock:
+            w = next((x for x in self._laden() if x["id"] == wid and not x["ende"]), None)
+            if w:                                          # nicht erst bei der nächsten Abfrage
+                self._beenden(w, "merged")
+                self._liefern(w, [], {"von": self._ich})
+                self._speichern()
+        self._geaendert()
+        return {"gemergt": True}
 
     # ---------- für die Oberfläche ----------
     def ansicht(self) -> dict:
@@ -689,6 +766,8 @@ class Beobachtung:
             return {}
         if was == "auftrag":
             return self.auftrag(wid, b.get("ids") or [])
+        if was == "mergen":
+            return self.mergen(wid, str(b.get("sha") or ""), str(b.get("art") or ""))
         if was in ("stop", "jetzt", "entfernen"):
             getattr(self, was)(wid)
             return self.ansicht()

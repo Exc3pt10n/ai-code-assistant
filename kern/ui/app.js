@@ -3611,19 +3611,14 @@ function handle(ev) {
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "github_action") {
         const m = ev.action === "merge", art = ev.pr ? T("Pull-Request") : "Issue";
-        const heikel = m && ((ev.rot || []).length || (ev.offen || []).length || !ev.bekannt);
+        const heikel = m && mergeHeikel(ev);
         c.dataset.what = `#${ev.number}`;
         if (heikel) c.classList.add("risky");
         const kopf = m ? T`Pull-Request #${ev.number} mergen?` : ev.action === "close" ? T`${art} #${ev.number} schließen?` : T`${art} #${ev.number} kommentieren?`;
-        const pruef = !m ? "" : !ev.bekannt ? T("Die Prüfungen ließen sich nicht abrufen.")
-          : (ev.rot || []).length ? T`Rote Prüfungen: ${ev.rot.map(klar).join(", ")}`
-          : (ev.offen || []).length ? T`Noch nicht fertige Prüfungen: ${ev.offen.map(klar).join(", ")}`
-          : ev.gruen ? T`Alle ${ev.gruen} Prüfungen sind grün.` : T("Für diesen Stand gibt es keine Prüfungen.");
         c.innerHTML = T`<div class="card-title">${ic(m ? "upload" : "info")} ${kopf}</div>
           <div style="margin-top:6px"><b>${klar(ev.title)}</b></div>
           <div class="explain">In <b>${klar(ev.repo)}</b>, mit deinem GitHub-Konto. ${m ? "" : T("Auf GitHub sehen das alle, die das Repository sehen.")}</div>
-          ${m ? T`<div class="explain">Zweig <code>${klar(ev.head)}</code> → <code>${klar(ev.base)}</code>, Stand <code>${klar(ev.sha)}</code>, Art: ${klar(ev.art)}. Das lässt sich nicht einfach zurücknehmen und kann eine Veröffentlichung auslösen.</div>
-          <div class="explain${heikel ? " warn" : ""}">${heikel ? ic("alert") : ""} ${pruef}</div>` : ""}
+          ${m ? mergeHtml(ev) : ""}
           ${ev.text ? klarBox(ev.text) : ""}
           <div class="card-actions"><button class="btn ${heikel ? "" : "primary"}" data-a="ja">${m ? (heikel ? T("Trotzdem mergen") : T("Mergen")) : ev.action === "close" ? T("Schließen") : T("Kommentar senden")}</button>
           <button class="btn ${heikel ? "primary" : "danger"}" data-a="nein">Ablehnen</button></div>`;
@@ -4740,6 +4735,17 @@ async function checkMerged() {
   } catch (e) { /* offline: beim nächsten Mal */ }
 }
 window.addEventListener("focus", checkMerged);
+
+// Was gemergt wird: für die Rückfrage des Modells (github_action) und den Knopf in der Kachel (beobachten.js)
+const mergeHeikel = (m) => !!((m.rot || []).length || (m.offen || []).length || !m.bekannt);
+function mergeHtml(m) {
+  const pruef = !m.bekannt ? T("Die Prüfungen ließen sich nicht abrufen.")
+    : (m.rot || []).length ? T`Rote Prüfungen: ${m.rot.map(klar).join(", ")}`
+    : (m.offen || []).length ? T`Noch nicht fertige Prüfungen: ${m.offen.map(klar).join(", ")}`
+    : m.gruen ? T`Alle ${m.gruen} Prüfungen sind grün.` : T("Für diesen Stand gibt es keine Prüfungen.");
+  return T`<div class="explain">Zweig <code>${klar(m.head)}</code> → <code>${klar(m.base)}</code>, Stand <code>${klar(m.sha.slice(0, 7))}</code>, Art: ${klar(m.art)}. Das lässt sich nicht einfach zurücknehmen und kann eine Veröffentlichung auslösen.</div>
+          <div class="explain${mergeHeikel(m) ? " warn" : ""}">${mergeHeikel(m) ? ic("alert") : ""} ${pruef}</div>`;
+}
 
 // ---------- H3: Pull-Request beobachten – rote Prüfungen und neue Kommentare. Wie oft GitHub gefragt wird, entscheidet der Server
 let prInfo = null, prBusy = false, prAt = 0, prPrep = false;

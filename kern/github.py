@@ -626,7 +626,7 @@ class GitHub:
             bekannt = True
         except GitHubError:
             bekannt = False                             # ohne Recht auf die Prüfungen: sagen statt verschweigen
-        return {"sha": sha, "head": p["head"]["ref"], "base": p["base"]["ref"], "draft": bool(p.get("draft")),
+        return {"state": p.get("state") or "", "merged": bool(p.get("merged") or p.get("merged_at")), "sha": sha, "head": p["head"]["ref"], "base": p["base"]["ref"], "draft": bool(p.get("draft")),
                 "konflikt": p.get("mergeable") is False, "art": art, "rot": rot, "offen": offen, "gruen": gruen,
                 "bekannt": bekannt, "commits": p.get("commits") or 0}
 

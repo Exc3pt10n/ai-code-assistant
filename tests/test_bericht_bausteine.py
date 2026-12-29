@@ -70,9 +70,10 @@ def test_forgotten_task_list_is_mentioned(repo, tmp_path):
 @pytest.mark.skipif(not shutil.which("node"), reason="node fehlt")
 def test_cards_to_pull_requests_are_merged_after_the_task():
     js = (UI / "beobachten.js").read_text(encoding="utf-8")
-    teil = js[js.index("function beoZusammenfassen"):js.index("function beoNachholen")]
-    evs = [{"n": 1, "watch": "a", "art": "start"}, {"n": 2, "watch": "b", "art": "start"}, {"n": 3, "watch": "a", "art": "stand", "karte": "a-1"},
-           {"n": 4, "watch": "a", "art": "stand"}, {"n": 5, "watch": "a", "art": "stand", "karte": "a-2"}]
-    aus = subprocess.run(["node", "-"], input=f"{teil}\nconsole.log(JSON.stringify(beoZusammenfassen({json.dumps(evs)}).map((e) => [e.n, !!e.stopp])))",
+    teil = js[js.index("const beoEnde"):js.index("function beoNachholen")]
+    evs = [{"n": 1, "watch": "a", "art": "start"}, {"n": 2, "watch": "b", "art": "start"}, {"n": 3, "watch": "a", "art": "stand", "karte": "a", "neu": ["rot"]},
+           {"n": 4, "watch": "a", "art": "stand", "punkte": [{"art": "kommentar"}]}, {"n": 5, "watch": "a", "art": "stand", "karte": "a", "neu": []}]
+    evs = [{"punkte": [], **e} for e in evs]
+    aus = subprocess.run(["node", "-"], input=f"{teil}\nconsole.log(JSON.stringify(beoZusammenfassen({json.dumps(evs)}).map((e) => [e.n, beoStill(e)])))",
                          capture_output=True, text=True, encoding="utf-8", check=True).stdout
-    assert json.loads(aus) == [[2, False], [4, False], [5, True]]             # der Kommentar (4) bleibt eine eigene Karte
+    assert json.loads(aus) == [[2, False], [4, False], [5, False]]            # Kommentar (4): eigene Karte. 5 trägt das Neue aus 3

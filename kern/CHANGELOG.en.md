@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.47.0 – December 29, 2026
+
+**New**
+- **Merge a pull request right in AICA:** once all checks of a watched pull request are green, its tile now offers “Merge”. AICA then shows the branch, commit and checks fresh from GitHub and only merges when you press “Merge now”, and exactly that commit. If another commit arrives in the meantime, nothing is merged. The button is missing while checks are red or running, with conflicts, for drafts and when your account may not merge there.
+
+**Improved**
+- **One tile per pull request:** the tile “Watching pull request” now always shows the current state, from “checks still running” to “Merged”. Until now it kept the old state and another one appeared below it. New comments still get their own card.
+
 ## 0.46.0 – December 29, 2026
 
 **New**
