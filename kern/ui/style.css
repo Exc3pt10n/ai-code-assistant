@@ -206,7 +206,7 @@ pre.klartext { margin: 8px 0 4px; max-height: 320px; overflow: auto; padding: 8p
 .drawer th { font-weight: 600; font-size: 12px; color: var(--muted); }
 .verdict { padding: 10px 12px; border-radius: 6px; background: var(--border); font-size: 13px; line-height: 1.45; margin: 8px 0; }
 .update-bar { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 8px 16px; background: var(--accent-soft); border-bottom: 1px solid var(--border); font-size: 14px; }
-.update-bar .btn { padding: 4px 12px; }
+.update-bar .btn { padding: 4px 12px; flex-shrink: 0; white-space: nowrap; }
 .form-section { margin: 18px 0 6px; font-size: 15px; }
 label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .restart-note { flex: 1; width: 100%; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; height: calc(100 * var(--vh)); gap: 6px; color: var(--muted); }
