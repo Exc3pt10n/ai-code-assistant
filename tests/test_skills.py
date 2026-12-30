@@ -262,3 +262,23 @@ def test_example_folder():
     d = skills.create_folder()
     assert [s["name"] for s in skills.found(None)] == ["beispiel"]
     assert skills.create_folder() == d and len(list(d.iterdir())) == 1
+
+
+def test_hinweis_im_chat_fuehrt_zur_freigabe(root, tmp_path):
+    """Der Hinweis trägt die Kennung für den Knopf im Chat; nach der Freigabe gilt der Skill ab dem nächsten Auftrag."""
+    make(root / ".claude/skills", "release-audit")
+    ag, _, events, _ = run(root, tmp_path, ["eins", "zwei"], "Was macht a.py?")
+    h = [e for e in events if e.get("act") == "skills"]
+    assert len(h) == 1 and "release-audit" in h[0]["text"] and "Einstellungen" not in h[0]["text"]
+    approve(root)
+    events.clear()
+    ag.run_turn("Und jetzt?")
+    assert not [e for e in events if e.get("act")] and [s["name"] for s in ag._skills] == ["release-audit"]
+
+
+def test_kommandozeile_nennt_den_weg_zur_freigabe(capsys):
+    from kern import kommandozeile
+    kommandozeile._fortschritt({"type": "notice", "text": "Wartet.", "act": "skills"})
+    kommandozeile._fortschritt({"type": "notice", "text": "Anderes."})
+    zeilen = capsys.readouterr().err.splitlines()
+    assert zeilen == ["  Wartet. Freigeben in der App: Einstellungen › Erweiterungen › Skills.", "  Anderes."]
