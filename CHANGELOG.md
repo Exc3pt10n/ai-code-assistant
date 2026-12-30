@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.54.0 – 30.12.2026
+
+**Neu**
+- **C und C++ mit CMake:** AICA baut dein Projekt und startet die Tests mit ctest. Einen vorhandenen Build-Ordner nimmt es weiter. Fehlt er, legt es `build` an, wenn git diesen Ordner übersieht und das Projekt nicht sehr groß ist. Nach deiner Freigabe prüft der Compiler geänderte Dateien sofort, ohne ganzen Build.
+- **Version von Office-Add-ins:** In Projekten mit VSTO setzt AICA die neue Version an allen Stellen und trägt die Änderungen in `CHANGELOG.md` ein, in einem Schritt. Je Veröffentlichung wird sie höchstens einmal erhöht. Stehen verschiedene Versionen im Projekt, meldet AICA das.
+
 ## 0.53.0 – 30.12.2026
 
 **Neu**

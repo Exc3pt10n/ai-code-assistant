@@ -7,8 +7,8 @@ import os
 from pathlib import Path
 
 from ... import sprache
-from ..schnittstelle import Lage, Plugin, Pruefung
-from . import addin
+from ..schnittstelle import Lage, Plugin, Pruefung, Werkzeug, funktion
+from . import addin, fassung
 
 REGEL = ("\nThis project contains a VSTO add-in for Microsoft Office (.NET Framework, not modern .NET). Rules:\n"
          "- `dotnet build`, `dotnet run` and `dotnet add package` do not work for it. {bauen}\n"
@@ -29,6 +29,9 @@ REGEL = ("\nThis project contains a VSTO add-in for Microsoft Office (.NET Frame
          "- Put logic that needs no Office objects into its own classes so that it can be tested. You cannot start Office here: never "
          "claim that the add-in was tried out in Office, say what the user still has to look at.")
 BAUEN = "The app compiles it with MSBuild from Visual Studio: `{0}`. This only compiles; do not run a full build, which signs and registers the add-in."
+VERSION = ("\n- When a version has to be raised or a changelog entry added, call addin_version once: it changes AssemblyInfo, the project files and "
+           "CHANGELOG.md together. Do not edit these places by hand, also if the project's notes describe them step by step. Never change "
+           "the fourth part of ApplicationVersion, Visual Studio counts it.")
 OHNE = ("It needs MSBuild from Visual Studio with the Office development workload, which was not found on this computer, so it cannot be "
         "compiled here. Tell the user that the change was not compiled.")
 
@@ -40,6 +43,8 @@ def _befehl(exe: str, rel: str) -> str:
 class Vsto(Plugin):
     id = "vsto"
     name = "VSTO (Office)"
+    werkzeuge = (Werkzeug("addin_version", fassung.version_eintragen,
+                          lambda a: sprache.t("Version des Add-ins eintragen: {0}", a.get("version") or "–"), aendert=True),)
 
     def beschreibung(self) -> str:
         return sprache.t("Für Add-ins in Excel, Word, Outlook und PowerPoint, die mit den Visual Studio Tools for Office gebaut sind.")
@@ -48,14 +53,34 @@ class Vsto(Plugin):
         return [sprache.t("Mit dem MSBuild aus Visual Studio übersetzen, ohne das Add-in in Office einzutragen (braucht die Office-Entwicklung in Visual Studio)"),
                 sprache.t("Neue Dateien erkennen, die in der Projektdatei fehlen und darum nie übersetzt würden"),
                 sprache.t("Menüband aus XML prüfen: fehlende oder falsch gebaute Methoden, bei denen ein Knopf sonst still nichts tut"),
+                sprache.t("Neue Version an allen Stellen samt Änderungsliste in einem Schritt eintragen"),
                 sprache.t("Dem Modell die Regeln für VSTO nennen, zum Beispiel zu C#-Fassung und Office-Objekten")]
 
     def passt(self, root) -> bool:
         return bool(addin.vsto_projekte(root))
 
+    def angebot(self, root, settings) -> list[dict]:
+        zeilen = {"type": "array", "items": {"type": "string"}}
+        return [funktion("addin_version",
+                         "Office add-in (VSTO): raise the version in AssemblyInfo, ApplicationVersion and the other project files and add the "
+                         "entries to CHANGELOG.md, in one step. The version is raised at most once per release: if it was already raised, it "
+                         "stays or moves to the higher level.",
+                         {"version": {"type": "string", "description": "patch (only fixes), minor (new features), major (users must adapt), an exact "
+                                      "version such as 2.1.0, or none for a change users do not notice"},
+                          "changes": {"type": "object", "description": "Changelog entries in the language of CHANGELOG.md, written for users",
+                                      "properties": {k: zeilen for k in fassung.UEBERSCHRIFT}}}, ["version", "changes"])]
+
     def anweisung(self, lage: Lage) -> str:
         befehl = self.pruefbefehl(lage.root)
-        return REGEL.format(bauen=BAUEN.format(befehl) if befehl else OHNE)
+        return REGEL.format(bauen=BAUEN.format(befehl) if befehl else OHNE) + (VERSION if "addin_version" in lage.werkzeuge else "")
+
+    def vor_aenderung(self, app, rel: str, vorher: str, nachher: str) -> tuple[str, str] | None:
+        if not (neu := fassung.von_hand(app.root, rel, vorher, nachher)) or (rel, neu) in (gesagt := app.daten.setdefault("von_hand", set())):
+            return None
+        gesagt.add((rel, neu))
+        return (f"Not changed: this would enter version {neu} by hand. Call addin_version once, it changes all places and CHANGELOG.md "
+                "together. Only if it cannot do what the user wants, send this same edit again.",
+                sprache.t("Version bitte mit addin_version eintragen"))
 
     def pruefbefehl(self, root) -> str | None:
         exe = addin.msbuild()
@@ -80,7 +105,7 @@ class Vsto(Plugin):
         return rel.lower().endswith(addin.CODE + addin.PROJEKT + (".xml",))
 
     def befunde(self, root, lies) -> list[tuple[str, int, str]]:
-        return addin.befunde(root, lies)
+        return addin.befunde(root, lies) + fassung.befunde(root, lies)
 
 
 PLUGIN = Vsto()

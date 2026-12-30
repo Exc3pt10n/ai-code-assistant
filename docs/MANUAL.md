@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.53.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.54.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -118,6 +118,7 @@ only your user account can open that folder. macOS has not been tested yet.
   | JavaScript / TypeScript | `npm test`, otherwise `node --test` | `tsc --noEmit` (with `tsconfig.json`) |
   | Go | `go test ./...` | `go vet ./...` |
   | Rust | `cargo test` | `cargo check` |
+  | C / C++ with CMake | `cmake --build`, then `ctest` | `cmake --build` |
   | Java | `mvn test` / `gradle test` (also with wrapper) | `mvn compile` / `gradle classes` |
   | C# | `dotnet test` | `dotnet build` |
   | C#, Office add-in (VSTO) | – | MSBuild from Visual Studio |
@@ -169,7 +170,7 @@ only your user account can open that folder. macOS has not been tested yet.
 - **Into the official ioBroker repository:** `/precheck` reviews the adapter by the [official guide](https://github.com/iobroker-bot-orga/myClaude), which is loaded fresh on every run. The report is in the data folder under `iobroker/`. `/precheck fast` only checks the earlier findings, `/precheck export.json` also checks an object export. This takes many model calls and needs a model that can work with tools. `/submit` checks npm, the waiting time, the forum thread and the repository checker, then prepares the request for “latest” or “stable”. If something speaks against it, AICA only sends it with `/submit anyway`. Nothing is ever published before you say yes; a copy (fork) of the repository is created in your GitHub account for it. For new adapters you attach the object export yourself in the browser, AICA cannot do that.
 - **WordPress projects:** after every change AICA reports unescaped output and SQL queries, forms without a nonce, REST routes without a permission check and details that do not match, such as the version in the plugin header and `readme.txt`. It only reports what can be seen at that place. A line with `phpcs:ignore` is left alone.
 - **Try it in WordPress:** “Test the plugin in WordPress” activates the current state of a plugin or theme in a real WordPress in the Linux for testing, runs the official Plugin Check, opens pages and shows PHP errors and a picture. Details and limits: [LINUX.md](LINUX.md) (in German).
-- **Office add-ins with VSTO:** AICA compiles them with the MSBuild from Visual Studio without registering them in Office. Office development must be installed there. It reports new files missing from the project file and ribbon buttons whose method is missing or has the wrong signature.
+- **Office add-ins with VSTO:** AICA compiles them with the MSBuild from Visual Studio without registering them in Office. Office development must be installed there. It reports new files missing from the project file and ribbon buttons whose method is missing or has the wrong signature. It enters a new version in all places, including `CHANGELOG.md`, in one step.
 
 ### Excel, databases and websites
 
@@ -189,7 +190,7 @@ only your user account can open that folder. macOS has not been tested yet.
 ### Customize and extend
 
 - **Project rules:** `.aica/regeln.md` holds rules that apply to every task in the project, for example “run tests with `pytest -q`”. You edit them in the app under “Environment”. AICA also reads `AGENTS.md` and `CLAUDE.md`. If they are too long for the memory, the model gets the beginning and a note where to find the rest.
-- **Test command:** AICA detects the tests of your project itself, also in subfolders. If that does not fit, set your own command under “Environment” › “Files, tests, rules …”, for example `python tools/check_all.py`.
+- **Test command:** AICA detects the tests of your project itself, also in subfolders. If that does not fit, set your own command under “Environment” › “Files, tests, rules …”, for example `python tools/check_all.py`. This also helps with large C++ projects where only fast tests should run: `ctest --test-dir build -L fast`.
 - **Rules per subfolder:** `AGENTS.md` and `CLAUDE.md` also apply in subfolders as soon as something is read or changed there. The deeper folder wins.
 - **Your own commands:** a file `.aica/befehle/changelog.md` becomes `/changelog`. It contains the task, and `$ARGUMENTS` stands for the text after the command. In the folder `befehle` of the data folder they apply to all projects.
 - **Automatic commands:** under “Environment” you define commands that run after every change (`.aica/nach_aenderung.txt`), before a command of the model (`.aica/vor_befehl.txt`, can reject it) or at the end of a task (`.aica/auftragsende.txt`). They only apply after you approve them, and again after every change to the file.
@@ -432,7 +433,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.53.0` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.54.0` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 
