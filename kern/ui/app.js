@@ -911,6 +911,11 @@ const UPDATE_TEXT = {
 const INSTALLER_KNOPF = () => T("Installieren und neu starten");
 const installerStarten = () => api("/api/update/installer", {}).catch((e) => toast(e.message));
 
+// Ohne fertigen Bau gibt es keinen Entwurf. bau.version fehlt, wenn GitHub die Nummer nicht nennt.
+const bauText = (b) => b.version
+  ? (b.abgebrochen ? T`Der Bau von Version <b>${esc(b.version)}</b> wurde abgebrochen.` : T`Der Bau von Version <b>${esc(b.version)}</b> ist gescheitert.`)
+  : (b.abgebrochen ? T("Der Bau der neuen Version wurde abgebrochen.") : T("Der Bau der neuen Version ist gescheitert."));
+
 function renderUpdate() {
   const u = S && S.update;
   const bar = $("updateBar");
@@ -931,6 +936,9 @@ function renderUpdate() {
   } else if (u.freigabe) {                    // nur beim Herausgeber
     bar.innerHTML = T`<span>Version <b>${esc(u.freigabe)}</b> wartet auf deine Freigabe.</span>
       <button class="btn primary" id="uFreigabe">Ansehen</button>`;
+  } else if (u.bau) {
+    bar.innerHTML = `<span>${bauText(u.bau)}</span>
+      <button class="btn" id="uBau">${T("Auf GitHub ansehen")}</button>`;
   } else {
     return (bar.hidden = true);
   }
@@ -938,6 +946,7 @@ function renderUpdate() {
   if ($("uRestart")) $("uRestart").onclick = restartApp;
   if ($("uSetup")) $("uSetup").onclick = installerStarten;
   if ($("uFreigabe")) $("uFreigabe").onclick = () => openSettings("updates");
+  if ($("uBau")) $("uBau").onclick = () => openUrl(u.bau.url);
   if ($("uInstall")) $("uInstall").onclick = () => api("/api/update/install", {}).catch((e) => toast(e.message));
 }
 
@@ -1001,6 +1010,8 @@ async function fillFreigabe(daten) {
       <div class="set-line"><button class="btn" id="fgSichern">Sicherungscode zeigen</button>
         <button class="btn" id="fgOeff">Öffentlichen Schlüssel kopieren</button></div>
       <div id="fgCodeBox"></div>`}`;
+  const bau = d.bau ? `<div class="mcp-err">${bauText(d.bau)} ${T("Deshalb gibt es dafür keinen Entwurf zum Freigeben.")}</div>
+      <div class="set-line"><button class="btn" id="fgBau">${T("Lauf auf GitHub ansehen")}</button></div>` : "";
   const entwurf = !e ? T`<div class="set-help">Zurzeit wartet keine Version auf eine Freigabe.</div>` : T`
       <div class="set-label">Version ${esc(e.version)} wartet</div>
       ${e.fehler ? `<div class="mcp-err">${esc(e.fehler)}</div>` : T`
@@ -1008,7 +1019,7 @@ async function fillFreigabe(daten) {
       <ul class="set-help">${e.aenderungen.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
       <div class="set-line"><button class="btn" id="fgAnsehen">Auf GitHub ansehen</button>
         ${bereit ? T`<button class="btn primary" id="fgFrei">Unterschreiben und veröffentlichen</button>` : ""}</div>`}`;
-  box.innerHTML = T`<div class="mcp-card"><div class="mcp-head"><b>Versionen freigeben</b></div>${schluessel}${entwurf}</div>`;
+  box.innerHTML = T`<div class="mcp-card"><div class="mcp-head"><b>Versionen freigeben</b></div>${schluessel}${bau}${entwurf}</div>`;
 
   const sende = (was, body) => api("/api/freigabe/" + was, body || {}).catch((er) => { toast(er.message); return null; });
   const an = (id, f) => { if ($(id)) $(id).onclick = f; };
@@ -1016,6 +1027,7 @@ async function fillFreigabe(daten) {
   an("fgHolen", async () => { const r = await sende("wiederherstellen", { code: $("fgCode").value }); if (r) fillFreigabe(r); });
   an("fgSichern", zeigeSicherungscode);
   an("fgOeff", () => navigator.clipboard.writeText(d.oeffentlich).then(() => toast(T("Öffentlicher Schlüssel kopiert.")), () => toast(d.oeffentlich)));
+  an("fgBau", () => openUrl(d.bau.url));
   an("fgAnsehen", () => openUrl(e.url));
   an("fgFrei", async () => {
     $("fgFrei").disabled = true;

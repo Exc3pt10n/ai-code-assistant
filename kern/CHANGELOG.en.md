@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.59.0 – December 30, 2026
+
+**New**
+- **A failed build is shown (publisher only):** if the build of a new version fails on GitHub or is cancelled, the top of the window and “Release versions” now say so, with a link to the run. Until now, it only said that no version is waiting to be released.
+
 ## 0.58.0 – December 30, 2026
 
 **New**

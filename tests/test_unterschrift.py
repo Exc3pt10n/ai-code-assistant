@@ -1,4 +1,5 @@
 """Unterschrift für Updates: Rechnung (RFC 8032), Updater, Freigabe durch den Herausgeber."""
+import base64
 import hashlib
 import io
 import json
@@ -88,7 +89,7 @@ class Ablage:
     def __init__(self):
         self.push, self.lage, self.seit, self.gelesen = True, "behind", "ahead", []
         self.dateien = {"kern/__init__.py": '__version__ = "0.40.0"\n', "kern/server.py": "neu\n", "README.md": "x"}
-        self.anhaenge, self.releases = {}, []
+        self.anhaenge, self.releases, self.laeufe = {}, [], []
         self.anlegen("v0.39.0", False)
         self.unterschreiben(0, "cd" * 20)
         self.anlegen("v0.40.0", True)
@@ -139,6 +140,10 @@ class Ablage:
         if rest.startswith("/compare/"):
             return {"status": self.seit, "total_commits": 2, "html_url": "https://github.com/o/r/compare/x", "commits": [
                 {"commit": {"message": "Erste\n\nmehr"}}, {"commit": {"message": "Zweite"}}]},
+        if rest == "/actions/workflows/windows-installer.yml/runs" and self.laeufe is not None:
+            return {"workflow_runs": self.laeufe[:1] if "branch=main" in frage else []},
+        if rest == "/contents/kern/__init__.py" and frage == "ref=" + "ef" * 20:
+            return {"encoding": "base64", "content": base64.encodebytes(b'__version__ = "0.41.0"\n').decode()},
         if rest.startswith("/zipball/"):
             puffer = io.BytesIO()
             with zipfile.ZipFile(puffer, "w") as z:
@@ -301,6 +306,52 @@ def test_unterschrieben_wird_nur_was_angezeigt_war(ablage, aktiv):
         freigeben.freigeben(_gh(ablage), "o/r", e["version"], e["commit"], e["pruefwert"])
     assert all(r["draft"] for r in ablage.releases[1:])
     assert _freigeben(ablage) == "0.41.0"
+
+
+def _lauf(ergebnis, status="completed", sha="ef" * 20):
+    return {"status": status, "conclusion": ergebnis, "head_sha": sha, "html_url": "https://github.com/o/r/actions/runs/1"}
+
+
+def test_gescheiterter_bau_wird_gemeldet(ablage, aktiv):
+    def bau():
+        return freigeben.uebersicht(_gh(ablage), "o/r")["bau"]
+    assert bau() is None                                                 # noch kein Lauf
+    ablage.laeufe = [_lauf("failure")]
+    assert bau() == {"url": "https://github.com/o/r/actions/runs/1", "abgebrochen": False, "version": "0.41.0"}
+    assert freigeben.uebersicht(_gh(ablage), "o/r")["entwurf"]["version"] == "0.40.0"      # der ältere Entwurf bleibt sichtbar
+    ablage.laeufe = [_lauf("cancelled")]
+    assert bau()["abgebrochen"]
+    ablage.laeufe = [_lauf("timed_out", sha="aa" * 20)]                  # Nummer nicht lesbar: Hinweis trotzdem
+    assert bau()["version"] == "" and not bau()["abgebrochen"]
+    ablage.laeufe = [_lauf(None, "in_progress"), _lauf("failure")]       # der nächste Bau läuft schon
+    assert bau() is None
+    ablage.laeufe = [_lauf("success"), _lauf("failure")]
+    assert bau() is None
+    ablage.laeufe = None                                                 # Schlüssel ohne Zugriff auf Actions
+    assert bau() is None and freigeben.uebersicht(_gh(ablage), "o/r")["entwurf"]
+
+
+def test_gescheiterter_bau_bleibt_beim_suchen_nach_updates_stehen(ablage, aktiv):
+    class App:
+        settings, bus = {"update_repo": "o/r"}, type("Bus", (), {"publish": lambda self, e: None})()
+        freigabe_suchen, _set_update = server.App.freigabe_suchen, server.App._set_update
+
+        def __init__(self):
+            self.update = {}
+
+        def _gh(self):
+            return _gh(ablage)
+    ablage.laeufe = [_lauf("failure")]
+    a = App()
+    a.freigabe_suchen()
+    assert not a.update                                                  # nur auf dem Rechner mit dem Freigabe-Schlüssel
+    freigeben._ablegen(PRIVAT)
+    a.freigabe_suchen()
+    a._set_update(status="current")
+    assert a.update["bau"]["version"] == "0.41.0" and a.update["freigabe"] == "0.40.0"
+    ablage.laeufe = [_lauf("success")]
+    a.freigabe_suchen()
+    assert a.update["bau"] is None
 
 
 def test_andere_nutzer_sehen_nichts(ablage):
