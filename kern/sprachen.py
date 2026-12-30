@@ -20,6 +20,7 @@ TOOLS = {
     "java": ("Java (JDK)", "winget install EclipseAdoptium.Temurin.21.JDK"),
     "go": ("Go", "winget install GoLang.Go"),
     "cargo": ("Rust", "winget install Rustlang.Rustup"),
+    "cmake": ("CMake", "winget install Kitware.CMake"),
     "abaplint": ("abaplint", "npm i -g @abaplint/cli"),
     "pyright": ("pyright (Sprachserver)", "npm i -g pyright"),
     "typescript-language-server": ("TypeScript-Sprachserver", "npm i -g typescript-language-server typescript@5"),
@@ -37,6 +38,7 @@ if os.name != "nt":
         "java": ("Java (JDK)", "https://adoptium.net/temurin/releases/"),
         "go": ("Go", "https://go.dev/doc/install"),
         "cargo": ("Rust", "https://rustup.rs/"),
+        "cmake": ("CMake", "https://cmake.org/download/"),
     })
 
 
@@ -48,6 +50,9 @@ def _has(name: str) -> bool:
         return bool(shutil.which("pyright-langserver") or shutil.which("basedpyright-langserver"))
     if name == "intelephense":
         return bool(shutil.which("intelephense") or shutil.which("phpactor"))
+    if name == "cmake":
+        from . import cmake
+        return cmake.programm("cmake") != "cmake" or bool(shutil.which("cmake"))
     return bool(shutil.which(name))
 
 
@@ -100,6 +105,9 @@ def overview(plugins_aus=frozenset()) -> dict:
         {"name": "Rust", "items": [
             item(sprache.t("Programme und Tests ausführen"), have["cargo"], "cargo"),
             item(sprache.t("Prüfung nach Änderungen (cargo check, erst nach deiner Freigabe)"), have["cargo"], "cargo")]},
+        {"name": "C/C++", "items": [
+            item(sprache.t("Bauen mit CMake und Tests mit ctest"), have["cmake"], "cmake"),
+            item(sprache.t("Geänderte Dateien mit dem Compiler des Projekts prüfen (erst nach deiner Freigabe)"), have["cmake"], "cmake")]},
         {"name": "PHP", "items": [
             item(sprache.t("Skripte und Tests ausführen"), have["php"], "php"),
             item(sprache.t("Selbsttest, auch für Seiten (eingebauter Webserver)"), have["php"], "php"),

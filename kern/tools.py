@@ -1198,6 +1198,7 @@ class Toolbox:
         except OSError:
             return set()
         muster = {"cargo": r"cargo (check|build|test|clippy)$", "dotnet": r"dotnet (build|test)$",
+                  "cmake": r"\"?([^\"]*[\\/])?cmake(\.exe)?\"? .*--build ",
                   "mypy": r"((python|python3|py) -m )?mypy( |$)"}
         return {name for name, m in muster.items() if any(re.match(m, e) for e in da)}
 
@@ -3267,6 +3268,8 @@ class Toolbox:
                               "would run, silently). Write the code into a script file with write_file and run that "
                               "file, or use python -c \"...\" with the code in one quoted argument.",
                               sprache.t("mehrzeiliger Befehl"), ok=False)
+        if not timeout and re.search(r"\bcmake(?:\.exe)?\"? .*--build ", command):
+            timeout = max(900, int(self.settings["command_timeout"]))        # der erste Build von C++ dauert oft Minuten
         timeout = int(timeout or self.settings["command_timeout"])
         kw = {}
         if os.name == "nt":

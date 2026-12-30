@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.54.0 – December 30, 2026
+
+**New**
+- **C and C++ with CMake:** AICA builds your project and runs its tests with ctest. It keeps using an existing build folder. If there is none, it creates `build` if git ignores that folder and the project is not very large. After you approve it, the compiler checks changed files right away, without a full build.
+- **Version of Office add-ins:** In projects with VSTO, AICA sets the new version in all places and adds the changes to `CHANGELOG.md`, in one step. The version is raised at most once per release. If the project contains different versions, AICA reports it.
+
 ## 0.53.0 – December 30, 2026
 
 **New**

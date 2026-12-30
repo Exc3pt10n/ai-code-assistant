@@ -448,6 +448,9 @@ class Project:
             return "cargo test"
         if self._has("go.mod") and any(p.endswith("_test.go") for p in self.files):
             return "go test ./..."
+        from . import cmake
+        if mit_ctest := cmake.testen(r, self.files):
+            return mit_ctest
         java_tests = any(re.search(r"(^|/)src/test/", p) for p in self.files)
         if self._has("pom.xml") and java_tests:
             return f"{self._maven()} -q test"
@@ -520,7 +523,9 @@ class Project:
         from . import plugins                          # erst hier: Die Plugins laden Teile des Kerns
         if befehl := plugins.pruefbefehl(self.root, settings if settings is not None else {}):
             return befehl
-        from . import testbefehl
+        from . import cmake, testbefehl
+        if befehl := cmake.bauen(self.root, self.files):
+            return befehl
         if teile := testbefehl.pruefen_in_unterordnern(self.files):
             return " && ".join(teile)
         if any(p.endswith(".py") for p in self.files):

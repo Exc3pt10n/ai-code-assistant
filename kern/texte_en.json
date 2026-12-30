@@ -2351,5 +2351,13 @@
  "Lade {0} {1} …": "Downloading {0} {1} …",
  "{0} ließ sich nicht einrichten: unerwarteter Inhalt im Archiv.": "{0} could not be set up: unexpected content in the archive.",
  "{0} ist geladen, startet aber nicht: ": "{0} was downloaded but does not start: ",
- "Prüfprogramme wie auf GitHub (shellcheck, actionlint, osv-scanner, gitleaks)": "Checkers used on GitHub (shellcheck, actionlint, osv-scanner, gitleaks)"
+ "Prüfprogramme wie auf GitHub (shellcheck, actionlint, osv-scanner, gitleaks)": "Checkers used on GitHub (shellcheck, actionlint, osv-scanner, gitleaks)",
+ "Der C/C++-Compiler prüfte nicht von selbst mit: Seine Aufrufe stehen im Build-Ordner des Projekts. Erlauben: den Befehl „cmake --build build“ einmal mit „Immer erlauben“ bestätigen – oder „Alles ohne Nachfrage“.": "The C/C++ compiler did not check automatically: its calls are stored in the project's build folder. To allow it, confirm the command “cmake --build build” once with “Always allow”, or use “Everything without asking”.",
+ "C/C++-Compiler": "C/C++ compiler",
+ "Bauen mit CMake und Tests mit ctest": "Build with CMake and run tests with ctest",
+ "Geänderte Dateien mit dem Compiler des Projekts prüfen (erst nach deiner Freigabe)": "Check changed files with the project's compiler (only after you approve it)",
+ "Version des Add-ins eintragen: {0}": "Enter the add-in version: {0}",
+ "Neue Version an allen Stellen samt Änderungsliste in einem Schritt eintragen": "Enter a new version in all places, including the changelog, in one step",
+ "Version bitte mit addin_version eintragen": "Please enter the version with addin_version",
+ "Änderungsliste ergänzt": "Changelog updated"
 }

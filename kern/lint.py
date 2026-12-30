@@ -200,6 +200,8 @@ _HINWEIS_MYPY = ("mypy lief nicht mit: Die Einstellungen dieses Projekts laden e
                  "Erlauben: den Befehl „mypy .“ einmal mit „Immer erlauben“ bestätigen – oder „Alles ohne Nachfrage“.")
 _HINWEIS_CARGO = ("cargo check lief nicht von selbst mit: Dabei wird Code aus dem Projekt ausgeführt (build.rs, Makros). "
                   "Erlauben: den Befehl „cargo check“ einmal mit „Immer erlauben“ bestätigen – oder „Alles ohne Nachfrage“.")
+_HINWEIS_CPP = ("Der C/C++-Compiler prüfte nicht von selbst mit: Seine Aufrufe stehen im Build-Ordner des Projekts. "
+                "Erlauben: den Befehl „cmake --build build“ einmal mit „Immer erlauben“ bestätigen – oder „Alles ohne Nachfrage“.")
 _MYPY_RE = re.compile(r"^(.+?\.pyi?):(\d+):(?:\d+:)? error: (.*?)(?:\s+\[([\w-]+)\])?$")
 
 
@@ -662,6 +664,24 @@ def lint_cargo(root: Path, changes: dict, lines: dict, trust_project: bool = Fal
     return "cargo check", [i for i in issues if _in_changes(i, lines)]
 
 
+def lint_cpp(root: Path, changes: dict, lines: dict, trust_project: bool = False,
+             hinweise: list[str] | None = None) -> tuple[str, list[Issue]] | None:
+    """C und C++ mit den Schaltern aus dem Build-Ordner. Nur mit Vertrauen: Der Aufruf des Compilers steht im Projekt."""
+    from . import cmake
+    dateien = [r for r, v in changes.items() if v[1] is not None and r.lower().endswith(cmake.CODE + cmake.KOPF) and not _is_selftest(r)]
+    if not dateien or not (root / "CMakeLists.txt").is_file() and not cmake._build_ordner(root):
+        return None
+    if not trust_project:
+        if hinweise is not None and cmake._build_ordner(root):
+            hinweise.append(sprache.t(_HINWEIS_CPP))
+        return None
+    funde = cmake.pruefen(root, dateien)
+    if funde is None:
+        return None
+    return sprache.t("C/C++-Compiler"), [i for f in funde
+                                         if _in_changes(i := Issue(sprache.t("C/C++-Compiler"), *f), lines) or cmake.FOLGE.split("{")[0] in i.msg]
+
+
 # ---------------------------------------------------------------- Aufrufe (eingebaut, ohne Installation)
 _SKIP_DIRS = {".git", ".hg", ".svn", "venv", ".venv", "env", "node_modules", "__pycache__", "site-packages", "build",
               "dist", ".tox", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
@@ -1063,7 +1083,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
     lsp: zusätzlich einen installierten Sprachserver nach Typfehlern fragen.
     trust_project: Werkzeuge aus dem Projektordner (.venv, node_modules/.bin) dürfen laufen – nur im Modus
     „Alles automatisch“; sonst nur Werkzeuge aus dem Suchpfad.
-    erlaubt: „cargo“, „mypy“, „dotnet“, wenn der Nutzer diesen Befehl für das Projekt dauerhaft freigegeben hat.
+    erlaubt: „cargo“, „mypy“, „dotnet“, „cmake“, wenn der Nutzer diesen Befehl für das Projekt dauerhaft freigegeben hat.
     hinweise: nimmt auf, was für den Nutzer wichtig ist (Prüfer ohne Freigabe ausgelassen).
     plugins_aus: Kennungen ausgeschalteter Plugins, deren Prüfungen entfallen.
 
@@ -1077,6 +1097,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
                 lint_mypy(root, changes, lines, t or "mypy" in erlaubt, hinweise), lint_node(root, changes),
                 lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines, t or "cargo" in erlaubt, hinweise),
+                lint_cpp(root, changes, lines, t or "cmake" in erlaubt, hinweise),
                 lint_php(root, changes), *lint_skripte(root, changes),
                 lint_dotnet(root, changes, t), *plugins.pruefer(root, changes, lines, t, plugins_aus), lint_sql(root, changes),
                 lint_lsp(root, changes, lines, t, ("cs",) if "dotnet" in erlaubt else ()) if lsp else None):

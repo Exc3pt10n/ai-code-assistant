@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.53.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.54.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -120,6 +120,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   | JavaScript / TypeScript | `npm test`, sonst `node --test` | `tsc --noEmit` (bei `tsconfig.json`) |
   | Go | `go test ./...` | `go vet ./...` |
   | Rust | `cargo test` | `cargo check` |
+  | C / C++ mit CMake | `cmake --build`, dann `ctest` | `cmake --build` |
   | Java | `mvn test` / `gradle test` (auch mit Wrapper) | `mvn compile` / `gradle classes` |
   | C# | `dotnet test` | `dotnet build` |
   | C#, Office-Add-in (VSTO) | – | MSBuild aus Visual Studio |
@@ -171,7 +172,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **Ins offizielle ioBroker-Repository:** `/precheck` sieht den Adapter nach der [offiziellen Prüfanleitung](https://github.com/iobroker-bot-orga/myClaude) durch, die bei jedem Lauf aktuell geladen wird. Der Bericht liegt im Datenordner unter `iobroker/`. `/precheck fast` prüft nur die früheren Funde, `/precheck export.json` zusätzlich einen Objekt-Export. Das kostet viele Modellaufrufe und braucht ein Modell, das Werkzeuge bedienen kann. `/submit` prüft npm, Wartezeit, Forum-Thread und den Repository-Checker und bereitet dann den Antrag für „latest“ oder „stable“ vor. Spricht etwas dagegen, stellt AICA ihn nur mit `/submit trotzdem`. Veröffentlicht wird immer erst nach deinem Ja, dafür entsteht eine Kopie (Fork) des Repositorys in deinem GitHub-Konto. Bei neuen Adaptern hängst du den Objekt-Export selbst im Browser an, das kann AICA nicht.
 - **WordPress-Projekte:** Nach jeder Änderung meldet AICA ungeschützte Ausgaben und SQL-Abfragen, Formulare ohne Nonce, REST-Routen ohne Rechteprüfung und Angaben, die nicht zusammenpassen, etwa die Version in Plugin-Kopf und `readme.txt`. Gemeldet wird nur, was an der Stelle selbst zu sehen ist. Eine Zeile mit `phpcs:ignore` bleibt ohne Meldung.
 - **In WordPress ausprobieren:** „Teste das Plugin in WordPress“ aktiviert den aktuellen Stand eines Plugins oder Themes im Linux zum Testen in einem echten WordPress, startet das offizielle Plugin Check, öffnet Seiten und zeigt PHP-Fehler und ein Bild. Einzelheiten und Grenzen: [LINUX.md](LINUX.md).
-- **Office-Add-ins mit VSTO:** AICA übersetzt sie mit dem MSBuild aus Visual Studio, ohne sie in Office einzutragen. Dafür muss dort die Office-Entwicklung installiert sein. Es meldet neue Dateien, die in der Projektdatei fehlen, und Knöpfe im Menüband, deren Methode fehlt oder falsch gebaut ist.
+- **Office-Add-ins mit VSTO:** AICA übersetzt sie mit dem MSBuild aus Visual Studio, ohne sie in Office einzutragen. Dafür muss dort die Office-Entwicklung installiert sein. Es meldet neue Dateien, die in der Projektdatei fehlen, und Knöpfe im Menüband, deren Methode fehlt oder falsch gebaut ist. Eine neue Version trägt es an allen Stellen samt `CHANGELOG.md` in einem Schritt ein.
 
 ### Excel, Datenbanken und Websites
 
@@ -191,7 +192,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 ### Anpassen und erweitern
 
 - **Projektregeln:** In `.aica/regeln.md` stehen Regeln, die bei jedem Auftrag im Projekt gelten, zum Beispiel „Tests mit `pytest -q` ausführen“. Du bearbeitest sie in der App unter „Umgebung“. `AGENTS.md` und `CLAUDE.md` liest AICA auch. Sind sie zu lang für das Gedächtnis, bekommt das Modell den Anfang und einen Hinweis, wo der Rest steht.
-- **Testbefehl:** AICA erkennt die Tests deines Projekts selbst, auch in Unterordnern. Passt das nicht, legst du unter „Umgebung“ › „Dateien, Tests, Regeln …“ einen eigenen Befehl fest, zum Beispiel `python tools/check_all.py`.
+- **Testbefehl:** AICA erkennt die Tests deines Projekts selbst, auch in Unterordnern. Passt das nicht, legst du unter „Umgebung“ › „Dateien, Tests, Regeln …“ einen eigenen Befehl fest, zum Beispiel `python tools/check_all.py`. Das hilft auch bei großen C++-Projekten, in denen nur schnelle Tests laufen sollen: `ctest --test-dir build -L schnell`.
 - **Regeln je Unterordner:** `AGENTS.md` und `CLAUDE.md` gelten auch in Unterordnern, sobald dort gelesen oder geändert wird. Der tiefere Ordner gewinnt.
 - **Eigene Befehle:** Eine Datei `.aica/befehle/changelog.md` wird zu `/changelog`. Sie enthält den Auftrag, `$ARGUMENTE` steht für den Text hinter dem Befehl. Im Ordner `befehle` des Datenordners gelten sie für alle Projekte.
 - **Automatische Befehle:** Unter „Umgebung“ legst du Befehle fest, die nach jeder Änderung (`.aica/nach_aenderung.txt`), vor einem Befehl des Modells (`.aica/vor_befehl.txt`, darf ihn ablehnen) oder am Ende eines Auftrags laufen (`.aica/auftragsende.txt`). Sie gelten erst nach deiner Freigabe, nach jeder Änderung der Datei erneut.
@@ -516,7 +517,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.53.0` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.54.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 
