@@ -3972,10 +3972,10 @@ function handle(ev) {
     case "notice": {
       // Fortschritts-Hinweise gehören in den Arbeitsblock, Warnungen bleiben sichtbar im Verlauf.
       const t = turnCtx(ev.turn), n = noticeEl(ev.text);
-      if (ev.act === "projekttexte") {      // bleibt sichtbar im Verlauf, mit Weg zur Freigabe
+      if (["projekttexte", "skills", "rollen"].includes(ev.act)) {      // bleibt sichtbar im Verlauf, mit Weg zur Freigabe
         const b = el("button", "btn small", T("Ansehen und freigeben"));
         b.style.cssText = "flex:none;white-space:nowrap";
-        b.onclick = openProjekttexte;
+        b.onclick = ev.act === "projekttexte" ? openProjekttexte : () => openFreigaben(ev.act);
         n.appendChild(b);
         workClose(t); t.el.appendChild(n);
       }
@@ -4542,6 +4542,47 @@ async function openProjekttexte(data) {
       try { const n = await api("/api/projekttexte/" + b.dataset.pt, { id: t.id, digest: t.digest }); sug.cmds = null; openProjekttexte(n); refresh(); }
       catch (e) { toast(e.message); openProjekttexte(); }
     };
+  });
+}
+
+// Skills und Helfer-Rollen aus dem Projekt gleich aus dem Chat ansehen und freigeben. Der Knopf zum Freigeben kommt
+// erst mit dem Inhalt: Freigegeben wird genau das, was hier zu sehen war.
+async function openFreigaben(art, fertig = false) {
+  const skill = art === "skills";
+  let liste;
+  try { liste = (await api("/api/" + art, {}))[art].filter((s) => s.an && !s.frei); } catch (e) { return toast(e.message); }
+  if (!liste.length) {
+    closeModal();
+    return toast(fertig ? T("Freigegeben. Gilt ab deinem nächsten Auftrag.") : T("Hier wartet nichts mehr auf deine Freigabe."));
+  }
+  openModal(T`<h2>${skill ? T("Skills aus diesem Projekt") : T("Helfer-Rollen aus diesem Projekt")}</h2>
+    <div class="set-help" style="margin-bottom:8px">Sie stammen aus dem Projektordner <b>${esc(S.project ? S.project.name : "")}</b>. Das Modell befolgt diese Texte – nur freigeben, wenn du ihnen vertraust. Die Freigabe gilt ab deinem nächsten Auftrag. Ändert sich etwas daran, fragt AI Code Assistant wieder.</div>
+    ${liste.map((s) => `<div class="mcp-card"><div class="mcp-head"><b>${klar(s.name)}</b>
+      <span class="mcp-state"><span class="warn">${s.geaendert ? T("geändert – neue Freigabe nötig") : T("wartet auf Freigabe")}</span></span></div>
+      <div class="set-help">${klar(s.beschreibung) || T("Keine Beschreibung")}</div>
+      <div class="mcp-cmd"><code>${klar(s.id)}</code></div>
+      <details><summary>${T("Inhalt")}</summary><div data-fg-view></div></details></div>`).join("")}
+    <div class="card-actions modal-foot"><button class="btn ghost" id="fgClose">Schließen</button></div>`);
+  $("modalCard").classList.add("wide");
+  $("fgClose").onclick = closeModal;
+  $("modalCard").querySelectorAll(".mcp-card").forEach((c, i) => {
+    const { id } = liste[i], d = c.querySelector("details"), view = c.querySelector("[data-fg-view]");
+    d.ontoggle = async () => {
+      if (!d.open || view.innerHTML) return;
+      view.innerHTML = T`<div class="set-help">Wird geladen …</div>`;
+      try {
+        const r = await api(`/api/${art}/show`, { id });
+        view.innerHTML = skillText(r.text, r.dateien || [])
+          + (r.angaben && r.angaben.length ? T`<div class="set-help">Hier ohne Wirkung: ${r.angaben.map((a) => `<code>${esc(a)}</code>`).join(", ")}. Der Helfer benutzt das geladene Modell und liest nur.</div>` : "")
+          + T`<div class="card-actions"><button class="btn small primary">Freigeben</button></div>`;
+        view.querySelector("button").onclick = async (e) => {
+          e.target.disabled = true;
+          try { await api(`/api/${art}/trust`, { id, digest: r.digest }); sug.cmds = null; openFreigaben(art, true); }
+          catch (x) { toast(x.message); openFreigaben(art); }       // inzwischen geändert: neu zeigen
+        };
+      } catch (e) { view.innerHTML = ""; d.open = false; toast(e.message); }
+    };
+    if (!i) d.open = true;
   });
 }
 

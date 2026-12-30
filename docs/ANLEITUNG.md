@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.47.4 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.48.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -192,7 +192,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **Regeln je Unterordner:** `AGENTS.md` und `CLAUDE.md` gelten auch in Unterordnern, sobald dort gelesen oder geändert wird. Der tiefere Ordner gewinnt.
 - **Eigene Befehle:** Eine Datei `.aica/befehle/changelog.md` wird zu `/changelog`. Sie enthält den Auftrag, `$ARGUMENTE` steht für den Text hinter dem Befehl. Im Ordner `befehle` des Datenordners gelten sie für alle Projekte.
 - **Automatische Befehle:** Unter „Umgebung“ legst du Befehle fest, die nach jeder Änderung (`.aica/nach_aenderung.txt`), vor einem Befehl des Modells (`.aica/vor_befehl.txt`, darf ihn ablehnen) oder am Ende eines Auftrags laufen (`.aica/auftragsende.txt`). Sie gelten erst nach deiner Freigabe, nach jeder Änderung der Datei erneut.
-- **Skills:** Ordner mit einer Anleitung (`SKILL.md`) aus `.claude/skills`, `.agents/skills`, `.aica/skills` oder für alle Projekte. Das Modell lädt sie bei Bedarf, du rufst sie mit `/name` auf; Skills aus einem Projekt gelten erst nach deiner Freigabe.
+- **Skills:** Ordner mit einer Anleitung (`SKILL.md`) aus `.claude/skills`, `.agents/skills`, `.aica/skills` oder für alle Projekte. Das Modell lädt sie bei Bedarf, du rufst sie mit `/name` auf; Skills aus einem Projekt gelten erst nach deiner Freigabe. Wartet einer darauf, steht im Chat ein Hinweis mit dem Knopf „Ansehen und freigeben“.
 - **Eigene Helfer-Rollen:** Markdown-Datei mit `name`, `description` und einem Auftrag in `.aica/agents`, `.claude/agents` oder im Ordner für alle Projekte. Helfer lesen nur; Rollen aus einem Projekt gelten erst nach deiner Freigabe.
 - **MCP-Server im Netz:** mit festem Schlüssel oder Anmeldung im Browser (OAuth). Die Zugangsdaten bleiben auf diesem PC, unter Windows verschlüsselt.
 
@@ -510,7 +510,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.47.4` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.48.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 
