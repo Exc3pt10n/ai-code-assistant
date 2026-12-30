@@ -191,7 +191,10 @@ def test_wordpress_functions_are_not_reported_as_unknown(tmp_path, echt, monkeyp
     alt = kopf + "function start(): void {\n\tadd_action( 'init', 'Muster\\\\los' );\n}\n"
     neu = alt + "\nfunction seite(): string {\n\treturn (string) \\get_permalink( 1 );\n}\n"
     _write(tmp_path, {"plugin.php": neu, "shop.php": kopf})
+    c = sprachserver.get(tmp_path, "php")            # Einlesen dauert auf einem ausgelasteten Rechner länger als das Zeitlimit der Prüfung
+    assert c is not None and c.wait_ready(60)
     used, issues = lint.check(tmp_path, {"plugin.php": (alt, neu)}, lsp=True)
+    assert sprachserver.get(tmp_path, "php") is c
     assert any("intelephense" in u for u in used) and issues == []
     # Ein Tippfehler fällt weiter auf, solange dem Server sonst nichts fehlt
     falsch = neu.replace("get_permalink", "get_permalnk")
