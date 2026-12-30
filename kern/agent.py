@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, linux, linuxdatenbank, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testbefehl, testschutz, verlauf, webansicht, website, wirkung, zeilenkommentar, zugaenge, zweig
+from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, linux, linuxdatenbank, lint, nachrichten, nachschlagen, nachziehen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testbefehl, testschutz, verlauf, webansicht, website, wirkung, zeilenkommentar, zugaenge, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -1326,6 +1326,7 @@ class Agent:
         self._bilder_ids: dict[str, str] = {}      # angehängte Bilder: Name -> Kennung des Anhangs, zum Hochladen
         self.toolbox.bilder = self._bilder
         self._notizen = notizen.ChatNotizen()       # Notizen zum Projekt: je Chat fester Abschnitt im Systemtext
+        self.verteiler: nachziehen.Verteiler | None = None    # andere Projekte für /rollout (setzt der Server)
         self.postfach: nachrichten.Postfach | None = None     # Nachrichten anderer Unterhaltungen (setzt der Server)
         self._rollen = rollen.ChatRollen()          # eigene Helfer-Rollen, Stand vom Beginn des Auftrags
         self._zweig_stay = False            # Nutzer will in diesem Chat auf dem Hauptzweig bleiben
@@ -1627,7 +1628,7 @@ class Agent:
                     getattr(self, "_turn_text", "") or "", self._post_ort()):
                 specs = specs + self._post_specs()
         if specs is not None:
-            specs = specs + self._excel_specs() + self._plugin_specs()
+            specs = specs + self._excel_specs() + self._plugin_specs() + self._review_specs()
         if specs:
             specs = specs + nachschlagen.specs(self._quellen)
             specs = self._rollen.specs(specs, int(self.settings["num_ctx"]))
@@ -1641,6 +1642,13 @@ class Agent:
 
     def _plugin_specs(self) -> list[dict]:
         return [] if self.free_chat() else plugins.specs(self.project.root, self.settings)
+
+    def _review_specs(self) -> list[dict]:
+        """`/security` und `/review` als Werkzeug, wenn die Regeln des Projekts so eine Durchsicht verlangen."""
+        s = self.settings
+        if self.free_chat() or s.get("work_mode") == "chat" or s.get("unattended") or s.get("messlauf") or not self.project:
+            return []
+        return review.specs(self.project.root)
 
     # ---------- Excel ----------
     def _bilder(self) -> dict[str, str]:
@@ -1987,7 +1995,7 @@ class Agent:
         s += skill_block + notiz_block
         if not self.native_tools:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)
-                                                               + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._plugin_specs() + nachschlagen.specs(self._quellen)))
+                                                               + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._plugin_specs() + self._review_specs() + nachschlagen.specs(self._quellen)))
         self.system = s
         self._map_files = set(self.project.files)
 
@@ -2107,7 +2115,7 @@ class Agent:
         """Textprotokoll: Schreibt das Modell seine Aufrufe in der eigenen Schreibweise, liest sie die App selbst."""
         if self.native_tools or res.tool_calls or "<atem:invoke" not in (res.content or ""):
             return
-        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._plugin_specs()
+        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._plugin_specs() + self._review_specs()
         calls, rest = parse_atem_calls(res.content, {
             t["function"]["name"]: (t["function"].get("parameters") or {}).get("properties") or {} for t in specs})
         # Steht der Block wörtlich in einer Datei oder einem Ergebnis, hat ihn das Modell nur wiedergegeben
@@ -4186,6 +4194,7 @@ class Agent:
             cmd = befehle.expand(text, self._skill_root())
             if cmd is None and (self.settings.get("lauf") or not self.settings.get("unattended")):
                 cmd = skills.expand(text, self._skill_root())        # H1: Skill mit „/name“
+            cmd = cmd or befehle.anderswo(text, self._skill_root())
         except Exception:  # noqa: BLE001 – ein kaputter eigener Befehl darf den Auftrag nicht verhindern
             cmd = None
         if cmd is None and not atts and not self.free_chat():
@@ -4199,6 +4208,8 @@ class Agent:
             return review.auftrag(self, tid, shown, cmd, lambda: self._wirkung(cmd["args"]))
         if cmd is None and not atts and not self.free_chat() and (eigen := plugins.befehl(self.project.root, self.settings, text)):
             return review.auftrag(self, tid, shown, {"name": eigen[0], "quelle": "eingebaut"}, ablauf=eigen[1])
+        if cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == nachziehen.NAME and not self.free_chat():
+            return review.auftrag(self, tid, shown, cmd, ablauf=lambda *_: nachziehen.ausfuehren(self, cmd["args"]))
         issue_text = ""
         if cmd is None and not atts and not self.settings.get("unattended") and not self.free_chat() and (satz := ghissues.verstehen(text)):
             cmd = befehle.expand(f"/issue {satz[0]}", self._skill_root())       # „Behebe Issue 591“: Pull-Request nur auf Wunsch
@@ -4873,6 +4884,7 @@ class Agent:
                     namen = TOOL_NAMES | {t["function"]["name"] for t in self._excel_specs() + self._plugin_specs()} | ({skills.TOOL} if self._skills else set()) \
                         | ({notizen.TOOL} if self._notizen.werkzeug else set()) \
                         | ({nachrichten.TOOL} if self._post_specs() else set()) \
+                        | ({review.TOOL} if self._review_specs() else set()) \
                         | ({nachschlagen.TOOL} if self._quellen else set())
                     calls = self._eigene_rufe(parse_bare_tool_calls(res.content, namen))
                     if calls:
@@ -6747,6 +6759,11 @@ class Agent:
         self.emit({"type": "step_start", "turn": tid, "step": sid, "tool": name, "label": tool_label(name, args),
                    **({"aendert": True} if name in plugins.namen("aendert") else {})})
         t0, gewartet = time.perf_counter(), self._wait_ms
+        if name == review.TOOL:
+            r = review.als_werkzeug(self, tid, args, tool_stats)
+            self.emit({"type": "step_end", "turn": tid, "step": sid, "ok": r.ok, "summary": r.summary, "detail": r.text[:20000], "diff": "",
+                       "ms": round((time.perf_counter() - t0) * 1000)})
+            return r
         r = self.postfach.ausfuehren(args, self.settings, self._post_ort(), self.toolbox.ask, self.toolbox.auftrag.text,
                                      self._hat_geheimnis) if name == nachrichten.TOOL and self.postfach else self.toolbox.run(name, args)
         if name == "run_command":

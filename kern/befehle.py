@@ -58,6 +58,18 @@ BUILTIN: dict[str, dict] = {
                  "Fund mit Datei und Zeile, Schwere (hoch, mittel, gering) und einem konkreten Vorschlag. Ändere keine "
                  "Dateien."),
     },
+    "audit": {
+        "beschreibung": "Große Sicherheitsprüfung vor einem Release: ganzes Projekt, mit Bericht",
+        "argumente": "<Version, z. B. v1.2.3>",
+        "modus": "antwort",
+        "text": "(wird von AI Code Assistant selbst ausgeführt)",
+    },
+    "rollout": {
+        "beschreibung": "Eine Änderung aus diesem Projekt in andere Projekte übernehmen, je Projekt auf eigenem Zweig",
+        "argumente": "[Commit] [Hinweis]",
+        "modus": "antwort",
+        "text": "(wird von AI Code Assistant selbst ausgeführt)",
+    },
     "test": {
         "beschreibung": "Bleibende Tests schreiben und ausführen",
         "argumente": "[Datei oder Funktion]",
@@ -140,6 +152,8 @@ BUILTIN: dict[str, dict] = {
 
 # Deutsche Namen bis 0.28: laufen weiter (Gewohnheit, gespeicherte geplante Aufträge), stehen aber nicht in der Liste.
 FRUEHER = {"kompakt": "compact", "sicherheit": "security", "erklaere": "explain"}
+# So heißen die eingebauten Prüfungen in Claude Code, viele Projektregeln nennen sie so. Ein Skill dieses Namens geht vor (agent.run_turn).
+ANDERSWO = {"security-review": "security", "code-review": "review"}
 
 
 def _parse(text: str) -> dict:
@@ -219,6 +233,12 @@ def create_example(root) -> Path:
         f.write_text(beispiel, encoding="utf-8")
         projekttexte.freigeben(root, f"{PROJECT_DIR}/{f.name}", beispiel)     # vom Nutzer in der App angelegt
     return f
+
+
+def anderswo(text: str, root=None) -> dict | None:
+    m = NAME_RE.match((text or "").strip())
+    name = ANDERSWO.get(m[1].lower()) if m else None
+    return expand(f"/{name} {m[2] or ''}", root) if name else None
 
 
 def expand(text: str, root=None) -> dict | None:

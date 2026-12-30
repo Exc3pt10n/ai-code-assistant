@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.55.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.56.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -133,7 +133,8 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **Kleine Fehler ohne Modell:** Fehlt nach einer Änderung in Python oder TypeScript ein Import und gibt es genau eine Quelle dafür, trägt die App ihn selbst ein. In Python entfernt sie am Ende auch Importe, die erst die Änderung überflüssig gemacht hat. Dateien, die vorher nach den Regeln des Projekts formatiert waren (ruff, black, prettier, ESLint), formatiert sie wieder so. Danach prüft sie noch einmal und nimmt die Korrektur zurück, wenn etwas Neues rot wird.
 - **Alt gegen neu nach einem Umbau (Python, Windows):** Die App ruft die alte und die neue Fassung geänderter Funktionen mit denselben Eingaben auf und meldet Unterschiede mit einem Beispiel. `/snapshot preis` hält das heutige Verhalten einer Funktion als Test fest. Beides gilt nur für Funktionen, die rechnen und nichts lesen, speichern oder senden, und läuft mit Schreibschutz. Ob das alte Verhalten richtig war, zeigt es nicht.
 - **Anhalten statt im Kreis drehen:** Bleiben die Tests trotz mehrerer Änderungen gleich rot, soll das Modell einen anderen Weg suchen. Hilft das nicht, hält die App an und das Modell fasst zusammen, was noch offen ist.
-- **Gründliche Prüfung:** `/review` prüft offene Änderungen, Dateien oder einen Zweig, `/security` sucht nach Sicherheitslücken. Jeder Fund hat Schwere, Datei und Zeile und wird am Code nachgeprüft. Beide ändern nichts.
+- **Gründliche Prüfung:** `/review` prüft offene Änderungen, Dateien oder einen Zweig, `/security` sucht nach Sicherheitslücken. Jeder Fund hat Schwere, Datei und Zeile und wird am Code nachgeprüft. Beide ändern nichts. Nennen die Regeln deines Projekts eine solche Prüfung vor dem Pull-Request, startet das Modell sie selbst.
+- **Große Sicherheitsprüfung vor einem Release:** `/audit v1.2.3` liest das ganze Projekt an einem festen Commit und schreibt den Bericht nach `security/audits/v1.2.3.md`. Vorher siehst du, wie viele Anfragen das mindestens braucht. Nach einem Abbruch macht dieselbe Prüfung dort weiter. Das Ergebnis bleibt auf „offen“, bis du es selbst auf „bestanden“ setzt.
 - **Webseite ansehen und bedienen:** Das Modell öffnet lokale Seiten deines Projekts in einem unsichtbaren Browser und sieht Bildschirmfoto, Konsolenfehler und fehlgeschlagene Anfragen. Braucht Edge, Chrome, Chromium oder Brave; Internet-Adressen sind dabei gesperrt. Auf Wunsch klickt es, füllt Felder aus und drückt Tasten; das bestätigst du vorher, außer bei „Alles ohne Nachfrage“. Bei „Nur lesen“ ist es gesperrt.
 
 ### Umbauen ohne Modell
@@ -153,6 +154,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 
 ### Unbeaufsichtigt arbeiten
 
+- **Eine Änderung in mehrere Projekte:** `/rollout` nimmt deine offenen Änderungen, den Zweig oder den letzten Commit und fragt, welche Projekte sie bekommen. Projekte, die dieses hier in ihren Regeln oder Workflows nennen, stehen oben. Danach arbeitet das Modell ein Projekt nach dem anderen ab, jedes in einer getrennten Kopie auf eigenem Zweig. Die Ergebnisse übernimmst oder verwirfst du einzeln unter „Geplante Aufträge“. Hochgeladen wird nichts.
 - **Geplante Aufträge:** täglich, an Wochentagen oder alle paar Stunden, solange die App läuft. Nur lesend oder in einer getrennten Kopie auf eigenem Zweig; die Änderungen landen auf einem eigenen Zweig, die App lädt nichts hoch. Befehle des Modells und Skripte des Projekts können trotzdem auf das Netz und, außer unter Windows, auf andere Ordner zugreifen. Skills aus dem Projekt laufen dabei nur, wenn du sie vorher freigegeben hast.
 - **Nachtschicht:** Ein geplanter Auftrag auf eigenem Zweig läuft regelmäßig oder einmalig in der nächsten Nacht mit festem Ende. Auf Wunsch beginnt er bis zu dreimal frisch, wenn ein Versuch abbricht, seine Tests scheitern, er nichts ändert oder seine Tests auch ohne die Änderung bestehen. Übernehmen oder verwerfen kannst du das Ergebnis mit einem Klick. Ob eine fertige Lösung richtig ist, erkennt die App nicht, bitte sieh sie dir vorher an.
 - **Ohne Oberfläche:** `aica.cmd -p "Auftrag" --project PFAD` für Skripte, Ergebnis als Text oder mit `--format json`. Standard ist nur lesen; `--write` erlaubt Änderungen, `--commands` Befehle. Dazu `--model`, `--timeout`, `--max-steps` und `--log-dir` für Messwerte und Verlauf. Unter Windows laufen Befehle mit Schreibschutz; `--no-protection` schaltet ihn ab. Rückgabewert 0 heißt fertig, alles andere ist in `--help` und im Ergebnis erklärt.
@@ -207,6 +209,7 @@ Tippe `/` ins Eingabefeld, dann erscheint die Liste.
 | Befehl | Wirkung |
 |---|---|
 | `/review`, `/security` | Änderungen, Dateien, einen Zweig oder einen Pull-Request prüfen |
+| `/audit` | große Sicherheitsprüfung vor einem Release, mit Bericht im Projekt |
 | `/test` | bleibende Tests schreiben und ausführen |
 | `/explain` | Code verständlich erklären |
 | `/impact` | zeigen, was an einer Stelle hängt (ohne Modell) |
@@ -215,6 +218,7 @@ Tippe `/` ins Eingabefeld, dann erscheint die Liste.
 | `/commit` | offene Änderungen mit passender Nachricht committen |
 | `/issue` | ein Issue von GitHub lösen, ohne Nummer die offenen zeigen |
 | `/website` | WordPress-Seiten und Dokumentation zum Programm auf den aktuellen Stand bringen |
+| `/rollout` | eine Änderung in andere Projekte übernehmen |
 | `/watch` | Pull-Request beobachten, mit `stop` beenden, mit `list` auflisten |
 | `/compact` | bisherige Unterhaltung zusammenfassen und Platz im Kontext schaffen |
 | `/precheck`, `/submit` | **Plugin: ioBroker**, nur bei Adaptern: Vorprüfung und Antrag auf Aufnahme |
@@ -455,6 +459,7 @@ kern/
   beweis.py     Aussagekraft der Tests: scheitern sie ohne die Änderung? (ohne Modell)
   testschutz.py, stillstand.py   Schutz vorhandener Tests, Anhalten bei gleich roten Tests
   review.py, prpruefung.py   /review und /security, auch für Pull-Requests
+  audit.py      /audit, große Sicherheitsprüfung mit Bericht
   altneu.py     alte und neue Fassung einer Funktion vergleichen, /snapshot
 
   Umbauen ohne Modell
@@ -476,6 +481,7 @@ kern/
 
   Unbeaufsichtigt
   geplant.py, lauf.py, kommandozeile.py, warteschlange.py   geplante Aufträge, ohne Oberfläche, Warteschlange
+  nachziehen.py   /rollout, eine Änderung in andere Projekte
 
   Daten und Netz
   excel.py, vba.py, datenbank.py   Excel-Regeln, Makros lesen, Datenbank nur lesend
@@ -517,7 +523,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.55.0` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.56.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

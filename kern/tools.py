@@ -381,6 +381,8 @@ def tool_label(name: str, a: dict) -> str:
         return ssh.label(name, a)
     if name == zugaenge.TOOL:
         return zugaenge.label(a)
+    if name == "review_changes":                             # review.TOOL
+        return sprache.t("Durchsicht der Änderungen auf Sicherheitslücken") if a.get("kind") == "security" else sprache.t("Durchsicht der Änderungen")
     if name in website.TOOLS:
         return website.label(name, a)
     if name in ("read_excel", "check_excel"):
