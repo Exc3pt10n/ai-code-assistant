@@ -46,6 +46,16 @@ jobs:
         with:
           npm: "@abaplint/cli@2.120.138 intelephense@1.18.5"
 
+      # Den Rechnern von GitHub fehlt die Laufzeit für Office-Add-ins, ohne sie lässt sich keines vollständig bauen
+      - name: Laufzeit für Office-Add-ins
+        shell: pwsh
+        run: |
+          $f = "$env:RUNNER_TEMP\vstor_redist.exe"
+          Invoke-WebRequest https://download.microsoft.com/download/5/d/2/5d24f8f8-efbb-4b63-aa33-3785e3104713/vstor_redist.exe -OutFile $f
+          if ((Get-FileHash $f).Hash -ne "CFE1A40BBE4A50022DB2164ABDB0154984E2CECB761A23CDC81CB5754F6E0A18") { throw "Prüfsumme stimmt nicht" }
+          $p = Start-Process $f -ArgumentList "/q","/norestart" -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { throw "Einrichten gescheitert: $($p.ExitCode)" }
+
       - name: Werkzeuge zeigen
         shell: bash
         run: |

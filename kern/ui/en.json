@@ -2138,5 +2138,16 @@
  "festlegen": "set",
  "Datenbanken und PHP im Linux": "Databases and PHP in the Linux",
  "Für Projekte, deren Tests PostgreSQL, Supabase, MariaDB oder WordPress brauchen. Der Download ist etwa 1 GB groß, auf der Platte werden daraus rund 4 GB.": "For projects whose tests need PostgreSQL, Supabase, MariaDB or WordPress. The download is about 1 GB and takes up around 4 GB on disk.",
- "PostgreSQL mit Supabase, MariaDB und PHP sind da. Das Modell startet sie bei Bedarf frisch, mit deinen echten Datenbanken hat das nichts zu tun.": "PostgreSQL with Supabase, MariaDB and PHP are ready. The model starts them fresh when needed. This has nothing to do with your real databases."
+ "PostgreSQL mit Supabase, MariaDB und PHP sind da. Das Modell startet sie bei Bedarf frisch, mit deinen echten Datenbanken hat das nichts zu tun.": "PostgreSQL with Supabase, MariaDB and PHP are ready. The model starts them fresh when needed. This has nothing to do with your real databases.",
+ "AI Code Assistant baut und signiert es in einem eigenen Ordner, startet {0} unsichtbar und sieht nach, ob es geladen wird. Das Add-in läuft dabei wirklich, mit deinen Rechten und seinen Verbindungen ins Internet. Ein installiertes Add-in mit diesem Namen ist danach wieder eingetragen.": "AI Code Assistant builds and signs it in a separate folder, starts {0} invisibly and checks whether it is loaded. The add-in really runs, with your rights and its internet connections. An installed add-in with this name is registered again afterwards.",
+ "Arbeitsmappe: {0} (als Kopie)": "Workbook: {0} (as a copy)",
+ "Diese Makros in Excel ausführen?": "Run these macros in Excel?",
+ "Dieses VBA in Excel übersetzen?": "Compile this VBA in Excel?",
+ "Einmal ausführen": "Run once",
+ "Einmal laden": "Load once",
+ "Excel läuft unsichtbar und höchstens {0} Sekunden. Deine Arbeitsmappe bleibt, wie sie ist. Makros haben aber alle deine Rechte: Sie können Dateien ändern, Mails senden und Daten abrufen.": "Excel runs invisibly for at most {0} seconds. Your workbook stays as it is. But macros have all your rights: they can change files, send emails and fetch data.",
+ "In Meldungen drücken: {0}": "Press in messages: {0}",
+ "Neue leere Arbeitsmappe": "New empty workbook",
+ "Vorher importieren: {0}": "Import first: {0}",
+ "{0} Add-in „{1}“ in {2} laden?": "{0} Load add-in “{1}” in {2}?"
 }

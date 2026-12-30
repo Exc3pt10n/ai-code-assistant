@@ -72,7 +72,7 @@ AICA prüft den Stand vor und nach der Änderung und meldet nur, was neu ist. Zw
 Ein `Werkzeug` ruft das Modell auf. Trag es bei `werkzeuge` ein und beschreib es in `angebot` mit `funktion(…)`. Seine Funktion `lauf` bekommt als ersten Wert die `App` und gibt `ergebnis(…)` zurück, `anzeige` liefert den Text für die Oberfläche. Drei Schalter gibt es:
 
 - `aendert`: ändert Dateien im Projekt
-- `testlauf`: startet etwas im Wegwerf-Linux
+- `testlauf`: startet etwas zum Prüfen, im Wegwerf-Linux oder in Office
 - `fremd`: liefert fremden Text, zum Beispiel den Inhalt einer Seite
 
 Ein `Befehl` ist ein „/name“ mit festem Ablauf, den der Nutzer eintippt. In der Liste nach `/` kennzeichnet ihn die App mit dem Namen des Plugins. Er steht bei `befehle` und bekommt einen `Ablauf` mit `modell`, `schritt` (sichtbarer Schritt), `fragen` (ein Modellaufruf) und `helfer` (das Modell liest selbst nach). Mit `Abbruch` beendest du ihn mit einer Meldung.
@@ -86,6 +86,7 @@ Ein `Befehl` ist ein „/name“ mit festem Ablauf, den der Nutzer eintippt. In 
 | Befehle | `befehl`, `gestoppt`, `verdecken` (Schlüssel unkenntlich machen), `kuerzen` |
 | Internet | `internet` |
 | Wegwerf-Linux | `linux`, `netz_erlaubt`, `im_linux`, `tunnel` |
+| Office | `office_da`, `office_erlaubt`, `im_office` |
 | Browser | `seite`, `seite_erlaubt`, `sieht_bilder` |
 
 Alles, was eine Zustimmung braucht, geht über die `App`. Sie fragt den Nutzer. Schreib nie selbst Dateien ins Projekt, starte keine Programme an ihr vorbei und öffne keine eigenen Verbindungen.

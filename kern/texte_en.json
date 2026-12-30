@@ -2426,5 +2426,22 @@
  "nennt {0}": "mentions {0}",
  "steht auf Zweig {0}": "is on branch {0}",
  "Eine Änderung aus diesem Projekt in andere Projekte übernehmen, je Projekt auf eigenem Zweig": "Apply a change from this project to other projects, each on its own branch",
- "[Commit] [Hinweis]": "[commit] [note]"
+ "[Commit] [Hinweis]": "[commit] [note]",
+ "Makros in Excel ausführen: {0}": "Run macros in Excel: {0}",
+ "gelaufen": "done running",
+ "Excel ist nicht installiert": "Excel is not installed",
+ "Arbeitsmappe nicht gefunden": "Workbook not found",
+ "Kein Makro genannt": "No macro named",
+ "Eine Meldung wartet auf eine Antwort": "A message is waiting for an answer",
+ "Keine VBA-Datei": "Not a VBA file",
+ "VBA lässt sich nicht übersetzen": "VBA does not compile",
+ "{0} ist gescheitert": "{0} failed",
+ "Excel erlaubt keinen Zugriff auf den VBA-Code": "Excel does not allow access to the VBA code",
+ "Das Add-in auf Wunsch bauen und in Excel oder Word laden, unsichtbar und mit Rückfrage (Office muss installiert sein)": "Build the add-in and load it in Excel or Word, invisibly and after asking you (Office must be installed)",
+ "Add-in in Office laden": "Load add-in in Office",
+ "{0} hat das Add-in geladen": "{0} loaded the add-in",
+ "Kein passendes Add-in gefunden": "No suitable add-in found",
+ "{0} hat das Add-in nicht geladen": "{0} did not load the add-in",
+ "Das Add-in lässt sich nicht bauen": "The add-in cannot be built",
+ "{0} kennt das Add-in nicht": "{0} does not know the add-in"
 }

@@ -20,7 +20,7 @@ class Werkzeug:
     lauf: Callable                          # lauf(app, **Angaben des Modells) → ergebnis(…)
     anzeige: Callable[[dict], str]          # Angaben des Modells → kurzer Text für die Oberfläche
     aendert: bool = False                   # ändert Dateien im Projekt: gilt als Änderung, nicht bei reinen Prüfaufträgen
-    testlauf: bool = False                  # startet etwas im Wegwerf-Linux und lässt das Projekt, wie es ist: auch bei Prüfaufträgen
+    testlauf: bool = False                  # startet etwas zum Prüfen, im Wegwerf-Linux oder in Office, und lässt das Projekt, wie es ist: auch bei Prüfaufträgen
     fremd: bool = False                     # das Ergebnis enthält fremden Text, etwa den Inhalt einer Seite: AICA merkt sich daraus nichts
 
 
@@ -392,6 +392,26 @@ class App:
         """Kontext: Solange er offen ist, erreicht der Browser der App unter 127.0.0.1 und `.port` den Server auf diesem Port im Linux."""
         from ..tunnel import Tunnel
         return Tunnel(self.linux(), port)
+
+    # Office
+    def office_da(self, programm: str) -> bool:
+        """Ist „Excel“ oder „Word“ auf diesem PC installiert?"""
+        from .. import office
+        return office.installiert(programm)
+
+    def office_erlaubt(self, programm: str, addin: str, projekt: str) -> bool:
+        """Fragt immer, ob dieses Add-in gebaut und in Office geladen werden darf: Es läuft dort mit allen Rechten des Nutzers."""
+        ja = self._k.ask("addin", {"programm": programm, "addin": addin, "projekt": projekt}) == "ja"
+        self._office = (programm, addin) if ja else None
+        return ja
+
+    def im_office(self, programm: str, addin: str, sekunden: int) -> dict:
+        """Startet Office unsichtbar und lädt das Add-in, einmal je Zustimmung von `office_erlaubt` → siehe office.lauf."""
+        from .. import office
+        if getattr(self, "_office", None) != (programm, addin):
+            raise PermissionError("no consent for Office")
+        self._office = None
+        return office.lauf({"programm": programm, "addin": addin}, sekunden, halt=self._k.should_stop)
 
     # Browser
     def seite(self, angabe: str) -> tuple[str, str]:

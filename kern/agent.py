@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, linux, linuxdatenbank, lint, nachrichten, nachschlagen, nachziehen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testbefehl, testschutz, verlauf, webansicht, website, wirkung, zeilenkommentar, zugaenge, zweig
+from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, linux, linuxdatenbank, lint, nachrichten, nachschlagen, nachziehen, notizen, ocr, office, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testbefehl, testschutz, verlauf, webansicht, website, wirkung, zeilenkommentar, zugaenge, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -916,9 +916,9 @@ IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 # Etwas ausführen oder nachfragen ist kein Lesen. Gesehen 27.12.2026: „Teste den Adapter in einer echten Instanz“, 42 Befehle
 # im Linux, dann „You have read 46 times without changing a file“.
 NACHSEHEN = {"read_file", "search", "find_symbol", "run_command", "run_in_linux", "view_page", "git_diff", "git_log", "git_status",
-             "read_excel", "check_excel", "db_schema", "db_query", "server_run", zugaenge.TOOL, "website_pages", "website_read"} | plugins.namen("testlauf") | plugins.namen("fremd")
+             "read_excel", "check_excel", office.TOOL, "db_schema", "db_query", "server_run", zugaenge.TOOL, "website_pages", "website_read"} | plugins.namen("testlauf") | plugins.namen("fremd")
 ANSEHEN = {"view_page"} | {n for n in plugins.namen() if n.startswith("view_page")}      # öffnen eine Seite im Browser
-KEIN_LESEN = {"run_command", "run_in_linux", "server_run", "server_copy", "ask_user", "offer_file"} | PROGRAM_TOOLS | plugins.namen("testlauf")
+KEIN_LESEN = {"run_command", "run_in_linux", "server_run", "server_copy", "ask_user", "offer_file", office.TOOL} | PROGRAM_TOOLS | plugins.namen("testlauf")
 # Schreiben Dateien im Projekt
 DATEI_TOOLS = {"edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function",
                "restore_file", "copy_from_linux"} | plugins.namen("aendert")
@@ -1674,7 +1674,8 @@ class Agent:
         if int(self.settings.get("num_ctx") or 0) <= SMALL_CTX and not self._excel_an:
             return []
         frei = self.free_chat()
-        return excel.specs(anhaenge + ([] if frei else self.project.mappen), not frei and self.settings.get("work_mode") != "chat")
+        return excel.specs(anhaenge + ([] if frei else self.project.mappen), not frei and self.settings.get("work_mode") != "chat") \
+            + ([] if frei else office.specs(self.project, self.settings))
 
     def _excel_auftrag(self) -> bool:
         cmd = getattr(self, "_command", None)
@@ -5502,7 +5503,7 @@ class Agent:
                         r = self._open_repository(c["arguments"])
                     elif c["name"] == "delegate_task":
                         r = self._run_helper(tid, sid, c["arguments"], calls_stats)
-                    elif report_mode and c["name"] not in {"run_in_linux"} | plugins.namen("testlauf") and (c["name"] in CHANGE_TOOLS or c["name"] in GIT_CHANGE_TOOLS) \
+                    elif report_mode and c["name"] not in {"run_in_linux", office.TOOL} | plugins.namen("testlauf") and (c["name"] in CHANGE_TOOLS or c["name"] in GIT_CHANGE_TOOLS) \
                             and not (c["name"] in ("edit_file", "write_file") and self.toolbox.auftrag.nur_frage
                                      and not self.settings.get("unattended")):     # dort fragt die App den Nutzer
                         r = ToolResult("Not allowed: the user asked for an analysis/answer in the chat, not for file "

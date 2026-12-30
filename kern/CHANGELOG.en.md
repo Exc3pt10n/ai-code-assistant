@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.57.0 – December 30, 2026
+
+**New**
+- **Test macros in the real Excel (Windows):** if your project contains VBA, the model can run macros in your Excel, invisibly and with a copy of the workbook. It imports changed VBA files first and names the line if something does not compile. It reads messages along the way. Every run needs your yes.
+- **Really load Office add-ins (Windows):** in VSTO projects AICA builds the add-in on request, starts Excel or Word invisibly and checks whether it is loaded. An installed version is registered again afterwards.
+
 ## 0.56.0 – December 30, 2026
 
 **New**
