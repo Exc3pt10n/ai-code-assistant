@@ -93,7 +93,7 @@ def test_finds_the_template_like_github(tmp_path):
     (tmp_path / "docs" / "pull_request_template.md").write_text("docs", encoding="utf-8")
     assert prvorlage.finden(tmp_path) == ("docs/pull_request_template.md", "docs")
     (tmp_path / ".github").mkdir()
-    (tmp_path / ".github" / "PULL_REQUEST_TEMPLATE.md").write_text("\ufeffoben\r\nunten\r\n", encoding="utf-8")
+    (tmp_path / ".github" / "PULL_REQUEST_TEMPLATE.md").write_bytes("\ufeffoben\r\nunten\r\n".encode())
     assert prvorlage.finden(tmp_path) == (".github/PULL_REQUEST_TEMPLATE.md", "oben\nunten")
 
 
