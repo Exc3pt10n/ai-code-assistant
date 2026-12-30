@@ -3730,6 +3730,22 @@ function handle(ev) {
           <div class="explain">Meist geht es darum, Pakete zu laden. Der Befehl kennt die Kopie deines Projekts und erreicht in dieser Zeit auch dein Heimnetz. Danach ist das Netz wieder zu.${ev.zusatz ? " " + klar(ev.zusatz) : ""}</div>
           <div class="card-actions"><button class="btn primary" data-a="ja">Einmal erlauben</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "macro") {
+        c.classList.add("risky");
+        c.innerHTML = T`<div class="card-title">${ic("alert")} ${ev.macros.length ? T("Diese Makros in Excel ausführen?") : T("Dieses VBA in Excel übersetzen?")}</div>
+          ${klarBox([...ev.macros, ...(ev.workbook ? [T`Arbeitsmappe: ${ev.workbook} (als Kopie)`] : [T("Neue leere Arbeitsmappe")]),
+            ...(ev.modules.length ? [T`Vorher importieren: ${ev.modules.join(", ")}`] : []),
+            ...(ev.buttons.length ? [T`In Meldungen drücken: ${ev.buttons.join(", ")}`] : [])].join("\n"))}
+          <div class="explain">Excel läuft unsichtbar und höchstens ${ev.timeout} Sekunden. Deine Arbeitsmappe bleibt, wie sie ist. Makros haben aber alle deine Rechte: Sie können Dateien ändern, Mails senden und Daten abrufen.</div>
+          <div class="card-actions"><button class="btn" data-a="ja">Einmal ausführen</button>
+          <button class="btn primary" data-a="nein">Ablehnen</button></div>`;
+      } else if (ev.kind === "addin") {
+        c.classList.add("risky");
+        c.innerHTML = T`<div class="card-title">${ic("alert")} Add-in „${klar(ev.addin)}“ in ${klar(ev.programm)} laden?</div>
+          ${klarBox(ev.projekt)}
+          <div class="explain">AI Code Assistant baut und signiert es in einem eigenen Ordner, startet ${klar(ev.programm)} unsichtbar und sieht nach, ob es geladen wird. Das Add-in läuft dabei wirklich, mit deinen Rechten und seinen Verbindungen ins Internet. Ein installiertes Add-in mit diesem Namen ist danach wieder eingetragen.</div>
+          <div class="card-actions"><button class="btn" data-a="ja">Einmal laden</button>
+          <button class="btn primary" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "sandbox") {
         c.classList.add("risky");
         c.dataset.what = ev.command;

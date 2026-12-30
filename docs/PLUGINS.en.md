@@ -74,7 +74,7 @@ AICA checks the state before and after a change and reports only what is new. Tw
 The model calls a `Werkzeug` (tool). List it in `werkzeuge` and describe it in `angebot` with `funktion(…)`. Its function `lauf` gets the `App` as the first value and returns `ergebnis(…)`; `anzeige` provides the text for the interface. There are three switches:
 
 - `aendert`: changes files in the project
-- `testlauf`: starts something in the disposable Linux
+- `testlauf`: starts something to check it, in the disposable Linux or in Office
 - `fremd`: returns text from outside, such as the content of a page
 
 A `Befehl` (command) is a “/name” with fixed steps that the user types. In the list after `/`, the app labels it with the name of the plugin. It is listed in `befehle` and gets an `Ablauf` with `modell`, `schritt` (a visible step), `fragen` (one model call) and `helfer` (the model reads the project itself). Raise `Abbruch` to end it with a message.
@@ -88,6 +88,7 @@ A `Befehl` (command) is a “/name” with fixed steps that the user types. In t
 | Commands | `befehl`, `gestoppt` (stopped?), `verdecken` (hide secrets), `kuerzen` (shorten) |
 | Internet | `internet` |
 | Disposable Linux | `linux`, `netz_erlaubt`, `im_linux`, `tunnel` |
+| Office | `office_da`, `office_erlaubt`, `im_office` |
 | Browser | `seite`, `seite_erlaubt`, `sieht_bilder` |
 
 Everything that needs consent goes through the `App`, which asks the user. Never write files into the project yourself, never start programs around it and never open your own connections.

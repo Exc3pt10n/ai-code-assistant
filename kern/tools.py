@@ -322,7 +322,7 @@ GIT_CHANGE_TOOLS = {"git_commit", "git_branch", "create_pull_request", "edit_pul
 
 # Werkzeuge, die etwas verändern – im Chat-Modus nicht verfügbar
 CHANGE_TOOLS = {"write_file", "edit_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function", "restore_file", "run_command",
-                "run_in_linux", "copy_from_linux", "github_create_repo", "github_clone", "check_excel"} | PROGRAM_TOOLS | plugins.namen("aendert") | plugins.namen("testlauf")
+                "run_in_linux", "copy_from_linux", "github_create_repo", "github_clone", "check_excel", "run_macro"} | PROGRAM_TOOLS | plugins.namen("aendert") | plugins.namen("testlauf")
 
 
 _LOOKS_REGEX = re.compile(r"(?<!\\)\||\\[()\[\].*+?{}|sdwb]|\.\*|\.\+|\[[^\]]+\]")
@@ -388,6 +388,9 @@ def tool_label(name: str, a: dict) -> str:
     if name in ("read_excel", "check_excel"):
         from . import excel
         return excel.label(name, a)
+    if name == "run_macro":                                  # office.TOOL
+        from . import office
+        return office.label(a)
     if (text := plugins.anzeige(name, a)) is not None:
         return text
     if name == "load_skill":
@@ -1110,13 +1113,13 @@ class Toolbox:
     def _run(self, name: str, args: dict) -> ToolResult:
         if str(name).startswith("mcp__"):
             return self.t_mcp(name, args if isinstance(args, dict) else {})
-        from . import datenbank, excel, ssh
-        fn = getattr(self, "t_" + name, None) if name in TOOL_NAMES or name in datenbank.TOOLS + excel.TOOLS + ssh.TOOLS + website.TOOLS + (zugaenge.TOOL,) else plugins.werkzeug(self, name)
+        from . import datenbank, excel, office, ssh
+        fn = getattr(self, "t_" + name, None) if name in TOOL_NAMES or name in datenbank.TOOLS + excel.TOOLS + ssh.TOOLS + website.TOOLS + (zugaenge.TOOL, office.TOOL) else plugins.werkzeug(self, name)
         if fn is None:
             return ToolResult(f"Error: unknown tool '{name}'. Available: {', '.join(sorted(TOOL_NAMES))}",
                               sprache.t("Unbekanntes Werkzeug"), ok=False)
         # Angeboten werden sie dann nicht, ein Modell kann sie trotzdem aufrufen (älterer Verlauf, untergeschobener Text)
-        if name in {"run_in_linux", "copy_from_linux", "edit_pull_request"} | plugins.namen("testlauf") and (
+        if name in {"run_in_linux", "copy_from_linux", "edit_pull_request", office.TOOL} | plugins.namen("testlauf") and (
                 self.settings.get("work_mode") == "chat" or self.settings.get("keine_befehle")):
             return ToolResult("Not allowed: this chat is read-only, no commands run. Answer without it.",
                               sprache.t("Nur Antwort gewünscht – keine Änderung"), ok=False)
@@ -2855,6 +2858,14 @@ class Toolbox:
     def t_read_excel(self, path: str = "", sheet: str = "", cells: str = "", part: int = 1) -> ToolResult:
         from . import excel
         return ToolResult(*excel.lies(self._mappe(path), self.settings, sheet or "", cells or "", part))
+
+    def t_run_macro(self, macros=None, workbook: str = "", modules=None, buttons=None, read=None, timeout: int = 120) -> ToolResult:
+        """Fragt immer, auch bei „Alles ohne Nachfrage“: Makros laufen ohne Schreibschutz."""
+        from . import office
+        if self.settings.get("unattended"):
+            return ToolResult("Not run: nobody is here to allow it.", sprache.t("abgelehnt"), ok=False)
+        r = office.ausfuehren(self.project, self.ask, macros, workbook, modules, buttons, read, timeout, self.should_stop)
+        return ToolResult(self._hide_token(r.text), r.summary, r.ok, self._hide_token(r.detail))
 
     def t_check_excel(self, path: str = "", result: str = "", arguments=None, function: str = "", command: str = "") -> ToolResult:
         from . import excelvergleich as ev

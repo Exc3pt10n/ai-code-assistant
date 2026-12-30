@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.57.0 – 30.12.2026
+
+**Neu**
+- **Makros in echtem Excel testen (Windows):** Liegt VBA in deinem Projekt, kann das Modell Makros in deinem Excel ausführen, unsichtbar und mit einer Kopie der Arbeitsmappe. Geänderte VBA-Dateien importiert es vorher und nennt die Zeile, wenn sich etwas nicht übersetzen lässt. Meldungen liest es mit. Jeder Lauf braucht dein Ja.
+- **Office-Add-ins wirklich laden (Windows):** In VSTO-Projekten baut AICA das Add-in auf Wunsch, startet Excel oder Word unsichtbar und sieht nach, ob es geladen wird. Eine installierte Fassung ist danach wieder eingetragen.
+
 ## 0.56.0 – 30.12.2026
 
 **Neu**

@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.56.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.57.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -175,10 +175,12 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **WordPress-Projekte:** Nach jeder Änderung meldet AICA ungeschützte Ausgaben und SQL-Abfragen, Formulare ohne Nonce, REST-Routen ohne Rechteprüfung und Angaben, die nicht zusammenpassen, etwa die Version in Plugin-Kopf und `readme.txt`. Gemeldet wird nur, was an der Stelle selbst zu sehen ist. Eine Zeile mit `phpcs:ignore` bleibt ohne Meldung.
 - **In WordPress ausprobieren:** „Teste das Plugin in WordPress“ aktiviert den aktuellen Stand eines Plugins oder Themes im Linux zum Testen in einem echten WordPress, startet das offizielle Plugin Check, öffnet Seiten und zeigt PHP-Fehler und ein Bild. Einzelheiten und Grenzen: [LINUX.md](LINUX.md).
 - **Office-Add-ins mit VSTO:** AICA übersetzt sie mit dem MSBuild aus Visual Studio, ohne sie in Office einzutragen. Dafür muss dort die Office-Entwicklung installiert sein. Es meldet neue Dateien, die in der Projektdatei fehlen, und Knöpfe im Menüband, deren Methode fehlt oder falsch gebaut ist. Eine neue Version trägt es an allen Stellen samt `CHANGELOG.md` in einem Schritt ein.
+- **Add-in in Office laden:** Auf Wunsch baut AICA das Add-in vollständig, startet Excel oder Word unsichtbar und sieht nach, ob es geladen wird. Danach ist eine installierte Fassung wieder eingetragen. Ob Knöpfe und Fenster richtig arbeiten, zeigt das nicht. Auch hier fragt AICA jedes Mal. Outlook und PowerPoint gehen nicht.
 
 ### Excel, Datenbanken und Websites
 
 - **Geschäftsregeln aus Excel:** `/excel preise.xlsx` erklärt Formeln und Makros einer Arbeitsmappe als Regeln mit ihrer Fundstelle, `/excel preise.xlsx als Python` schreibt sie als Code und vergleicht dessen Ergebnisse mit den Werten in der Datei. Liest .xlsx und .xlsm. Makros (VBA) werden nur gelesen, nie ausgeführt.
+- **Makros in echtem Excel testen (Windows):** Ist Excel installiert und liegt VBA im Projekt, kann das Modell Makros ausführen. Excel läuft dabei unsichtbar mit einer Kopie der Arbeitsmappe. Vorher lassen sich geänderte `.bas`-, `.cls`- und `.frm`-Dateien importieren, dafür muss in Excel „Zugriff auf das VBA-Projektobjektmodell vertrauen“ an sein. Meldungen liest AICA mit, reine Hinweise bestätigt es selbst. Masken und Dateiauswahl kann es nicht bedienen. Jeder Lauf braucht dein Ja, denn Makros laufen mit deinen Rechten und ohne Schreibschutz.
 - **Eigene Datenbank:** Unter Einstellungen → Datenbank verbindest du SQL Server, MySQL/MariaDB, PostgreSQL, SAP HANA oder andere Quellen über ODBC sowie SQLite-Dateien. Das Modell sieht Tabellen nach und führt nur lesende Abfragen aus. Vor jedem Zugriff fragt die App, auch bei „Alles ohne Nachfrage“. Gelesene Zeilen stehen danach in der Unterhaltung und gehen bei einem Cloud-Modell auch an den Anbieter.
 - **Anmeldedaten für Websites:** Unter Einstellungen → Anmeldedaten trägst du Adresse, Benutzer und Passwort oder Schlüssel ein. Für WordPress führt „In WordPress anlegen“ zu der Seite, auf der du ein Anwendungspasswort erzeugst. Das Modell kann dann Beiträge, Seiten und andere Inhalte über die Schnittstelle der Website (REST-API) lesen und ändern. Es sieht Name und Adresse, nie das Passwort. Vor jeder Anfrage fragt die App, auch bei „Alles ohne Nachfrage“; nur das Abrufen lässt sich bis zum Neustart erlauben, bei WordPress für die Schnittstelle, sonst für die eine Seite. Dateien aus dem Projekt und Bilder, die du an den Chat gehängt hast, kann das Modell hochladen, zum Beispiel in die Mediathek. Die Rückfrage zeigt die Datei, Bilder als Vorschau, und warnt, wenn sie den Inhalt nicht zeigen kann. Höchstens 25 MB, Dateien mit Zugangsdaten nie. Anmeldefenster im Browser füllt die App nicht aus.
 - **Website aktuell halten (`/website`):** Zu jedem Projekt lassen sich die WordPress-Seiten verknüpfen, die das Programm beschreiben, zum Beispiel Produktseite, Dokumentation und Download. Beim ersten `/website` sucht AICA sie und fragt, welche dazugehören. Hat das Programm danach eine neue Version, erscheint über dem Eingabefeld „Website anpassen“. AICA liest dann jede Seite, vergleicht sie mit dem Programm und den Änderungen seit dem letzten Abgleich und ersetzt nur, was nicht mehr stimmt. Vor jeder Änderung siehst du den Vergleich. Die Version kommt aus `package.json`, `pyproject.toml`, dem Kopf eines WordPress-Plugins und ähnlichen Dateien, sonst vom höchsten Git-Tag. Auf einem Arbeitszweig erscheint der Hinweis nicht. Verknüpfungen löst du unter Einstellungen → Anmeldedaten. Seiten aus Elementor kann AICA nur lesen, und neue Bildschirmfotos macht sie dafür nicht selbst.
@@ -485,6 +487,7 @@ kern/
 
   Daten und Netz
   excel.py, vba.py, datenbank.py   Excel-Regeln, Makros lesen, Datenbank nur lesend
+  office.py     Makros in echtem Excel ausführen, Add-ins laden (Windows)
   web.py, browsersuche.py, webansicht.py, webbedienung.py   Internet-Recherche, lokale Seiten ansehen und bedienen
   ssh.py, sshlesen.py   eigene Server, Liste der lesenden Befehle
   mcp.py, mcp_http.py, mcp_oauth.py   MCP-Server
@@ -523,7 +526,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.56.0` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.57.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 
