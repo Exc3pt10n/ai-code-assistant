@@ -2359,5 +2359,9 @@
  "Version des Add-ins eintragen: {0}": "Enter the add-in version: {0}",
  "Neue Version an allen Stellen samt Änderungsliste in einem Schritt eintragen": "Enter a new version in all places, including the changelog, in one step",
  "Version bitte mit addin_version eintragen": "Please enter the version with addin_version",
- "Änderungsliste ergänzt": "Changelog updated"
+ "Änderungsliste ergänzt": "Changelog updated",
+ "Lädt PostgreSQL mit Supabase, MariaDB und PHP (etwa {0} GB) …": "Downloading PostgreSQL with Supabase, MariaDB and PHP (about {0} GB) …",
+ "Startet die Datenbanken zur Probe …": "Starting the databases as a trial …",
+ "Die Datenbanken sind bereit.": "The databases are ready.",
+ "Die Datenbanken sind gelöscht, das Linux bleibt.": "The databases have been deleted, the Linux stays."
 }

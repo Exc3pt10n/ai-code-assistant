@@ -371,10 +371,7 @@ class App:
 
     # Wegwerf-Linux
     def linux(self):
-        from .. import linux
-        if self._k._linux is None:
-            self._k._linux = linux.fuer(self.root)
-        return self._k._linux
+        return self._k._linux_holen()
 
     def netz_erlaubt(self, befehl: str, zusatz: str = "") -> bool:
         """Fragt, ob genau dieser Befehl im Linux ins Internet darf. zusatz: was danach noch passiert."""

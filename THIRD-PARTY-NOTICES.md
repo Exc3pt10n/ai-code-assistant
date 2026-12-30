@@ -75,6 +75,7 @@ Funktion ausdrücklich einschaltest, oder nennt dir den Installationsbefehl:
 | Git für Windows | „Werkzeuge einrichten“ | GPL-2.0 | https://github.com/git-for-windows/git |
 | Quelltext von WordPress und verwendeten Plugins | Nachschlagen von Funktionen und Hooks | GPL-2.0-or-later, Plugins jeweils eigene Lizenz | https://wordpress.org |
 | Abbilder von Python und Node (Debian), pytest | Linux zum Testen | jeweils eigene Lizenzen der Bestandteile, pytest MIT | https://hub.docker.com, https://github.com/pytest-dev/pytest |
+| Abbilder von Supabase (PostgreSQL, GoTrue, storage-api), MariaDB und WordPress (nur PHP daraus) | Datenbanken und PHP im Linux zum Testen, auf Klick geladen | jeweils eigene Lizenzen der Bestandteile: PostgreSQL License, MIT (GoTrue), Apache-2.0 (storage-api), GPL-2.0 (MariaDB), PHP License | https://hub.docker.com/u/supabase, https://hub.docker.com/_/mariadb, https://hub.docker.com/_/wordpress |
 | iobroker.js-controller, iobroker.admin | Prüflauf in ioBroker, nur im Linux zum Testen | MIT | https://github.com/ioBroker |
 | @iobroker/repochecker | Prüfung von ioBroker-Adaptern auf Wunsch | MIT | https://github.com/ioBroker/ioBroker.repochecker |
 | Pygments 2.21.0 | Modellvergleich „Großes Projekt“ | BSD-2-Clause | https://github.com/pygments/pygments |

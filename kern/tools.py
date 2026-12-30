@@ -20,7 +20,7 @@ from typing import Callable
 
 from . import github as gh, sprache
 from .backends import viel_platz
-from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, herkunft, linux, ohneauftrag, pakete, plugins, programme, programmpfad, prtext, prvorlage, suche, testschutz, website, zugaenge
+from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, herkunft, linux, linuxdatenbank, ohneauftrag, pakete, plugins, programme, programmpfad, prtext, prvorlage, suche, testschutz, website, zugaenge
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
@@ -3449,6 +3449,15 @@ class Toolbox:
 
 
     # ---------- Wegwerf-Linux (Option) ----------
+    def _linux_holen(self) -> linux.Linux:
+        abbild = linux.abbild(self.settings)
+        if self._linux and self._linux.abbild != abbild:     # Datenbanken kamen gerade dazu oder weg
+            self._linux.weg()
+            self._linux = None
+        if self._linux is None:
+            self._linux = linux.fuer(self.project.root, abbild)
+        return self._linux
+
     def t_run_in_linux(self, command: str, timeout: int | None = None, internet: bool = False) -> ToolResult:
         """Kein Fragen vor dem Befehl selbst: Er erreicht weder den PC noch das Netz. Vor dem Internet immer, auch bei
         „Alles ohne Nachfrage“: Der Befehl kennt das Projekt und erreicht dann auch das Heimnetz."""
@@ -3466,9 +3475,7 @@ class Toolbox:
                               sprache.t("abgelehnt: kein Internet im Linux"), ok=False)
         t0 = time.perf_counter()
         try:
-            if self._linux is None:
-                self._linux = linux.fuer(self.project.root)
-            l = self._linux
+            l = self._linux_holen()
             code, abgelaufen, raw = l.befehl(command, timeout, internet, self.should_stop)
             geaendert = l.geaendert()
         except linux.Abgebrochen:
@@ -3488,6 +3495,8 @@ class Toolbox:
             out += f"\n[Killed. The most likely reason is the memory limit of {linux.SPEICHER.upper()}B.]"
         if l.neu:
             out += "\n[The previous Linux had ended, this is a fresh one: packages installed before are gone.]"
+        if code and l.abbild == linux.ABBILD and linuxdatenbank.FEHLT.search(raw):
+            out += "\n" + linuxdatenbank.HINWEIS
         if geaendert:
             out += (f"\n[Created or changed in the Linux copy only, NOT in the project: {', '.join(geaendert[:20])}"
                     + (f" and {len(geaendert) - 20} more" if len(geaendert) > 20 else "") + ". If the project needs one of "

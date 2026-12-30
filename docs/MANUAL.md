@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.54.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.55.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -158,7 +158,7 @@ only your user account can open that folder. macOS has not been tested yet.
 ### Extra protection
 
 - **Protection against accidents (experimental, Windows only, off by default):** the model's commands cannot change or delete anything outside the project folder. Reading and the internet stay open, so this is no protection against targeted attacks. Limits and measurements (in German): [docs/ABSCHOTTUNG.md](ABSCHOTTUNG.md).
-- **Linux for testing (optional):** the model tries out programs and tests in an isolated Linux instead of directly on your PC. It only sees a copy of the project there and only gets internet access if you allow it each time. A text file created there, such as a new lock file, only reaches the project after you have seen and confirmed the change. Set it up with one click in the settings; Windows needs WSL for this, an existing Docker works too. Limits (in German): [docs/LINUX.md](LINUX.md).
+- **Linux for testing (optional):** the model tries out programs and tests in an isolated Linux instead of directly on your PC. It only sees a copy of the project there and only gets internet access if you allow it each time. A text file created there, such as a new lock file, only reaches the project after you have seen and confirmed the change. Set it up with one click in the settings; Windows needs WSL for this, an existing Docker works too. A second click adds test databases (PostgreSQL with Supabase, MariaDB) and PHP. Limits (in German): [docs/LINUX.md](LINUX.md).
 
 ### Special fields (plugins)
 
@@ -433,7 +433,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.54.0` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.55.0` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

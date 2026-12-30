@@ -235,6 +235,7 @@ DEFAULTS = {
     "sandbox": False,               # I1: Befehle des Modells dürfen nur im Projekt schreiben (nur Windows)
     "linux": False,                 # Wegwerf-Linux zum Testen benutzen (kern/linux.py)
     "linux_abbild": "",             # eingerichtetes Abbild, "" = nicht eingerichtet
+    "linux_db_abbild": "",          # dasselbe mit Datenbanken und PHP (kern/linuxdatenbank.py)
     "notify_done": True,            # G6: Windows-Meldung, wenn ein Auftrag fertig ist oder eine Rückfrage wartet
     "tool_mode": "auto",            # "auto", "native", "text"
     "permission_mode": "dateien",   # "fragen", "dateien", "alles"

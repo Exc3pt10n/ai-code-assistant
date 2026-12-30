@@ -34,7 +34,7 @@ def _werkzeug(tmp_path, antwort="nein", **st):
 
 
 class Nachgestellt:
-    warnung, neu, ausgelassen = "", False, [".env"]
+    warnung, neu, ausgelassen, abbild = "", False, [".env"], linux.ABBILD
 
     def __init__(self, code=0, aus="ok"):
         self.code, self.aus, self.aufrufe = code, aus, []

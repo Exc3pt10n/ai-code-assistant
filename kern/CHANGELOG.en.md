@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.55.0 – December 30, 2026
+
+**New**
+- **Databases in the Linux for testing:** One click adds PostgreSQL with the schemas and roles of Supabase, MariaDB and PHP 8.5 (about 1 GB to download). When needed, the model starts a fresh test database and checks migrations, access rules and WordPress code against a real database instead of only reading them. It cannot reach your real databases.
+- **Your project's database scripts:** Scripts that start their test database with `docker run` and query it with `docker exec` mostly work there unchanged. This is not a full Docker: `docker compose` and other images do not work, and AICA says so.
+
 ## 0.54.0 – December 30, 2026
 
 **New**
