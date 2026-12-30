@@ -7,6 +7,15 @@ Newest version first. The “What's new” window in the app shows the sections 
 **New**
 - **Resizable sidebars:** Drag the edge of the sidebar on the left or the environment on the right. AICA remembers the width even after a restart, and a double-click on the edge restores the default. On the keyboard, use the arrow keys.
 
+## 0.49.0 – December 30, 2026
+
+**New**
+- **Set up a missing test program with one click:** If the tests did not run because a program is missing on your PC, the box at the end of the task now names it. AICA downloads Bun, Node.js, Python, PHP, Git and .NET into its data folder when you click, then starts the tests. If only packages are missing, the button gets them. For other programs it says how to install them. Until now the box only offered to start the same tests again.
+- **Bun:** Projects that use Bun now also find it under “Set up tools”.
+
+**Fixed**
+- **Wrong advice for missing programs:** If `npm test` starts a program such as Bun that is not one of the project's packages, AICA no longer suggests `npm install`.
+
 ## 0.48.0 – December 30, 2026
 
 **New**

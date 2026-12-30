@@ -4219,6 +4219,56 @@ function beweisCard(b) {
   return c;
 }
 
+// Die Tests liefen nicht, weil ein Programm fehlt: sagen welches, und den Weg anbieten, der hilft
+function fehltText(f) {
+  const kopf = T`Die Tests liefen nicht: „${f.name}“ fehlt auf diesem Rechner.`;
+  if (f.baustein) return kopf + " " + T`Die App kann ${f.baustein.label} in ihren Datenordner laden (ca. ${fmtNum(f.baustein.mb)} MB), ohne Administratorrechte.`;
+  if (f.pakete) return kopf + " " + T`Vermutlich fehlen nur die Pakete des Projekts, „${f.befehl}“ holt sie.`;
+  if (f.selbst) return kopf + " " + T`So installierst du es: ${f.selbst}. Starte AI Code Assistant danach neu.`;
+  return kopf;
+}
+
+function fehltAuftrag(f) {
+  return T`Führe „${f.befehl}“ aus und danach die Tests des Projekts. Behebe Fehler aus deiner Änderung.`;
+}
+
+function fehltKnopf(f, text) {
+  const name = f.baustein.label, b = el("button", "btn small", T`${ic("download")} ${esc(name)} einrichten und testen`);
+  const zeige = (s) => { text.textContent = s; };
+  const schluss = (s) => { zeige(s); b.disabled = false; };
+  const testen = () => {
+    b.disabled = false;
+    const los = f.name === "bun" ? T("Führe die Tests des Projekts aus. Fehlen dafür Pakete, hole sie vorher mit „bun install“. Behebe Fehler aus deiner Änderung.")
+      : T("Führe die Tests des Projekts aus und behebe Fehler aus deiner Änderung.");
+    zeige(T`${name} ist eingerichtet.`);
+    b.innerHTML = `${ic("check")} ${T("Tests ausführen")}`;
+    b.onclick = () => { if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist.")); sendText(los); };
+    // Hat der Nutzer inzwischen etwas anderes gestartet oder geöffnet, wartet der Test auf seinen Klick
+    if (!busy && b.isConnected) sendText(los);
+  };
+  const warte = async () => {
+    let j;
+    try { j = await api("/api/tools/job"); } catch (e) { return schluss(e.message); }
+    if (j.running) {
+      zeige(`${j.step || T("Startet …")} · ${Math.round((j.pct || 0) * 100)} %`);
+      return setTimeout(warte, 800);
+    }
+    const r = (j.results || []).find((x) => x.id === f.baustein.id);
+    if (r && r.ok) return testen();
+    schluss(T`${name} ließ sich nicht einrichten: ${r ? r.text : T("unbekannter Fehler")}`);
+  };
+  b.onclick = async () => {
+    if (busy) return toast(T("Bitte warten, bis AI Code Assistant fertig ist."));
+    b.disabled = true;
+    try {
+      const d = await api("/api/tools/install", { ids: [f.baustein.id], nur_fehlende: true });
+      if (d.da) return testen();
+    } catch (e) { return schluss(e.message); }
+    warte();
+  };
+  return b;
+}
+
 function resultCard(r) {
   // Ergebnis eines Auftrags in einem Satz: was ist passiert, ist es geprüft, was kann ich jetzt tun?
   if (r.mode === "chat" || (!r.changed && !r.check)) return null;
@@ -4251,6 +4301,7 @@ function resultCard(r) {
   } else {
     kind = "info"; title = T("Geändert, aber nicht geprüft");
     sub = r.limit ? T("Der Auftrag endete am Schrittlimit, bevor AI Code Assistant prüfen konnte. Mit „Weiter“ macht das Modell fertig.")
+      : r.fehlt ? fehltText(r.fehlt)
       : r.has_tests ? T("Das Projekt hat Tests, sie liefen nach der letzten Änderung aber nicht.")
       : T("Für dieses Projekt gibt es keine automatische Prüfung. Sieh dir die Änderungen an oder lass einen Test schreiben.");
   }
@@ -4269,6 +4320,8 @@ function resultCard(r) {
   else if (r.check === "static" && (r.langs || []).includes("abap"))
     add("ABAP-Unit-Test schreiben lassen", "check", "Schreibe ABAP-Unit-Tests (lokale Testklasse FOR TESTING) für deine Änderung. Bei einer globalen Klasse zcl_x gehören sie in die Datei zcl_x.clas.testclasses.abap.");
   else if (!what && r.limit) add("Weiter", "retry", "weiter", true);
+  else if (!what && r.fehlt && r.fehlt.baustein) acts.appendChild(fehltKnopf(r.fehlt, c.querySelector(".rc-text span")));
+  else if (!what && r.fehlt && r.fehlt.befehl) add(r.fehlt.pakete ? "Pakete holen und testen" : "Installieren und testen", "download", fehltAuftrag(r.fehlt));
   else if (!what && r.has_tests) add("Tests ausführen", "check", "Führe die Tests des Projekts aus und behebe Fehler aus deiner Änderung.");
   else if (!what || r.check === "build") add("Test schreiben lassen", "check", "Schreibe einen kurzen Test für deine Änderung und führe ihn aus.");
   if (r.beweis_angebot && r.turn) {

@@ -20,7 +20,7 @@ AI Code Assistant is a chat assistant for your software projects, similar to Cla
 
 Without a suitable graphics card you can use an Ollama cloud model (its name ends in `-cloud`), but then your code
 leaves your computer (see “Privacy”).
-Optional, only for the respective language: Git, Node.js, .NET SDK, PHP. **Settings → Programming languages** shows what is missing.
+Optional, only for the respective language: Git, Node.js, Bun, .NET SDK, PHP. **Settings → Programming languages** shows what is missing.
 Under “Set up tools” the app downloads it for you after you agree, without administrator rights. It also shows the command to install it yourself.
 If there is a newer version of a tool downloaded this way, it appears there under “Newer versions” and can be renewed with one click. If a program from the old version is still running, AICA only deletes that version on a later start.
 
@@ -123,7 +123,8 @@ only your user account can open that folder. macOS has not been tested yet.
   | C#, Office add-in (VSTO) | – | MSBuild from Visual Studio |
   | PHP | `composer test` / `phpunit` | – |
 
-  The tools for the respective language must be installed on your computer.
+  The tools for the respective language must be installed on your computer. If the tests did not run because one is missing,
+  the box at the end of the task names it. The app sets up Bun, Node.js, Python, PHP, Git and .NET there with one click and then starts the tests.
 
 - **Look it up instead of inventing it:** the model checks whether a function, hook or property really exists. It reads the packages installed for your project, without the internet. For WordPress and common WordPress plugins, schema.org, OpenUI5 and SAP standard classes, the app downloads the names once if you want (“Set up tools”).
 - **Small mistakes without a model:** if an import is missing after a change in Python or TypeScript and there is exactly one source for it, the app adds it itself. In Python it also removes imports at the end that only this change made unnecessary. Files that followed the project's formatting rules before (ruff, black, prettier, ESLint) are formatted that way again. Then it checks once more and takes the fix back if something new fails.

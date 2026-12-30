@@ -20,7 +20,7 @@ AI Code Assistant ist ein Chat-Assistent für deine Software-Projekte, ähnlich 
 
 Ohne passende Grafikkarte geht es auch mit einem Cloud-Modell von Ollama (Name endet auf `-cloud`) –
 dann verlässt dein Code allerdings den Rechner (siehe „Datenschutz“).
-Optional, nur für die jeweilige Sprache: Git, Node.js, .NET SDK, PHP. Was fehlt, zeigt
+Optional, nur für die jeweilige Sprache: Git, Node.js, Bun, .NET SDK, PHP. Was fehlt, zeigt
 **Einstellungen → Programmiersprachen**. Unter „Werkzeuge einrichten“ lädt die App es dort nach deiner Zustimmung selbst,
 ohne Administratorrechte. Den Befehl zum selbst Installieren zeigt sie auch. Gibt es zu einem so geladenen Werkzeug eine neuere
 Fassung, steht sie dort unter „Neuere Fassungen“ und lässt sich mit einem Klick erneuern. Läuft gerade noch ein Programm aus der alten Fassung, löscht AICA sie erst bei einem späteren Start.
@@ -125,7 +125,8 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
   | C#, Office-Add-in (VSTO) | – | MSBuild aus Visual Studio |
   | PHP | `composer test` / `phpunit` | – |
 
-  Die Werkzeuge der jeweiligen Sprache müssen auf deinem Rechner installiert sein.
+  Die Werkzeuge der jeweiligen Sprache müssen auf deinem Rechner installiert sein. Liefen die Tests nicht, weil eines fehlt, nennt es der Kasten
+  am Auftragsende. Bun, Node.js, Python, PHP, Git und .NET richtet die App dort auf Klick ein und startet danach die Tests.
 
 - **Nachschlagen statt erfinden:** Das Modell sieht nach, ob es eine Funktion, einen Hook oder eine Eigenschaft wirklich gibt. Dafür liest es ohne Internet die Pakete, die für dein Projekt installiert sind. Für WordPress und verbreitete WordPress-Plugins, schema.org, OpenUI5 und SAP-Standardklassen lädt die App die Namen auf Wunsch einmal herunter („Werkzeuge einrichten“).
 - **Kleine Fehler ohne Modell:** Fehlt nach einer Änderung in Python oder TypeScript ein Import und gibt es genau eine Quelle dafür, trägt die App ihn selbst ein. In Python entfernt sie am Ende auch Importe, die erst die Änderung überflüssig gemacht hat. Dateien, die vorher nach den Regeln des Projekts formatiert waren (ruff, black, prettier, ESLint), formatiert sie wieder so. Danach prüft sie noch einmal und nimmt die Korrektur zurück, wenn etwas Neues rot wird.
