@@ -260,6 +260,8 @@ def test_reads_pages_log_and_findings():
 
 class _Linux:
     """Statt des Containers: feste Antworten je Skript."""
+    abbild = linux.ABBILD
+
 
     def __init__(self, stand=""):
         self.rufe, self.stand = [], stand

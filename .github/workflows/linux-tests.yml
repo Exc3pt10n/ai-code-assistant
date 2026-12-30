@@ -60,7 +60,7 @@ jobs:
           python -m pip install -q --disable-pip-version-check --no-build-isolation --require-hashes --only-binary=:all: --no-binary=proxy-tools -r tests/requirements.lock
 
       - name: Tests
-        run: python -m pytest -q -rs tests/test_linux.py
+        run: python -m pytest -q -rs tests/test_linux.py tests/test_linuxdatenbank.py
         env:
           KERN_LINUX_ECHT: "1"
 

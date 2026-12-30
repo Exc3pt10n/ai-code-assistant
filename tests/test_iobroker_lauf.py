@@ -66,7 +66,7 @@ START = ("\x1b[32minfo\x1b[39m", "mini.0", "(12) starting. Version 0.1.0 in /x, 
 
 class Nachgestellt:
     """Linux ohne Container: beantwortet die Skripte nach ihrem Inhalt."""
-    warnung, neu, ausgelassen, programm, name = "", False, [], "docker", "x"
+    warnung, neu, ausgelassen, programm, name, abbild = "", False, [], "docker", "x", linux.ABBILD
 
     def __init__(self, ergebnis=None, codes=None):
         self.ergebnis, self.codes, self.stand, self.aufrufe = ergebnis or _ausgabe(START), codes or {}, "", []

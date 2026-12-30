@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.54.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.55.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -160,7 +160,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 ### Zusätzlicher Schutz
 
 - **Schutz vor Versehen (Versuch, nur Windows, anfangs aus):** Befehle des Modells können außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen, es ist also kein Schutz gegen gezielte Angriffe. Grenzen und Messwerte: [docs/ABSCHOTTUNG.md](ABSCHOTTUNG.md).
-- **Linux zum Testen (freiwillig):** Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus statt direkt auf deinem PC. Es sieht dort nur eine Kopie des Projekts und kommt nur ins Internet, wenn du es jedes Mal erlaubst. Eine dort erzeugte Textdatei, etwa eine neue Lock-Datei, kommt nur ins Projekt, nachdem du die Änderung gesehen und bestätigt hast. Einrichten mit einem Klick in den Einstellungen; Windows braucht dafür WSL, vorhandenes Docker geht auch. Grenzen: [docs/LINUX.md](LINUX.md).
+- **Linux zum Testen (freiwillig):** Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus statt direkt auf deinem PC. Es sieht dort nur eine Kopie des Projekts und kommt nur ins Internet, wenn du es jedes Mal erlaubst. Eine dort erzeugte Textdatei, etwa eine neue Lock-Datei, kommt nur ins Projekt, nachdem du die Änderung gesehen und bestätigt hast. Einrichten mit einem Klick in den Einstellungen; Windows braucht dafür WSL, vorhandenes Docker geht auch. Mit einem zweiten Klick kommen Test-Datenbanken (PostgreSQL mit Supabase, MariaDB) und PHP dazu. Grenzen: [docs/LINUX.md](LINUX.md).
 
 ### Fachgebiete (Plugins)
 
@@ -470,7 +470,7 @@ kern/
 
   Schutz
   guard.py, freigaben.py   Regeln für Befehle, „Immer erlauben“
-  abschottung.py, linux.py   Schutz vor Versehen (Windows), Linux zum Testen
+  abschottung.py, linux.py   Schutz vor Versehen (Windows), Linux zum Testen (Datenbanken: linuxdatenbank.py, linuxdocker.py)
   geheim.py, geheimdateien.py, fremdtext.py   Schlüssel, Zugangsdaten im Projekt, fremder Text
   checkpoint.py, zurueck.py   Sicherungspunkte, „Ab hier neu“
 
@@ -517,7 +517,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.54.0` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.55.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

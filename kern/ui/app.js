@@ -1931,6 +1931,10 @@ function linuxHtml(d) {
   if (d.ready) return setSwitch("sLinux", d.on, { title: T("Programme in einem Linux testen"),
       short: T("Das Modell arbeitet dort nur mit einer Kopie. Dein PC und dein Projekt bleiben unberührt."),
       more: T("Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus. Es sieht dort nur eine Kopie des Projekts, ohne Zugangsdaten wie <code>.env</code>. Dein PC und dein Projekt bleiben unberührt, darum fragt die App vor diesen Befehlen nicht. Ins Internet kommt das Linux nur, wenn du es jedes Mal erlaubst. Eine Datei daraus kommt nur ins Projekt, wenn du die Änderung gesehen und bestätigt hast.") })
+    + setRow({ title: T("Datenbanken und PHP im Linux"),
+      short: d.db ? T("PostgreSQL mit Supabase, MariaDB und PHP sind da. Das Modell startet sie bei Bedarf frisch, mit deinen echten Datenbanken hat das nichts zu tun.")
+        : T("Für Projekte, deren Tests PostgreSQL, Supabase, MariaDB oder WordPress brauchen. Der Download ist etwa 1 GB groß, auf der Platte werden daraus rund 4 GB."),
+      control: d.db ? T`<button class="btn small danger" id="linuxDbWeg">Löschen</button>` : T`<button class="btn" id="linuxDb">Einrichten</button>` })
     + `<div class="set-pad">${msg}${T`<button class="btn small danger" id="linuxWeg">Linux löschen</button>`}</div>`;
   return setRow({ title: T("Linux zum Testen (freiwillig)"),
       short: T`Das Modell kann Programme und Tests dann in einem abgeschotteten Linux ausprobieren statt direkt auf deinem PC. Der Download ist etwa 500 MB groß, auf der Platte werden daraus rund 2 GB. ${d.wsl || d.docker ? ""
@@ -1954,6 +1958,8 @@ async function fillLinux() {
   };
   if ($("linuxGo")) $("linuxGo").onclick = (e) => start(e, "install");
   if ($("linuxWeg")) $("linuxWeg").onclick = (e) => start(e, "remove");
+  if ($("linuxDb")) $("linuxDb").onclick = (e) => start(e, "db/install");
+  if ($("linuxDbWeg")) $("linuxDbWeg").onclick = (e) => start(e, "db/remove");
   if ($("sLinux")) $("sLinux").onchange = (e) => saveSetting({ linux: e.target.checked });
   if (d.job.running) linuxPoll = setTimeout(fillLinux, 1000);
 }

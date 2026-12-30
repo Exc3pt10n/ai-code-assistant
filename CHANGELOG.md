@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.55.0 – 30.12.2026
+
+**Neu**
+- **Datenbanken im Linux zum Testen:** Auf Klick kommen PostgreSQL mit den Schemas und Rollen von Supabase, MariaDB und PHP 8.5 dazu (etwa 1 GB Download). Das Modell startet bei Bedarf eine frische Test-Datenbank und prüft Migrationen, Zugriffsregeln und WordPress-Code mit echter Datenbank statt nur zu lesen. Deine echten Datenbanken erreicht es dabei nicht.
+- **Datenbank-Skripte deines Projekts:** Skripte, die ihre Test-Datenbank mit `docker run` starten und über `docker exec` befragen, laufen dort meist unverändert. Ein vollständiges Docker ist das nicht: `docker compose` und andere Abbilder gehen nicht, und das meldet AICA auch so.
+
 ## 0.54.0 – 30.12.2026
 
 **Neu**

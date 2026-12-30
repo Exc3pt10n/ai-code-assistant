@@ -2135,5 +2135,8 @@
  "Testbefehl": "Test command",
  "Testbefehl gespeichert – gilt ab dem nächsten Auftrag.": "Test command saved – it applies from the next task on.",
  "festgelegt, ändern": "set by you, change",
- "festlegen": "set"
+ "festlegen": "set",
+ "Datenbanken und PHP im Linux": "Databases and PHP in the Linux",
+ "Für Projekte, deren Tests PostgreSQL, Supabase, MariaDB oder WordPress brauchen. Der Download ist etwa 1 GB groß, auf der Platte werden daraus rund 4 GB.": "For projects whose tests need PostgreSQL, Supabase, MariaDB or WordPress. The download is about 1 GB and takes up around 4 GB on disk.",
+ "PostgreSQL mit Supabase, MariaDB und PHP sind da. Das Modell startet sie bei Bedarf frisch, mit deinen echten Datenbanken hat das nichts zu tun.": "PostgreSQL with Supabase, MariaDB and PHP are ready. The model starts them fresh when needed. This has nothing to do with your real databases."
 }

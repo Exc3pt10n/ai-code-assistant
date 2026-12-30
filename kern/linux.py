@@ -4,7 +4,7 @@ Benutzt die Container von WSL (wslc, Windows) oder ein vorhandenes Docker mit Li
 Kopie des Projekts, keine Laufwerke und kein Netz. Internet gibt es je Befehl nur nach Rückfrage, dann in einem zweiten
 Container; was dort installiert oder geladen wurde, wandert danach in den ohne Netz. Ins Projekt schreibt dieses Modul nie zurück;
 eine einzelne Datei liest `holen`, und die Rückfrage davor stellt Toolbox.t_copy_from_linux.
-Grenzen und Messwerte: docs/LINUX.md"""
+Mit Datenbanken und PHP: kern/linuxdatenbank.py. Grenzen und Messwerte: docs/LINUX.md"""
 from __future__ import annotations
 
 import atexit
@@ -22,7 +22,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Callable
 
-from . import gitsicher, programme, programmpfad, protokoll, sprache
+from . import gitsicher, linuxdatenbank, programme, programmpfad, protokoll, sprache
 from .config import broad_folder
 from .project import NO_WINDOW
 
@@ -135,6 +135,14 @@ def eingerichtet(settings) -> bool:
     return settings.get("linux_abbild") == ABBILD
 
 
+def mit_datenbanken(settings) -> bool:
+    return eingerichtet(settings) and settings.get("linux_db_abbild") == linuxdatenbank.ABBILD
+
+
+def abbild(settings) -> str:
+    return linuxdatenbank.ABBILD if mit_datenbanken(settings) else ABBILD
+
+
 def an(settings) -> bool:
     """Darf das Modell das Linux benutzen? Messläufe bleiben ohne, damit sie vergleichbar sind."""
     return bool(settings.get("linux") is True and eingerichtet(settings)
@@ -144,7 +152,7 @@ def an(settings) -> bool:
 def stand(settings) -> dict:
     """Für die Einstellungen. Startet nichts: Schon eine Frage an wslc weckt sonst die Linux-Maschine."""
     return {"possible": WIN or bool(programmpfad.finde("docker")), "ready": eingerichtet(settings),
-            "on": settings.get("linux") is True, "wsl": bool(_finde_wslc()), "docker": bool(programmpfad.finde("docker"))}
+            "db": mit_datenbanken(settings), "on": settings.get("linux") is True, "wsl": bool(_finde_wslc()), "docker": bool(programmpfad.finde("docker"))}
 
 
 # ---------------------------------------------------------------- Einrichten und entfernen
@@ -179,28 +187,46 @@ def einrichten(log: Callable[[str], None]) -> tuple[bool, str]:
         if not WIN:
             raise LinuxFehler(sprache.t("Docker ist nicht bereit. Bitte Docker starten und es noch einmal versuchen."))
         return False, _wsl_holen()
-    if shutil.disk_usage(Path.home()).free < PLATZ:
-        raise LinuxFehler(sprache.t("Zu wenig Platz auf der Festplatte: Zum Einrichten müssen {0} GB frei sein.", PLATZ // GB))
     log(sprache.t("Lädt ein kleines Linux mit Python, Node und C-Compiler (etwa 500 MB) …"))
-    with tempfile.TemporaryDirectory(prefix="aica-linux-") as d:         # leerer Ordner, damit nichts anderes mitgeschickt wird
-        datei = Path(d) / "Containerfile"
-        datei.write_text(CONTAINERFILE, encoding="utf-8", newline="\n")
-        code, text = _kurz([programm, "build", "-t", ABBILD, "-f", str(datei), d], 3600)
-    if code:
-        raise LinuxFehler(sprache.t("Das Linux ließ sich nicht laden: {0}", _gescheitert("Abbild bauen", text)))
+    _bauen(programm, ABBILD, CONTAINERFILE, PLATZ)
     log(sprache.t("Prüft, ob das Linux abgeschottet ist …"))
     warnung = _pruefen(programm)
     return True, sprache.t("Das Linux ist bereit.") + (" " + warnung if warnung else "")
 
 
-def _pruefen(programm: str) -> str:
+def datenbanken_einrichten(log: Callable[[str], None]) -> str:
+    """Größeres Abbild mit PostgreSQL, MariaDB und PHP bauen (kern/linuxdatenbank.py)."""
+    programm = motor()
+    if not programm:
+        raise LinuxFehler(sprache.t("Weder WSL-Container noch Docker sind gerade erreichbar."))
+    log(sprache.t("Lädt PostgreSQL mit Supabase, MariaDB und PHP (etwa {0} GB) …", linuxdatenbank.LADEN))
+    _bauen(programm, linuxdatenbank.ABBILD, linuxdatenbank.containerfile(CONTAINERFILE), linuxdatenbank.PLATZ, linuxdatenbank.zutaten)
+    log(sprache.t("Startet die Datenbanken zur Probe …"))
+    _pruefen(programm, linuxdatenbank.ABBILD, linuxdatenbank.PROBE)
+    return sprache.t("Die Datenbanken sind bereit.")
+
+
+def _bauen(programm: str, abbild: str, text: str, platz: int, zutaten: Callable[[Path], None] = lambda _: None) -> None:
+    if shutil.disk_usage(Path.home()).free < platz:
+        raise LinuxFehler(sprache.t("Zu wenig Platz auf der Festplatte: Zum Einrichten müssen {0} GB frei sein.", platz // GB))
+    with tempfile.TemporaryDirectory(prefix="aica-linux-") as d:         # eigener Ordner, damit nichts anderes mitgeschickt wird
+        datei = Path(d) / "Containerfile"
+        datei.write_text(text, encoding="utf-8", newline="\n")
+        zutaten(Path(d))
+        code, aus = _kurz([programm, "build", "-t", abbild, "-f", str(datei), d], 3600)
+    if code:
+        raise LinuxFehler(sprache.t("Das Linux ließ sich nicht laden: {0}", _gescheitert("Abbild bauen", aus)))
+
+
+def _pruefen(programm: str, abbild: str = ABBILD, probe: str = "true") -> str:
     """Vor dem ersten Gebrauch: Läuft es, und ist es dicht? → Warnung oder \"\""""
     with tempfile.TemporaryDirectory(prefix="aica-linux-") as d:
-        l = Linux(Path(d), programm)
+        l = Linux(Path(d), programm, abbild)
         try:
             code, _, aus = l.befehl(
                 "test \"$(id -u)\" = 1000 && python3 --version && node --version && grep -q '^CapEff:[[:space:]]*0*$' /proc/self/status "
-                "&& ! grep -qE ' (9p|virtiofs|drvfs) ' /proc/mounts && ! timeout 4 bash -c '</dev/tcp/1.1.1.1/443' 2>/dev/null && echo dicht", 60)
+                "&& ! grep -qE ' (9p|virtiofs|drvfs) ' /proc/mounts && ! timeout 4 bash -c '</dev/tcp/1.1.1.1/443' 2>/dev/null "
+                f"&& {{ {probe}; }} && echo dicht", 240)
             if code or not aus.rstrip().endswith("dicht"):
                 raise LinuxFehler(sprache.t("Das Linux hat die Prüfung nicht bestanden und bleibt deshalb aus: {0}", aus[-300:]))
             return l.warnung
@@ -216,11 +242,24 @@ def entfernen() -> str:
     ids = re.findall(r"\b[0-9a-f]{12,64}\b", _kurz([programm, "container", "list", "--all", "--quiet", "--filter", f"label={MARKE}=1"])[1])
     if ids:
         _kurz([programm, "container", "rm", "-f", *ids])
-    code, text = _kurz([programm, "image", "rm", "-f", ABBILD], 120)
-    if code and _kurz([programm, "image", "inspect", ABBILD])[0] == 0:
-        raise LinuxFehler(sprache.t("Das Linux ließ sich nicht löschen: {0}", text[-300:]))
+    for a in (linuxdatenbank.ABBILD, ABBILD):
+        _abbild_weg(programm, a)
     return (sprache.t("Das Linux ist gelöscht. WSL selbst bleibt in Windows, weil andere Programme es brauchen könnten.")
             if _ist_wslc(programm) else sprache.t("Das Linux ist gelöscht."))
+
+
+def _abbild_weg(programm: str, abbild: str) -> None:
+    code, text = _kurz([programm, "image", "rm", "-f", abbild], 120)
+    if code and _kurz([programm, "image", "inspect", abbild])[0] == 0:
+        raise LinuxFehler(sprache.t("Das Linux ließ sich nicht löschen: {0}", text[-300:]))
+
+
+def datenbanken_entfernen() -> str:
+    programm = motor()
+    if not programm:
+        raise LinuxFehler(sprache.t("Weder WSL-Container noch Docker sind gerade erreichbar. Gelöscht wurde nichts."))
+    _abbild_weg(programm, linuxdatenbank.ABBILD)
+    return sprache.t("Die Datenbanken sind gelöscht, das Linux bleibt.")
 
 
 # ---------------------------------------------------------------- Kopie des Projekts
@@ -318,8 +357,8 @@ def alle_weg() -> None:
 class Linux:
     """Container eines Projekts. Er bleibt zwischen den Befehlen bestehen, damit Installiertes erhalten bleibt."""
 
-    def __init__(self, ordner: Path, programm: str):
-        self.ordner, self.programm = Path(ordner), programm
+    def __init__(self, ordner: Path, programm: str, abbild: str = ABBILD):
+        self.ordner, self.programm, self.abbild = Path(ordner), programm, abbild
         self.name = ""                                   # Container ohne Netz, „“: keiner da
         self.kopiert: dict[str, tuple[int, int]] = {}    # Stand der Dateien, die drinnen liegen
         self.ausgelassen: list[str] = []
@@ -338,7 +377,7 @@ class Linux:
                 "--env", "PYTHONDONTWRITEBYTECODE=1", "--env", "PYTHONUNBUFFERED=1", "--env", "CI=1", "--env", "NO_COLOR=1",
                 "--env", "PIP_DISABLE_PIP_VERSION_CHECK=1",
                 *([] if _ist_wslc(self.programm) else ["--memory-swap", SPEICHER, "--security-opt", "no-new-privileges"]),
-                ABBILD, "bash", "-c", warten]
+                self.abbild, "bash", "-c", warten]
         _LEBEND[name] = self.programm
         code, text = _kurz([self.programm, *args], 180)
         if code:
@@ -520,7 +559,7 @@ class Linux:
         return base64.b64decode(m[1], validate=True)
 
 
-def fuer(ordner: Path) -> Linux:
+def fuer(ordner: Path, abbild: str = ABBILD) -> Linux:
     """Linux für dieses Projekt. Wirft LinuxFehler, wenn es hier nicht geht."""
     zu_weit = broad_folder(ordner)
     if zu_weit:
@@ -528,4 +567,4 @@ def fuer(ordner: Path) -> Linux:
     programm = motor()
     if not programm:
         raise LinuxFehler(sprache.t("Weder WSL-Container noch Docker sind gerade erreichbar."))
-    return Linux(ordner, programm)
+    return Linux(ordner, programm, abbild)

@@ -236,8 +236,8 @@ class App:
             self.tools_alt = (time.time(), d)
         return self.tools_alt[1]
 
-    def start_linux(self, entfernen: bool = False) -> bool:
-        """Wegwerf-Linux einrichten oder löschen. Eingeschaltet wird es erst, wenn es die Prüfung bestanden hat."""
+    def start_linux(self, entfernen: bool = False, datenbanken: bool = False) -> bool:
+        """Wegwerf-Linux oder die Datenbanken darin einrichten oder löschen. Eingeschaltet wird es erst, wenn es die Prüfung bestanden hat."""
         from . import linux, protokoll
         job = self.linux_job
         with self._start_schloss:
@@ -251,11 +251,17 @@ class App:
 
         def work():
             try:
-                if entfernen:
+                fertig = True
+                if datenbanken and entfernen:
+                    self.settings.update(linux_db_abbild="")
+                    text = linux.datenbanken_entfernen()
+                elif datenbanken:
+                    text = linux.datenbanken_einrichten(log)
+                    self.settings.update(linux_db_abbild=linux.linuxdatenbank.ABBILD)
+                elif entfernen:
                     self.update_settings({"linux": False})
                     text = linux.entfernen()
-                    self.settings.update(linux_abbild="")
-                    fertig = True
+                    self.settings.update(linux_abbild="", linux_db_abbild="")
                 else:
                     fertig, text = linux.einrichten(log)
                     if fertig:
@@ -2528,8 +2534,8 @@ def make_handler(app: App):
                     if not app.start_tools_install(ids, neu=b.get("neu") is True):
                         return self._json({"ok": False, "error": sprache.t("Die Einrichtung läuft schon.")}, 409)
                     return self._json({"ok": True})
-                elif p in ("/api/linux/install", "/api/linux/remove"):       # nur auf Knopfdruck des Nutzers
-                    if not app.start_linux(entfernen=p.endswith("remove")):
+                elif p in ("/api/linux/install", "/api/linux/remove", "/api/linux/db/install", "/api/linux/db/remove"):       # nur auf Knopfdruck des Nutzers
+                    if not app.start_linux(entfernen=p.endswith("remove"), datenbanken="/db/" in p):
                         return self._json({"ok": False, "error": sprache.t("Die Einrichtung läuft schon.")}, 409)
                     return self._json({"ok": True})
                 elif baustein := next((x for x in plugins.bausteine() if p == f"/api/{x.id}/install"), None):

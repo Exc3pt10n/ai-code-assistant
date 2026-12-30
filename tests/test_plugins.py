@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kern import lint, plugins  # noqa: E402
+from kern import lint, linux, plugins  # noqa: E402
 from kern.plugins.schnittstelle import App, Lage, Pruefung  # noqa: E402
 from kern.project import Project  # noqa: E402
 from kern.tools import TOOL_NAMES, Toolbox  # noqa: E402
@@ -54,7 +54,7 @@ def test_offered_tools_exist_and_texts_are_safe_without_project(tmp_path):
 
 def test_internet_needs_consent_for_exactly_this_command(tmp_path):
     class L:
-        rufe = []
+        rufe, abbild = [], linux.ABBILD
 
         def befehl(self, skript, sekunden, netz, stopp):
             self.rufe.append((skript, netz))

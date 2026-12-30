@@ -41,6 +41,7 @@ REGELN = [
     ("kern/linux.py", rf"(?P<name>pytest)==(?P<fassung>{NUMMER})", "", "pypi:{}", "selbst"),
     ("kern/linux.py", rf"library/python:(?P<fassung>{NUMMER})-", "Python (Linux zum Testen)", "docker:library/python", "fest"),
     ("kern/linux.py", r"library/node:(?P<fassung>[0-9.]+)-", "Node.js (Linux zum Testen)", "docker:library/node", "fest"),
+    ("kern/linuxdatenbank.py", r'"(?P<name>supabase|auth|storage|mariadb|php)": "(?P<fassung>v?[0-9.]+)"', "", "docker:{}", "fest"),
     ("kern/werkzeuge.py", rf'"(?P<name>@?[a-z][\w./-]*)@(?P<fassung>{NUMMER})"', "", "npm:{}", "selbst"),
     ("kern/werkzeuge.py", rf'^CSHARP_LS = "(?P<fassung>{NUMMER})"', "csharp-ls", "nuget:{}", "selbst"),
     ("kern/werkzeuge.py", rf'^BUN = "(?P<fassung>{NUMMER})"', "bun", "npm:{}", "selbst"),
