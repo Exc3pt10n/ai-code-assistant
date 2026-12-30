@@ -36,3 +36,4 @@ for name, mehr in (("nichts", []), ("Hosting daneben", kopie("*Applications.Host
     r = subprocess.run([*probe.befehl(str(exe), f, out), "-p:SignManifests=true", f"-p:ManifestCertificateThumbprint={d}", *mehr], capture_output=True, text=True, errors="replace", cwd=root)
     print("=====", name, r.returncode, round(time.time() - a), sorted(p.name for p in Path(out).iterdir()))
     print("\n".join(dict.fromkeys(re.sub(r"^.*?(\(\d+,\d+\))", r"\1", z.strip())[:300] for z in r.stdout.splitlines()))[:3000], flush=True)
+# ende

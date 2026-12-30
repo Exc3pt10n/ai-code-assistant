@@ -23,6 +23,5 @@ jobs:
           Invoke-WebRequest https://download.microsoft.com/download/5/d/2/5d24f8f8-efbb-4b63-aa33-3785e3104713/vstor_redist.exe -OutFile $f
           if ((Get-FileHash $f).Hash -ne "CFE1A40BBE4A50022DB2164ABDB0154984E2CECB761A23CDC81CB5754F6E0A18") { throw "Prüfsumme" }
           $a = Get-Date; $p = Start-Process $f -ArgumentList "/q","/norestart" -Wait -PassThru; "Ende $($p.ExitCode) $((Get-Date) - $a)"
-          Get-ChildItem "$env:windir\Microsoft.NET\assembly\GAC_MSIL","$env:windir\assembly\GAC_MSIL" -Filter "Microsoft.VisualStudio.Tools*" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
       - shell: bash
-        run: python .github/diag.py
+        run: python -m pytest -q -rs -n 4 tests/test_office.py tests/test_vsto.py

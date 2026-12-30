@@ -3,6 +3,7 @@
 Office selbst gibt es auf den Testrechnern nicht. Unter Windows laufen deshalb das echte PowerShell-Skript, echte Meldungsfenster, der echte
 Build und die echte Registrierung, nur das Objekt „Excel“ ist nachgestellt."""
 import json
+import re
 import os
 import subprocess
 import sys
@@ -278,6 +279,16 @@ def test_answer_names_what_was_not_tried():
     assert not r.ok and "kaputt" in r.text
 
 
+def test_missing_vsto_runtime_is_named(tmp_path, monkeypatch):
+    aus = ("Office.targets(162,9): error MSB4018: System.IO.FileNotFoundException: Could not load file or assembly "
+           "'Microsoft.VisualStudio.Tools.Applications.Hosting, Version=10.0.0.0'")
+    monkeypatch.setattr("kern.lint._run", lambda *a, **k: aus)
+    gut, text = probe.bauen("msbuild", tmp_path / "Demo.csproj", str(tmp_path))
+    assert not gut and text.startswith("The Visual Studio Tools for Office Runtime is missing") and "MSB4018" in text
+    monkeypatch.setattr("kern.lint._run", lambda *a, **k: "ThisAddIn.cs(1,1): error CS0116: kaputt")
+    assert "Runtime" not in probe.bauen("msbuild", tmp_path / "Demo.csproj", str(tmp_path))[1]
+
+
 @pytest.mark.skipif(addin.msbuild() is None, reason="Visual Studio mit Office-Entwicklung")
 def test_real_build_leaves_no_trace(tmp_path, excel):
     from test_vsto import _vorlage
@@ -287,8 +298,10 @@ def test_real_build_leaves_no_trace(tmp_path, excel):
     assert len(daumen) == 40, daumen
     datei = root / "Demo.csproj"
     text = datei.read_text(encoding="utf-8-sig")
-    datei.write_text(text.replace("</Project>", f"<PropertyGroup><SignManifests>true</SignManifests><ManifestCertificateThumbprint>{daumen}"
-                                                "</ManifestCertificateThumbprint></PropertyGroup></Project>"), encoding="utf-8-sig")
+    signatur = f"<PropertyGroup><SignManifests>true</SignManifests><ManifestCertificateThumbprint>{daumen}</ManifestCertificateThumbprint></PropertyGroup>"
+    text, n = re.subn(r"(?=<Import [^>]*OfficeTools)", signatur, text, count=1)      # wie Visual Studio: vor den Bausteinen, die es lesen
+    assert n
+    datei.write_text(text, encoding="utf-8-sig")
     try:
         vorher = {s: probe.merken(s) for s in (*probe.SPUREN, probe.EINTRAG.format("Excel", "Demo"))}
         app = App(root, ja=False)

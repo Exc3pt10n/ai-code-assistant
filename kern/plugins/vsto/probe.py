@@ -131,6 +131,9 @@ def bauen(exe: str, projekt: Path, ordner: str) -> tuple[bool, str]:
     aus = lint._run(befehl(exe, projekt, ordner), projekt.parent, timeout=600, konsole=True)
     zeilen = [z.strip() for z in (aus or "").splitlines() if re.search(r"\berror\b", z)]
     gut = aus is not None and not zeilen and any(Path(ordner).glob("*.vsto"))
+    if re.search(r"FileNotFoundException.*Microsoft\.VisualStudio\.Tools\.(?:Applications|Office)\.", aus or ""):
+        zeilen.insert(0, "The Visual Studio Tools for Office Runtime is missing or damaged on this computer. The user can install it from Microsoft. "
+                         "This is not a fault of the project.")
     return gut, "\n".join(dict.fromkeys(zeilen))[:3000] or (aus or "MSBuild did not finish.")[-1500:]
 
 
