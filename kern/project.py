@@ -105,6 +105,7 @@ class Project:
         self.last_index_ms = 0.0
         self.version = 0  # steigt bei jeder inhaltlichen Änderung
         self._deps = None  # Abhängigkeits-Index (V1), erst bei Bedarf
+        self.quelle = None        # getrennte Kopie: der echte Projektordner (setzt der Agent)
         self.plugins_aus = frozenset  # () → ausgeschaltete Plugins; der Agent setzt hier die Einstellung ein
 
     # ---------- Cache ----------
@@ -419,8 +420,14 @@ class Project:
         except (OSError, ValueError):
             return None
 
-    def detect_test_command(self) -> str | None:
+    def detect_test_command(self, erkannt: bool = False) -> str | None:
+        """erkannt: nur was die App selbst findet, ohne den vom Nutzer festgelegten Befehl."""
+        from . import testbefehl
+        if not erkannt and (eigener := testbefehl.eigener(self.quelle or self.root)):
+            return eigener
         base = self._detect_test_base()
+        teile = testbefehl.tests_in_unterordnern(self.root, self.files, self._rust_has_tests, bool(base))
+        base = " && ".join(([base] if base else []) + teile) or None
         from . import pruefungen                       # bleibende Prüfungen (Sprint 12, T1/T2) laufen mit
         extra = pruefungen.command(self.root)
         return f"{base} && {extra}" if base and extra else base or extra
@@ -483,10 +490,11 @@ class Project:
             return "python -m pytest -q"
         return None
 
-    def _rust_has_tests(self) -> bool:
-        if any(p.startswith("tests/") and p.endswith(".rs") for p in self.files):
+    def _rust_has_tests(self, ordner: str = "") -> bool:
+        vor = f"{ordner}/" if ordner else ""
+        if any(p.startswith(vor + "tests/") and p.endswith(".rs") for p in self.files):
             return True
-        for p in [p for p in self.files if p.endswith(".rs")][:200]:
+        for p in [p for p in self.files if p.startswith(vor) and p.endswith(".rs")][:200]:
             try:
                 if "#[test]" in (self.root / p).read_text(encoding="utf-8", errors="replace"):
                     return True
@@ -512,6 +520,9 @@ class Project:
         from . import plugins                          # erst hier: Die Plugins laden Teile des Kerns
         if befehl := plugins.pruefbefehl(self.root, settings if settings is not None else {}):
             return befehl
+        from . import testbefehl
+        if teile := testbefehl.pruefen_in_unterordnern(self.files):
+            return " && ".join(teile)
         if any(p.endswith(".py") for p in self.files):
             return 'python -m compileall -q -x "(venv|node_modules|\\.git)" .'
         return None

@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, angebot, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, notizen, ollama_tuning, plugins, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, updater, wach, warteschlange, web, website, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, angebot, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, notizen, ollama_tuning, plugins, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, testbefehl, updater, wach, warteschlange, web, website, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, SUMMARY_MARK, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -446,6 +446,7 @@ class App:
                 "files": len(self.project.files), "indexed": self.project.indexed,
                 "index_ms": round(self.project.last_index_ms), "indexing": self.indexing,
                 "test_command": self.project.detect_test_command() if self.project.indexed else None,
+                "test_eigen": bool(testbefehl.eigener(self.project.root)),
                 "git": git_info(self.project.root) if self.project.indexed else None,
                 "website": None if is_free_dir(self.project.root) or not self.project.indexed else website.offen(self.project.root, git_info(self.project.root)),
                 "git_karte": None if is_free_dir(self.project.root) else git_karte(self.project.root),
@@ -2815,6 +2816,11 @@ def make_handler(app: App):
                     root = app.rules_root()
                     return self._json({"ok": True, "text": hooks.read(root) or sprache.t(hooks.TEMPLATE), "path": hooks.REL_PATH,
                                        **hook_ereignisse.fuer_oberflaeche(root)})
+                elif p == "/api/project/testbefehl":
+                    root = app.rules_root()
+                    return self._json({"ok": True, "eigen": testbefehl.eigener(root), "erkannt": app.project.detect_test_command(erkannt=True) or ""})
+                elif p == "/api/project/testbefehl/save":
+                    testbefehl.festlegen(app.rules_root(), str(b.get("befehl", "")))
                 elif p == "/api/project/hooks/save":
                     root = app.rules_root()
                     neu = {rel: hook_ereignisse.pruefen(b[k], rel) for k, rel in

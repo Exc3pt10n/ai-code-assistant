@@ -16,13 +16,14 @@ def test_reads_agents_and_claude_md(tmp_path):
 
 def test_size_limit_and_order_with_own_rules(tmp_path):
     (tmp_path / "AGENTS.md").write_text("\n".join(f"Zeile {i} " + "x" * 80 for i in range(200)), encoding="utf-8")
-    (tmp_path / "CLAUDE.md").write_text("kommt nicht mehr rein\n", encoding="utf-8")
+    (tmp_path / "CLAUDE.md").write_text("Vor jedem Pull-Request: Prüfung X\n", encoding="utf-8")
     projektregeln.write(tmp_path, projektregeln.TEMPLATE + "- Keine neuen Abhängigkeiten\n")
     block = projektregeln.prompt_block(tmp_path)
     assert block.index("Keine neuen Abhängigkeiten") < block.index("--- AGENTS.md ---")
-    assert "[… gekürzt]" in block and "kommt nicht mehr rein" not in block
+    # Die lange Datei darf die kurze nicht verdrängen (gesehen 30.12.2026 bei crewzee)
+    assert "Vor jedem Pull-Request: Prüfung X" in block
     f = projektregeln.other_files(tmp_path)
-    assert f[0]["cut"] and sum(len(x["text"]) for x in f) <= projektregeln.MAX_OTHER_CHARS
+    assert f[0]["cut"] and not f[1]["cut"] and sum(len(x["text"]) for x in f) <= projektregeln.MAX_OTHER_CHARS
 
 
 def test_change_to_agents_md_rebuilds_prompt(tmp_path):
@@ -36,3 +37,20 @@ def test_change_to_agents_md_rebuilds_prompt(tmp_path):
     os.utime(f, (time.time() + 5, time.time() + 5))
     ag.run_turn("Und noch einmal?")
     assert "Antworte immer auf Englisch." in ag.backend.seen[1][0][0]["content"]
+
+
+def test_cut_file_says_what_is_missing_and_where(tmp_path):
+    zeilen = ["# Aufbau"] + [f"Zeile {i} " + "x" * 80 for i in range(100)] + ["## Releases", "Nie ohne Bericht."]
+    (tmp_path / "AGENTS.md").write_text("\n".join(zeilen), encoding="utf-8")
+    f = projektregeln.other_files(tmp_path)[0]
+    ab = f["text"].count("\n") + 2
+    assert zeilen[ab - 1] not in f["text"] and zeilen[ab - 2] in f["text"]
+    assert f"lines {ab}-{len(zeilen)} of AGENTS.md" in f["rest"] and "Releases" in f["rest"] and "read_file" in f["rest"]
+    assert f["rest"] in projektregeln.prompt_block(tmp_path)
+
+
+def test_long_rules_fit_completely_with_big_memory(tmp_path):
+    (tmp_path / "AGENTS.md").write_text("x" * 99 + "\n" + ("y" * 99 + "\n") * 259, encoding="utf-8")
+    (tmp_path / "CLAUDE.md").write_text("kurz\n", encoding="utf-8")
+    assert not any(f["cut"] for f in projektregeln.other_files(tmp_path, 147456))
+    assert projektregeln.platz(8192) == projektregeln.MAX_OTHER_CHARS and projektregeln.platz(10**6) == projektregeln.MAX_OTHER_BIG

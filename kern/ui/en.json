@@ -1288,7 +1288,6 @@
  "Wartet auf deine Freigabe": "Waiting for your approval",
  "Liest auch {0}": "Also reads {0}",
  "{0}</code> ({1} Zeichen{2})": "{0}</code> ({1} characters{2})",
- "zu lang – nur der Anfang geht ans Modell": "too long – only the beginning goes to the model",
  "geht vollständig ans Modell": "goes to the model in full",
  "Notizen": "Notes",
  "Freigaben": "Approvals",
@@ -2123,5 +2122,18 @@
  "Beschreibung ändern": "Change description",
  "<code>{0}</code> aus dem Linux ins Projekt übernehmen?": "Copy <code>{0}</code> from the Linux into the project?",
  "AI Code Assistant möchte <code>{0}</code> ändern": "AI Code Assistant wants to change <code>{0}</code>",
- "Die Datei hat ein Programm im Linux zum Testen erzeugt.": "A program in the Linux for testing created this file."
+ "Die Datei hat ein Programm im Linux zum Testen erzeugt.": "A program in the Linux for testing created this file.",
+ "zu lang – der Anfang geht ans Modell, den Rest liest es bei Bedarf nach": "too long – the beginning goes to the model, it looks up the rest when needed",
+ "Labels von {0} #{1} setzen?": "Set the labels of {0} #{1}?",
+ "Labels setzen": "Set labels",
+ "AI Code Assistant erkennt den Testbefehl wieder selbst.": "AI Code Assistant detects the test command itself again.",
+ "Kommt dazu: {0}": "Will be added: {0}",
+ "Wird entfernt: {0}": "Will be removed: {0}",
+ "Leer lassen: Dann gilt der erkannte Befehl <code>{0}</code>.": "Leave empty: the detected command <code>{0}</code> is used.",
+ "Leer lassen: Dann sucht AI Code Assistant selbst. Bisher ist kein Test erkannt.": "Leave empty: AI Code Assistant looks for tests itself. None have been detected so far.",
+ "Mit diesem Befehl prüft AI Code Assistant <b>{0}</b> nach jeder Änderung. Er startet im Projektordner, mehrere verbindest du mit <code>&amp;&amp;</code>. Er wird auf diesem PC gespeichert, nicht im Projekt.": "AI Code Assistant uses this command to check <b>{0}</b> after every change. It starts in the project folder; join several commands with <code>&amp;&amp;</code>. It is saved on this PC, not in the project.",
+ "Testbefehl": "Test command",
+ "Testbefehl gespeichert – gilt ab dem nächsten Auftrag.": "Test command saved – it applies from the next task on.",
+ "festgelegt, ändern": "set by you, change",
+ "festlegen": "set"
 }

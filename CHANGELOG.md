@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.52.0 – 30.12.2026
+
+**Neu**
+- **Tests in Unterordnern:** AICA findet jetzt auch Tests von Go, Rust, PHP und npm, die nicht im Hauptordner liegen, zum Beispiel mehrere Go-Module unter `backend/`. Bisher galten solche Projekte als Projekte ohne Tests. `go vet` prüft nach einer Änderung das richtige Modul.
+- **Testbefehl festlegen:** Unter „Umgebung“ › „Dateien, Tests, Regeln …“ legst du fest, womit AICA dein Projekt prüft. Der Befehl wird auf deinem PC gespeichert, nicht im Projekt.
+- **Labels auf GitHub:** AICA setzt und entfernt Labels an Issues und Pull-Requests, nach Rückfrage. Verlangen die Regeln deines Projekts ein Label, darf das Modell es für einen selbst geöffneten Pull-Request vorschlagen. Labels, die es im Repository nicht gibt, legt es nicht an.
+
+**Behoben**
+- **Lange Projektregeln:** Eine lange `AGENTS.md` verdrängte die kurze `CLAUDE.md` daneben vollständig. Jetzt gehen kurze Regeldateien immer ganz mit, bei großem Gedächtnis ist deutlich mehr Platz, und das Modell erfährt, was fehlt und wo es das nachliest.
+- **SQL-Prüfung:** Befehle für `psql` wie `\set`, PostgreSQL-Felder wie `ARRAY[name]` und Funktionen mit `SECURITY DEFINER` gelten nicht mehr als Syntaxfehler.
+
 ## 0.51.0 – 30.12.2026
 
 **Neu**

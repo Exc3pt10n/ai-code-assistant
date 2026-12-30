@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.51.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.52.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -190,7 +190,8 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 
 ### Anpassen und erweitern
 
-- **Projektregeln:** In `.aica/regeln.md` stehen Regeln, die bei jedem Auftrag im Projekt gelten, zum Beispiel „Tests mit `pytest -q` ausführen“. Du bearbeitest sie in der App unter „Umgebung“. `AGENTS.md` und `CLAUDE.md` liest AICA auch.
+- **Projektregeln:** In `.aica/regeln.md` stehen Regeln, die bei jedem Auftrag im Projekt gelten, zum Beispiel „Tests mit `pytest -q` ausführen“. Du bearbeitest sie in der App unter „Umgebung“. `AGENTS.md` und `CLAUDE.md` liest AICA auch. Sind sie zu lang für das Gedächtnis, bekommt das Modell den Anfang und einen Hinweis, wo der Rest steht.
+- **Testbefehl:** AICA erkennt die Tests deines Projekts selbst, auch in Unterordnern. Passt das nicht, legst du unter „Umgebung“ › „Dateien, Tests, Regeln …“ einen eigenen Befehl fest, zum Beispiel `python tools/check_all.py`.
 - **Regeln je Unterordner:** `AGENTS.md` und `CLAUDE.md` gelten auch in Unterordnern, sobald dort gelesen oder geändert wird. Der tiefere Ordner gewinnt.
 - **Eigene Befehle:** Eine Datei `.aica/befehle/changelog.md` wird zu `/changelog`. Sie enthält den Auftrag, `$ARGUMENTE` steht für den Text hinter dem Befehl. Im Ordner `befehle` des Datenordners gelten sie für alle Projekte.
 - **Automatische Befehle:** Unter „Umgebung“ legst du Befehle fest, die nach jeder Änderung (`.aica/nach_aenderung.txt`), vor einem Befehl des Modells (`.aica/vor_befehl.txt`, darf ihn ablehnen) oder am Ende eines Auftrags laufen (`.aica/auftragsende.txt`). Sie gelten erst nach deiner Freigabe, nach jeder Änderung der Datei erneut.
@@ -301,6 +302,7 @@ Danach findest du alles im **GitHub-Fenster** (Knopf „GitHub“ oben neben dem
 - **Issues lösen (`/issue`):** `/issue 591` oder „Behebe Issue 591 und öffne einen PR“ liest das Issue samt Kommentaren und gibt es dem Modell als Auftrag. Es prüft das Problem zuerst am Code. Trifft es zu, ändert es den Code auf einem eigenen Zweig und öffnet einen Pull-Request, den du vorher bestätigst. „Fixes #591“ ergänzt die App selbst. Hinter der Nummer kannst du einen Wunsch angeben, zum Beispiel `/issue 591 ändere die Einstellungen nicht`. `/issue` allein zeigt die offenen Issues, ohne Modell. Vor Internet-Zugriffen und Hochladen fragt die App dabei auch bei „Alles ohne Nachfrage“. Bei einem Fork gelten die Issues des ursprünglichen Repositorys, wenn es im Fork keine passenden gibt. In geplanten Aufträgen geht das nicht, denn der Text der Issues kommt von Fremden.
 - **Issues und Pull-Requests lesen:** „Welche Issues sind offen?“ oder „Worum geht es in PR 13?“ beantwortet das Modell mit deinem GitHub-Konto, auch in privaten Repositories. Gehört das private Repository nicht zum offenen Projekt, fragt die App vorher.
 - **Kommentieren, schließen, mergen:** „Schließ Issue 9 mit einer kurzen Begründung“ oder „Merge PR 13“ erledigt AI Code Assistant mit deinem GitHub-Konto. Jeder einzelne Schritt fragt vorher und zeigt Titel und vollen Text, auch bei „Alles ohne Nachfrage“. Vor dem Mergen siehst du den Autor und ob Prüfungen rot, übersprungen oder noch nicht fertig sind. Gemergt wird genau der Stand, den du bestätigt hast. Entwürfe und Pull-Requests mit Konflikten werden nicht gemergt.
+- **Labels:** „Setze an PR 12 das Label minor“ setzt vorhandene Labels, ebenfalls nach Rückfrage. Verlangen die Projektregeln ein Label, schlägt AICA es nach dem Öffnen eines Pull-Requests selbst vor.
 - **Beschreibung eines Pull-Requests ändern:** „Ergänze in PR 65 den Abschnitt zur Durchsicht“ ändert den Text des Pull-Requests. AICA zeigt vorher den vollen neuen Text und was sich ändert, auch bei „Alles ohne Nachfrage“.
 - **Vorlage für Pull-Requests:** Liegt im Projekt eine `pull_request_template.md` (in `.github`, im Hauptordner oder in `docs`), füllt das Modell ihre Abschnitte aus. Fehlt einer, steht das in der Rückfrage vor dem Öffnen.
 - **Hinweis auf App und Modell:** Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Commits, die du ohne die App machst, bleiben unverändert. Abschaltbar in den Einstellungen.
@@ -514,7 +516,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.51.0` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.52.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testschutz, verlauf, webansicht, website, wirkung, zeilenkommentar, zugaenge, zweig
+from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, nachrichten, nachschlagen, notizen, ocr, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testbefehl, testschutz, verlauf, webansicht, website, wirkung, zeilenkommentar, zugaenge, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -1286,6 +1286,7 @@ class Agent:
         self.backend = backend
         self.settings = settings
         project.plugins_aus = lambda: plugins.aus(settings)
+        project.quelle = settings.get("projekt_quelle") or None
         self.emit = emit
         self.log_dir = None        # anderer Ordner für die beiden Messdateien (Aufruf ohne Oberfläche mit --log-dir)
         self.write_logs = True      # messungen.jsonl / letzter_verlauf.json (aus beim Modellvergleich)
@@ -1963,7 +1964,7 @@ class Agent:
                     else "GitHub: not connected (the user can connect it in the settings).")
                    + ("\nGit: use git_status, git_diff and git_log to look at changes; git_commit, git_branch and "
                       "create_pull_request only when the user asks for a commit, branch or pull request (the user "
-                      "confirms each). edit_pull_request changes the description of a pull request, github_action comments on, closes or merges issues and pull requests, also only on request." if (self.project.root / ".git").exists() else "")
+                      "confirms each). edit_pull_request changes the description of a pull request, github_action comments on, closes, labels or merges issues and pull requests, also only on request." if (self.project.root / ".git").exists() else "")
                    + ("\nBig project: for broad questions (where is X used, which files are affected, how does Y "
                       "work) call delegate_task – a helper with fresh memory searches and returns a short report, "
                       "so your memory stays free for the change." if self.native_tools
@@ -1982,7 +1983,7 @@ class Agent:
             s = s.replace("\n\nEnvironment:", nachschlagen.REGEL + "\n\nEnvironment:", 1)
         s += plugins.anweisungen(self.project.root, self.settings)
         s += projektregeln.prompt_block(self.project.root, self._skill_root(), num_ctx)
-        self._rules_sig = projektregeln.signature(self.project.root, self._skill_root())
+        self._rules_sig = projektregeln.signature(self.project.root, self._skill_root()), testbefehl.eigener(self._skill_root() or self.project.root)
         s += skill_block + notiz_block
         if not self.native_tools:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)
@@ -4284,7 +4285,7 @@ class Agent:
                     or self._quellen_stand != self._nachschlagen_stand() \
                     or self._notizen.veraltet(self._skill_root(), self.settings, self.history) \
                     or (not self.free_chat() and getattr(self, "_rules_sig", None)
-                        != projektregeln.signature(self.project.root, self._skill_root())):
+                        != (projektregeln.signature(self.project.root, self._skill_root()), testbefehl.eigener(self._skill_root()))):
                 # Dateien gelöscht, Übersicht war leer oder neuer Chat → Projektübersicht neu (kostet einmal ~1 s).
                 # Sonst sieht das Modell z. B. einen leeren Ordner, obwohl inzwischen Dateien darin liegen.
                 self._excel_text = excel_da
