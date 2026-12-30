@@ -61,8 +61,35 @@ def _json(text: str) -> dict:
     return d if isinstance(d, dict) else {}
 
 
+def _yarn_pnpm(ordner: Path, name: str) -> tuple[set[str], list[str]]:
+    """Wie _npm_orte, aus yarn.lock (alte und neue Schreibweise) und pnpm-lock.yaml."""
+    da, wer = set(), []
+    n = re.escape(name)
+    for block in re.split(r"\n(?=\S)", _lesen(ordner / "yarn.lock").replace("\r\n", "\n")):
+        kopf, _, rest = block.partition("\n")
+        wem = re.match(r'"?((?:@[^"@/\s]+/)?[^"@\s]+)@', kopf)
+        v = re.search(r'(?m)^  version:? "?([^"\s]+)', rest)
+        if not wem or not v or v[1].startswith("0.0.0-use.local"):
+            continue
+        if wem[1] == name:
+            da.add(v[1])
+        elif b := re.search(rf'(?m)^    "?{n}"?:? "?(?:npm:)?([^"\n]+)', rest):
+            wer.append(f"{wem[1]}@{v[1]} needs {b[1]}")
+    text = _lesen(ordner / "pnpm-lock.yaml")
+    da |= set(re.findall(rf"(?m)^  ['\"]?/?{n}[@/](\d[\w.+-]*)[^:\n]*:", text))
+    wem = ""
+    for zeile in text.splitlines() if da else ():
+        if m := re.match(r"  ['\"]?/?((?:@[^@/\s]+/)?[^@/\s'\"]+)[@/](\d[\w.+-]*)[^:]*:", zeile):
+            wem = f"{m[1]}@{m[2]}"
+        elif re.match(r"\S", zeile):
+            wem = ""
+        elif wem and (m := re.match(rf"      ['\"]?{n}['\"]?: ['\"]?([^\s'\"(]+)", zeile)):
+            wer.append(f"{wem} needs {m[1]}")
+    return da, wer
+
+
 def _npm_orte(ordner: Path, name: str) -> tuple[set[str], list[str]]:
-    """(installierte Fassungen, wer das Paket verlangt) aus package-lock.json oder bun.lock."""
+    """(installierte Fassungen, wer das Paket verlangt) aus package-lock.json, bun.lock, yarn.lock oder pnpm-lock.yaml."""
     da, wer = set(), []
     pakete = _json(_lesen(ordner / "package-lock.json")).get("packages") or {}
     for ort, p in pakete.items():
@@ -79,6 +106,8 @@ def _npm_orte(ordner: Path, name: str) -> tuple[set[str], list[str]]:
                 da.add(m[2])
             elif bereich := re.search(rf'"{re.escape(name)}": "([^"]+)"', m[3]):
                 wer.append(f"{m[1]}@{m[2]} needs {bereich[1]}")
+    if not pakete and not da:
+        da, wer = _yarn_pnpm(ordner, name)
     pkg = _json(_lesen(ordner / "package.json"))
     for feld in ("dependencies", "devDependencies", "optionalDependencies", "overrides", "resolutions"):
         if isinstance(pkg.get(feld), dict) and name in pkg[feld]:
@@ -86,24 +115,101 @@ def _npm_orte(ordner: Path, name: str) -> tuple[set[str], list[str]]:
     return da - {""}, wer
 
 
+def _pypi_orte(datei: str, text: str, name: str) -> tuple[set[str], list[str]]:
+    """(feste Fassungen, wer das Paket verlangt) aus einer Datei eines Python-Projekts."""
+    da, wer = set(), []
+    muster = re.sub(r"[-_.]+", "[-_.]+", name)
+    if datei.endswith("Pipfile.lock"):
+        d = _json(text)
+        for feld in ("default", "develop"):
+            for k, p in (d.get(feld) or {}).items():
+                if re.fullmatch(muster, k, re.I) and isinstance(p, dict) and p.get("version"):
+                    da.add(str(p["version"]).lstrip("="))
+        return da, [f"{datei}: {', '.join(sorted(da))}"] if da else []
+    if datei.endswith(".lock"):                             # poetry.lock, uv.lock, pdm.lock
+        for block in re.split(r"(?m)^\[\[package\]\]\s*$", text)[1:]:
+            wem, v = re.search(r'(?m)^name = "([^"]+)"', block), re.search(r'(?m)^version = "([^"]+)"', block)
+            if not wem or not v:
+                continue
+            if re.fullmatch(muster, wem[1], re.I):
+                da.add(v[1])
+            elif re.search(rf'(?im)^"?{muster}"? = |^\s*\{{ name = "{muster}"|^\s*"{muster}(?![\w.-])[^"\n]*",?$', block):
+                wer.append(f"{wem[1]}@{v[1]} needs it")
+        if da:
+            wer.insert(0, f"{datei}: {', '.join(sorted(da))}")
+        return da, wer
+    for feld, angabe in _toml_angaben(text) if datei.endswith(".toml") else [("", z.partition(" #")[0]) for z in text.splitlines()]:
+        m = re.match(rf"\s*{muster}(?![\w.-])\s*(?:\[[^\]]*\])?\s*\(?([^;@)\\]*)", angabe, re.I)
+        if not m:
+            continue
+        bereich = m[1].partition(" --")[0].strip()
+        if fest := re.fullmatch(r"={2,3}\s*([\w.+!-]+)", bereich):
+            da.add(fest[1])
+        wer.append(f"{datei}{feld and f' ({feld})'}: {bereich or 'any version'}")
+    return da, wer
+
+
+def _toml_angaben(text: str) -> list[tuple[str, str]]:
+    """(Bereich, Angabe wie in requirements.txt) aus pyproject.toml."""
+    try:
+        import tomllib
+        d = tomllib.loads(text)
+    except (ImportError, ValueError):                       # Python 3.10 oder gerade kaputt: nur, was sicher eine Angabe ist
+        return [("", x) for x in re.findall(r"[\"']([A-Za-z0-9][\w.-]*(?:\[[^\]]*\])?\s*[=<>!~]=?[^\"']*)[\"']", text)]
+    def teil(x, *weg):
+        for w in weg:
+            x = x.get(w) if isinstance(x, dict) else None
+        return x
+    listen = {"dependencies": teil(d, "project", "dependencies"), "build-system": teil(d, "build-system", "requires"),
+              "dev-dependencies": teil(d, "tool", "uv", "dev-dependencies"),
+              **(teil(d, "project", "optional-dependencies") or {}), **(d.get("dependency-groups") or {})}
+    out = [(f, x) for f, liste in listen.items() if isinstance(liste, list) for x in liste if isinstance(x, str)]
+    poetry = teil(d, "tool", "poetry") or {}
+    tafeln = {"dependencies": poetry.get("dependencies"), "dev-dependencies": poetry.get("dev-dependencies"),
+              **{g: teil(t, "dependencies") for g, t in (poetry.get("group") or {}).items()}}
+    for f, tafel in tafeln.items():
+        for name, v in (tafel or {}).items():
+            v = v.get("version", "") if isinstance(v, dict) else v
+            out.append((f, f"{name} {v}" if isinstance(v, str) else name))
+    return out
+
+
+def _nuget_orte(text: str, name: str) -> set[str]:
+    """Fassungen aus einer Projektdatei, als Attribut oder als eigenes Element."""
+    out = set()
+    for m in re.finditer(r"(?is)<(package|PackageReference|PackageVersion)\s([^>]*?)(/?)>", re.sub(r"(?s)<!--.*?-->", "", text)):
+        wer = re.search(r'(?i)\b(?:id|Include|Update)\s*=\s*"([^"]+)"', m[2])
+        if not wer or wer[1].strip().lower() != name.lower():
+            continue
+        v = re.search(r'(?i)(?<!\w)Version\s*=\s*"([^"]+)"', m[2])
+        if not v and not m[3]:
+            innen = re.split(rf"(?i)</{m[1]}\s*>", m.string[m.end():], maxsplit=1)[0]
+            v = re.search(r"(?i)<Version>\s*([^<\s]+)\s*</Version>", innen)
+        if v:
+            out.add(v[1])
+    return out
+
+
 def installiert(root: Path, art: str, name: str, dateien=()) -> tuple[list[str], list[str]]:
     """(Fassungen in diesem Projekt, wer das Paket verlangt)."""
     root, da, wer = Path(root), set(), []
     if art == "npm":
-        ordner = {root} | {(root / d).parent for d in dateien if Path(d).name in ("package.json", "package-lock.json", "bun.lock")}
+        ordner = {root} | {(root / d).parent for d in dateien if Path(d).name in ("package.json", "package-lock.json", "bun.lock", "yarn.lock", "pnpm-lock.yaml")}
         for o in sorted(ordner)[:20]:
             a, b = _npm_orte(o, name)
             da |= a
             vorn = "" if o == root else f"{o.relative_to(root).as_posix()}: "
             wer += [vorn + x for x in b]
         return _sortiert(da), list(dict.fromkeys(wer))
-    muster = re.escape(name)
     for d in dateien:
         n = Path(d).name
         if art == "nuget" and (n == "packages.config" or n.endswith(("proj", "Directory.Packages.props"))):
-            treffer = re.findall(rf'(?i)<(?:package|PackageReference|PackageVersion)\s[^>]*(?:id|Include)="{muster}"[^>]*?\sversion="([^"]+)"', _lesen(root / d))
-        elif art == "pypi" and (re.fullmatch(r"requirements.*\.txt|.*\.lock|pyproject\.toml", n)):
-            treffer = re.findall(rf"(?im)^\W*{re.sub(r'[-_.]+', '[-_.]+', name)}(?:\[[^\]]*\])?\s*==\s*([\w.]+)", _lesen(root / d))
+            treffer = _nuget_orte(_lesen(root / d), name)
+        elif art == "pypi" and re.fullmatch(r"requirements.*\.(?:txt|in)|Pipfile\.lock|(?:poetry|uv|pdm)\.lock|pyproject\.toml", n):
+            fest, verlangt = _pypi_orte(d, _lesen(root / d), name)
+            da |= fest
+            wer += verlangt
+            continue
         elif art == "composer" and n == "composer.lock":
             lock = _json(_lesen(root / d))
             treffer = [str(p.get("version") or "").lstrip("v") for p in (lock.get("packages") or []) + (lock.get("packages-dev") or []) if p.get("name") == name]
@@ -229,7 +335,7 @@ def nachsehen(root: Path, dateien, art: str, name: str, version: str, erlaubt, s
     """(Text fürs Modell, Kurztext). erlaubt(url) → None oder der Grund, warum die Adresse nicht abgerufen werden darf."""
     da, wer = installiert(root, art, name, dateien)
     geprueft = [version] if version else da[:MAX_ORTE]
-    out = [f"{name} ({ARTEN[art][0]})", "In this project: " + (", ".join(da) if da else "not installed")]
+    out = [f"{name} ({ARTEN[art][0]})", "In this project: " + (", ".join(da) if da else "used, but no exact version is recorded" if wer else "not installed")]
     out += ["Required by:"] + [f"- {w}" for w in wer[:MAX_ORTE]] + ([f"- … and {len(wer) - MAX_ORTE} more"] if len(wer) > MAX_ORTE else []) if wer else []
     if nein := erlaubt(adresse(art, name)):
         return "\n".join([*out, nein]), sprache.t("nur im Projekt nachgesehen")

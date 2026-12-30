@@ -341,6 +341,12 @@ class Postfach:
         treffer += [m for m in [*hier, *fern] if ohne in titel(m)]
         return [m for i, m in enumerate(treffer) if m not in treffer[:i]]
 
+    @staticmethod
+    def _genannt(auftrag: str, hier: list[dict]) -> list[dict]:
+        """Unterhaltungen dieses Projekts, deren voller Titel im Auftrag hinter „Unterhaltung“ oder „Chat“ steht."""
+        return [m for m in hier if len(t := " ".join(str(m.get("title") or "").split())) > 2
+                and re.search(rf"(?i)\b(?:unterhaltung|chat|conversation)\s+[„“”\"'»«]?{re.escape(t)}(?!\w)", " ".join(auftrag.split()))]
+
     def ausfuehren(self, args, settings, ort: dict, ask, auftrag: str = "", geheim=lambda text: False):
         """`message_chat` ausführen. ort: {"project", "free"} dieser Unterhaltung; auftrag: was der Nutzer geschrieben hat."""
         from .tools import ToolResult
@@ -372,6 +378,8 @@ class Postfach:
                         sprache.t("Nicht gesendet: Der Text sieht nach Zugangsdaten aus"))
         erbeten = self.erbeten(auftrag, ort)
         treffer = self._suchen(name, hier, fern, projekte, auftrag)
+        if not treffer and erbeten:
+            treffer = self._genannt(auftrag, hier)         # das Modell hat den Namen erfunden, der Nutzer hat ihn geschrieben
         gefunden = bool(treffer)
         if not treffer and erbeten:
             treffer = [*hier, *fern]                       # nichts passt: Der Nutzer wählt selbst, statt nach Titeln zu suchen

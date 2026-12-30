@@ -2364,7 +2364,7 @@
  "Startet die Datenbanken zur Probe …": "Starting the databases as a trial …",
  "Die Datenbanken sind bereit.": "The databases are ready.",
  "Die Datenbanken sind gelöscht, das Linux bleibt.": "The databases have been deleted, the Linux stays.",
- "Große Sicherheitsprüfung für {0}: {1} Dateien, mindestens {2} Anfragen an {3}.": "Full security audit for {0}: {1} files, at least {2} requests to {3}.",
+ "Große Sicherheitsprüfung für {0} mit {3}. Dateien: {1}, Anfragen: mindestens {2}.": "Full security audit for {0} with {3}. Files: {1}, requests: at least {2}.",
  "Prüfung starten": "Start audit",
  "Der vorhandene Bericht `{0}` wird dabei ersetzt.": "The existing report `{0}` will be replaced.",
  "Datum: {0} · Durchgeführt von: AI Code Assistant (`/audit`, Modell {1})": "Date: {0} · Done by: AI Code Assistant (`/audit`, model {1})",

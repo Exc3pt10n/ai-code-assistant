@@ -33,7 +33,9 @@ _SIGNS = {
     "mysql": [r"`\w+`", r"\bauto_increment\b", r"\bengine\s*=", r"^\s*delimiter\b", r"\bunsigned\b",
               r"\blimit\s+\d+\s*,\s*\d+", r"\bifnull\s*\(", r"\bon\s+duplicate\s+key\b", r"\bcharset\s*="],
     "postgres": [r"\bserial\b", r"\bbigserial\b", r"::\s*\w+", r"\$\$", r"\breturning\b", r"\bilike\b",
-                 r"\bplpgsql\b", r"\bjsonb\b", r"\bon\s+conflict\b", r"\bgenerate_series\s*\("],
+                 r"\bplpgsql\b", r"\bjsonb\b", r"\bon\s+conflict\b", r"\bgenerate_series\s*\(",
+                 r"\btimestamptz\b", r"\brow\s+level\s+security\b", r"\bcreate\s+policy\b", r"\bgen_random_uuid\s*\(",
+                 r"\bcreate\s+extension\b", r"\bcreate\s+type\s+[\w.\"]+\s+as\s+enum\b"],
     "oracle": [r"\bvarchar2\b", r"\bnumber\s*\(", r"\bfrom\s+dual\b", r"\bnvl\s*\(", r"\brownum\b",
                r"^\s*/\s*$", r"\bsysdate\b", r"\bto_date\s*\(", r"\bexception\s+when\b", r"\bsequence\.\w*nextval"],
     "sqlite": [r"\bautoincrement\b", r"^\s*pragma\b", r"\binteger\s+primary\s+key\b", r"\bstrftime\s*\(",
@@ -47,6 +49,8 @@ def detect(text: str, name: str = "") -> str | None:
     low = name.lower()
     if low.endswith(HANA_EXT):
         return "hana"
+    if low.endswith(".sql") and re.search(r"(?:^|[\\/])supabase[\\/]", low):
+        return "postgres"                   # Supabase ist immer PostgreSQL
     scores = {d: sum(1 for r in rs if r.search(text or "")) for d, rs in _SIGN_RE.items()}
     best = max(scores, key=lambda d: scores[d])
     return best if scores[best] else None

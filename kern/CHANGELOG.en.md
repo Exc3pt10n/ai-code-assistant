@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.59.2 – December 30, 2026
+
+**Fixed**
+- **Looking up packages:** AICA reported packages as “not installed” although the project uses them. It now also reads `poetry.lock`, `uv.lock`, `Pipfile.lock`, `yarn.lock` and `pnpm-lock.yaml`, version ranges such as `flask>=2.0`, and versions on a separate line in .NET project files.
+- **SQL for Supabase:** AICA now always checks files in the `supabase` folder as PostgreSQL. Until now, some of them were treated as SQLite.
+- **Questions with a link or file name in the title:** the title now wraps like normal text. In narrow windows it broke into several columns.
+- **Message to another chat:** if the model gets the name of the chat wrong, the name from your task counts. Until now, you had to pick the chat again.
+- **Models that call tools in their own notation:** looking up packages is now recognised as well.
+
 ## 0.59.1 – December 30, 2026
 
 **Security**

@@ -5249,6 +5249,8 @@ def test_dotnet_build_check_reports_broken_callers(tmp_path):
 
 def test_sql_dialect_detection():
     from kern import sqldialekt as d
+    assert d.detect("ALTER TABLE a ADD COLUMN b text;", "supabase/migrations/1_a.sql") == "postgres"
+    assert d.detect("CREATE TABLE a (b timestamptz);\nALTER TABLE a ENABLE ROW LEVEL SECURITY;\nCREATE POLICY p ON a USING (true);") == "postgres"
     assert d.detect("CREATE PROCEDURE dbo.P @id INT AS\nBEGIN\n SET NOCOUNT ON;\n SELECT TOP 5 [Name] FROM dbo.K;\nEND\nGO\n") == "tsql"
     assert d.detect("CREATE TABLE `t` (id INT AUTO_INCREMENT) ENGINE=InnoDB;") == "mysql"
     assert d.detect("CREATE TABLE t (id SERIAL, d JSONB);") == "postgres"

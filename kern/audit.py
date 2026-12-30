@@ -129,7 +129,7 @@ class Audit(review.Pruefung):
     def _erlaubt(self, dateien: int, zeichen: int, rufe: int) -> bool:
         """Vor dem Start fragen: Bei großen Projekten sind das hunderte Aufrufe."""
         offen = max(0, rufe - sum(map(bool, self.antworten.values())))
-        text = sprache.t("Große Sicherheitsprüfung für {0}: {1} Dateien, mindestens {2} Anfragen an {3}.", self.fassung, dateien, offen, self.a.settings["model"])
+        text = sprache.t("Große Sicherheitsprüfung für {0} mit {3}. Dateien: {1}, Anfragen: mindestens {2}.", self.fassung, dateien, offen, self.a.settings["model"])
         if offen < rufe:
             text += " " + sprache.t("{0} sind vom letzten Mal schon beantwortet.", rufe - offen)
         preis = kosten.preis(self.a.settings["model"])

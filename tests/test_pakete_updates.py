@@ -301,3 +301,57 @@ def test_programs_from_the_project_are_not_started(tmp_path, monkeypatch):
     (p / "bin/node").chmod(0o755)
     monkeypatch.setenv("PATH", str(p / "bin"))
     assert fassungsvergleich.hinweis(p) == "" and not (tmp_path / "lief").exists()
+
+
+POETRY = ('[[package]]\nname = "requests"\nversion = "2.31.0"\ndescription = "HTTP"\nfiles = [\n    {file = "requests-2.31.0.tar.gz", hash = "sha256:x"},\n]\n\n'
+          '[package.dependencies]\ncertifi = ">=2017.4.17"\nurllib3 = ">=1.21.1,<3"\n\n[[package]]\nname = "urllib3"\nversion = "2.0.7"\n\n'
+          '[metadata]\nlock-version = "2.0"\n')
+UV = ('version = 1\n\n[[package]]\nname = "httpx"\nversion = "0.27.0"\nsource = { registry = "https://pypi.org/simple" }\ndependencies = [\n'
+      '    { name = "anyio" },\n    { name = "h11", marker = "python_version > \'3\'" },\n]\n\n[[package]]\nname = "anyio"\nversion = "4.4.0"\n')
+YARN = ('# yarn lockfile v1\n\n\n"@babel/core@^7.0.0", "@babel/core@^7.1.0":\n  version "7.24.0"\n  dependencies:\n    semver "^6.3.1"\n\n'
+        'semver@^6.3.1:\n  version "6.3.1"\n\nsemver@^7.0.0, semver@^7.5.0:\n  version "7.6.0"\n')
+BERRY = ('__metadata:\n  version: 8\n\n"@babel/core@npm:^7.0.0":\n  version: 7.24.0\n  dependencies:\n    semver: "npm:^6.3.1"\n  languageName: node\n\n'
+         '"semver@npm:^6.3.1":\n  version: 6.3.1\n  bin:\n    semver: bin/semver.js\n\n"app@workspace:.":\n  version: 0.0.0-use.local\n')
+PNPM = ("lockfileVersion: '9.0'\n\nimporters:\n  .:\n    dependencies:\n      semver:\n        specifier: ^6.3.1\n        version: 6.3.1\n\npackages:\n\n"
+        "  '@babel/core@7.24.0':\n    resolution: {integrity: x}\n\n  semver@6.3.1:\n    resolution: {integrity: x}\n\n  semver-diff@4.0.0:\n    resolution: {integrity: x}\n\n"
+        "snapshots:\n\n  '@babel/core@7.24.0(supports-color@8.1.1)':\n    dependencies:\n      semver: 6.3.1\n\n  semver@6.3.1: {}\n")
+
+
+@pytest.mark.parametrize("datei, inhalt, name, fassung, verlangt", [
+    ("poetry.lock", POETRY, "urllib3", ["2.0.7"], ["poetry.lock: 2.0.7", "requests@2.31.0 needs it"]),
+    ("poetry.lock", POETRY, "Requests", ["2.31.0"], ["poetry.lock: 2.31.0"]),
+    ("uv.lock", UV, "anyio", ["4.4.0"], ["uv.lock: 4.4.0", "httpx@0.27.0 needs it"]),
+    ("Pipfile.lock", {"_meta": {}, "default": {"requests": {"version": "==2.31.0"}}, "develop": {}}, "requests", ["2.31.0"], ["Pipfile.lock: 2.31.0"]),
+    ("requirements.txt", "# flask ist gut\nflask>=2.0,<4 ; python_version > '3'  # Web\nflask-login==1.0\n", "flask", [], ["requirements.txt: >=2.0,<4"]),
+    ("requirements-dev.txt", "uvicorn[standard]==0.30.1 --hash=sha256:x\n", "uvicorn", ["0.30.1"], ["requirements-dev.txt: ==0.30.1"]),
+    ("pyproject.toml", '[project]\nname = "flask"\nkeywords = ["flask"]\ndependencies = ["requests[socks]>=2.31"]\n', "flask", [], []),
+    ("pyproject.toml", '[project]\nname = "x"\ndependencies = ["requests[socks]>=2.31"]\n', "requests", [], ["pyproject.toml (dependencies): >=2.31"]),
+    ("pyproject.toml", '[tool.poetry.group.dev.dependencies]\npytest = {version = "^8.0", extras = ["x"]}\n', "pytest", [], ["pyproject.toml (dev): ^8.0"]),
+])
+def test_python_projects_with_a_lock_file_or_a_range(tmp_path, datei, inhalt, name, fassung, verlangt):
+    if datei == "pyproject.toml" and sys.version_info < (3, 11):
+        pytest.skip("tomllib gibt es ab Python 3.11")
+    lege(tmp_path, {datei: inhalt})
+    assert paketinfo.installiert(tmp_path, "pypi", name, [datei]) == (fassung, verlangt)
+
+
+@pytest.mark.parametrize("datei, inhalt, fassungen, verlangt", [
+    ("yarn.lock", YARN, ["6.3.1", "7.6.0"], ["@babel/core@7.24.0 needs ^6.3.1"]), ("yarn.lock", BERRY, ["6.3.1"], ["@babel/core@7.24.0 needs ^6.3.1"]),
+    ("pnpm-lock.yaml", PNPM, ["6.3.1"], ["@babel/core@7.24.0 needs 6.3.1"])])
+def test_yarn_and_pnpm(tmp_path, datei, inhalt, fassungen, verlangt):
+    lege(tmp_path, {datei: inhalt, "package.json": {"dependencies": {"semver": "^6.3.1"}}})
+    assert paketinfo.installiert(tmp_path, "npm", "semver", ["package.json", datei]) == (fassungen, ["package.json itself (dependencies): ^6.3.1", *verlangt])
+    assert paketinfo.installiert(tmp_path, "npm", "@babel/core", ["package.json", datei])[0] == ["7.24.0"]
+
+
+def test_nuget_version_as_element_or_first_attribute(tmp_path):
+    lege(tmp_path, {"a.csproj": '<Project><ItemGroup><PackageReference Include="Andere" />\n<PackageReference Include="Newtonsoft.Json">\n  <Version>12.0.1</Version>\n'
+                                '</PackageReference><PackageReference Version="1.2.3" Include="Serilog" /><!-- <PackageReference Include="Alt" Version="1.0" /> --></ItemGroup></Project>'})
+    da = {n: paketinfo.installiert(tmp_path, "nuget", n, ["a.csproj"])[0] for n in ("newtonsoft.json", "Serilog", "Andere", "Alt")}
+    assert da == {"newtonsoft.json": ["12.0.1"], "Serilog": ["1.2.3"], "Andere": [], "Alt": []}
+
+
+def test_a_range_is_not_reported_as_not_installed(tmp_path, netz):
+    lege(tmp_path, {"requirements.txt": "flask>=2.0\n"})
+    text, _ = paketinfo.nachsehen(tmp_path, ["requirements.txt"], "pypi", "flask", "", lambda url: "no")
+    assert "not installed" not in text and "no exact version is recorded" in text and "requirements.txt: >=2.0" in text

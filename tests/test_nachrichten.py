@@ -398,3 +398,13 @@ def test_unknown_chat_still_asks_the_user(app):
     chat(app, "ziel", "Login-Fehler")
     frage, = turn(app, "Schick der Unterhaltung Kasse diese Nachricht: hallo", antwort="ziel:0")
     assert not frage["gefunden"] and nachrichten.wartend("ziel")[0]["text"] == "hallo"
+
+
+def test_name_from_the_order_counts_when_the_model_invents_one(app):
+    """Gesehen mit qwen3.5:4b: Der Auftrag nannte die Unterhaltung, das Modell rief „@laden-Unterhaltung“."""
+    chat(app, "ziel", "Lagertexte")
+    chat(app, "andere", "Schick der Unterhaltung Lagertexte etwas")
+    assert not turn(app, "Fasse a.txt zusammen und schick der Unterhaltung „Lagertexte“ den Satz.", senden("@laden-Unterhaltung", "ein Satz"))
+    assert [n["text"] for n in nachrichten.wartend("ziel")] == ["ein Satz"]
+    [frage] = turn(app, "Fasse a.txt zusammen und schick der Unterhaltung Lager den Satz.", senden("@laden-Unterhaltung", "noch einer"))
+    assert not frage["gefunden"] and len(nachrichten.wartend("ziel")) == 1
