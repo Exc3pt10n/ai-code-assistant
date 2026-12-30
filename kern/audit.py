@@ -16,6 +16,7 @@ import time
 from . import fremdtext, gitchat, kosten, projekttexte, review, sprache
 from .backends import BackendError, ToolsUnsupported
 from .config import data_dir
+from .github import GitHubError
 
 ORDNER = "security/audits"
 VERSION = re.compile(r"v?\d+\.\d+\.\d+(?:-[\w.]+)?")
@@ -29,6 +30,10 @@ WORAUF = (review.LUECKEN + "; and business rules that can be bypassed: people ap
 STUFE = {"hoch": "HIGH", "mittel": "MEDIUM", "gering": "LOW"}
 _FUNKTION = re.compile(r"\bcreate\s+or\s+replace\s+(?:function|procedure)\s+([\w.\"]+)\s*\(", re.I)
 _EIGENE = ("umfang", "geschäftslogik", "technik", "findings")
+
+
+def _nicht_hochladen() -> str:
+    return sprache.t("Der Bericht beschreibt ungelöste Lücken. Lade ihn erst hoch, wenn sie behoben sind.")
 
 
 def _regeln(project, platz: int) -> str:
@@ -71,7 +76,7 @@ class Audit(review.Pruefung):
         self.sicherheit, self.worauf = True, WORAUF
         self.hoechstens = 0
         self.fassung = next(iter(VERSION.findall(self.args)), "")
-        self.commit, self.neu = "", 0
+        self.commit, self.neu, self.warnung = "", 0, ""
         self.antworten: dict[str, str] = {}
 
     # -- Antworten je Commit aufheben
@@ -133,12 +138,30 @@ class Audit(review.Pruefung):
                                     sprache.zahl(f"{zeichen / 3.2 / 1e6 * preis[0] * offen / max(1, rufe):.2f}"))
         if (self.a.project.root / self.ziel).exists():
             text += " " + sprache.t("Der vorhandene Bericht `{0}` wird dabei ersetzt.", self.ziel)
+        self.warnung = self._oeffentlich()
+        if self.warnung:
+            text += " " + self.warnung
         ja = sprache.t("Prüfung starten")
         a = self.a.toolbox.ask("question", {"questions": [{"question": text, "multi": False, "options": [
             {"label": ja, "description": sprache.t("Du kannst jederzeit anhalten. Dieselbe Prüfung macht später dort weiter.")},
             {"label": sprache.t("Nicht jetzt"), "description": ""}]}]})
         from .tools import parse_answers
         return (parse_answers(a, 1) or [""])[0] == ja
+
+    def _oeffentlich(self) -> str:
+        """Der Bericht nennt offene Lücken: Warnen, wenn ihn nach dem Hochladen jeder lesen könnte oder die App es nicht weiß."""
+        g = self.a.toolbox._github()
+        if not gitchat.git(self.a.project.root, "remote", check=False).strip():
+            return ""
+        try:
+            voll = g.repo_name(self.a.project.root)
+            info = g.repo_info(voll) if voll else None
+        except GitHubError:
+            info = None
+        if info and info["private"]:
+            return ""
+        return sprache.t("Das Repository ist öffentlich.") + " " + _nicht_hochladen() if info else \
+            sprache.t("Ob das Repository öffentlich ist, ließ sich nicht feststellen.") + " " + _nicht_hochladen()
 
     def laufen(self) -> str:
         self.ziel = f"{ORDNER}/{self.fassung}.md"
@@ -212,6 +235,8 @@ class Audit(review.Pruefung):
             t.append(sprache.t("Fehler des Modells: {0}", "; ".join(dict.fromkeys(self.fehler))[:300]))
         t += [f"{i}. **{sprache.t(f.schwere)}** · `{f.pfad}:{f.zeile}` – {f.problem}" for i, f in enumerate(schwer[:15], 1)]
         t.append(sprache.t("Der Bericht steht in `{0}`.", self.ziel) if geschrieben else sprache.t("Der Bericht wurde nicht gespeichert."))
+        if geschrieben and self.warnung:
+            t.append(f"**{self.warnung}**")
         t.append(sprache.t("Das Ergebnis steht dort auf „offen“. Auf „bestanden“ setzt es ein Mensch, wenn die Funde behoben und die Punkte unter „Nicht geprüft“ "
                            "erledigt sind. Ein Sprachmodell übersieht Lücken, eine Prüfung ohne Funde beweist keine Sicherheit."))
         return "\n\n".join(t)

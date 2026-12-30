@@ -25,7 +25,7 @@ def test_go_modules_in_subfolders(tmp_path):
 
 
 def test_phpunit_npm_and_cargo_in_subfolders(tmp_path, monkeypatch):
-    monkeypatch.setattr(testbefehl.shutil, "which", lambda n: None)
+    monkeypatch.setattr(testbefehl, "finde", lambda n, root: None)
     p = _mkproj(tmp_path / "p", {"mein plugin/phpunit.xml.dist": "<phpunit/>", "mein plugin/composer.json": "{}", "mein plugin/tests/ATest.php": "<?php\n",
                                  "ui/package.json": json.dumps({"scripts": {"test": "node --test"}}),
                                  "ui/teil/package.json": json.dumps({"scripts": {"test": "node --test"}}),
@@ -35,7 +35,7 @@ def test_phpunit_npm_and_cargo_in_subfolders(tmp_path, monkeypatch):
 
 def test_installed_phpunit_joins_the_tests_of_the_main_folder(tmp_path, monkeypatch):
     p = _mkproj(tmp_path / "p", {"package.json": "{}", "tests/a.test.js": "", "plugin/phpunit.xml.dist": "<phpunit/>", ".gitignore": "vendor/\n"})
-    monkeypatch.setattr(testbefehl.shutil, "which", lambda n: "/usr/bin/" + n)
+    monkeypatch.setattr(testbefehl, "finde", lambda n, root: "/usr/bin/" + n)
     assert p.detect_test_command() == "node --test"            # ohne PHPUnit stünde sonst „Testwerkzeug fehlt“ statt des Ergebnisses da
     (p.root / "plugin/vendor/bin").mkdir(parents=True)
     (p.root / "plugin/vendor/bin/phpunit").write_text("", encoding="utf-8")
@@ -113,3 +113,11 @@ def test_postgres_arrays_are_not_taken_for_sql_server():
     fn = "CREATE FUNCTION f(a uuid, b text default 'x')\nRETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path TO 'public' AS $$\n select true;\n$$;"
     assert sqldialekt.check(fn, "postgres")[1] == []
     assert sqldialekt.detect("SELECT [Name] FROM [dbo].[Kunde]") == "tsql"
+
+
+@pytest.mark.parametrize("name", ["x$(touch PWN)", "x`touch PWN`", 'x"; touch PWN; "', "x%PATH%"])
+def test_folder_names_never_become_commands(tmp_path, name):
+    from kern import testbefehl
+    files = [f"{o}/{d}" for o in (name, "gut teil") for d in ("go.mod", "a_test.go", "Cargo.toml", "phpunit.xml")]
+    befehle = testbefehl.tests_in_unterordnern(tmp_path, files, lambda o: True) + testbefehl.pruefen_in_unterordnern(files)
+    assert len(befehle) == 5 and not any("PWN" in b or "%" in b for b in befehle) and 'go vet -C "gut teil" ./...' in befehle

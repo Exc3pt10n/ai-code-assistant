@@ -13,6 +13,7 @@ from .github import GitHubError
 NAME = "updates"
 BOTS = {"dependabot[bot]", "renovate[bot]"}
 MAX_PRS = 25
+MAX_COMMITS = 250                                    # mehr nennt GitHub nicht: Dann ist nicht alles zu sehen
 _VON_BIS = re.compile(r"(?i)\bfrom v?(\d[\w.+-]*) to v?(\d[\w.+-]*)")
 
 
@@ -35,8 +36,14 @@ def offene(g, full: str) -> list[dict]:
 
 
 def nur_vom_bot(g, full: str, nr: int) -> bool:
-    """Stammt jeder Commit vom Bot? Hat jemand etwas dazugelegt, gehört der Pull-Request einzeln angesehen."""
-    return all((c.get("author") or {}).get("login") in BOTS for c in g._alle_seiten(f"/repos/{full}/pulls/{nr}/commits"))
+    """Stammt jeder Commit nachweislich vom Bot? Hat jemand etwas dazugelegt, gehört der Pull-Request einzeln angesehen.
+    Der Autor allein beweist nichts: GitHub liest ihn aus der E-Mail-Adresse im Commit, und die kann jeder eintragen. Darum zählt nur eine
+    gültige Unterschrift des Bots oder von GitHub selbst (web-flow), nicht die eines anderen."""
+    def echt(c: dict) -> bool:
+        return ((c.get("author") or {}).get("login") in BOTS and (c.get("committer") or {}).get("login") in BOTS | {"web-flow"}
+                and ((c.get("commit") or {}).get("verification") or {}).get("verified") is True)
+    commits = g._alle_seiten(f"/repos/{full}/pulls/{nr}/commits")
+    return 0 < len(commits) < MAX_COMMITS and all(map(echt, commits))
 
 
 def lage(s: dict, bot: bool) -> tuple[str, str]:
@@ -56,7 +63,7 @@ def lage(s: dict, bot: bool) -> tuple[str, str]:
     if not s["gruen"]:
         return "nein", sprache.t("keine grüne Prüfung")
     if not bot:
-        return "nein", sprache.t("enthält Commits, die nicht vom Bot sind")
+        return "nein", sprache.t("enthält Commits, die nicht nachweislich vom Bot sind")
     if s["gesperrt"]:
         return "nein", sprache.t("GitHub sperrt das Mergen")
     return "bereit", sprache.t("Prüfungen grün")

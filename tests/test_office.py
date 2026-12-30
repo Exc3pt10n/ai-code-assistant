@@ -104,6 +104,21 @@ def test_always_asks_and_works_on_a_copy(kasten, monkeypatch):
     assert not kasten.run("run_macro", a).ok and len(laeufe) == 1
 
 
+def test_downloaded_workbooks_stay_blocked(kasten, monkeypatch):
+    """Office sperrt Makros in Dateien mit dieser Markierung. In der Kopie fehlt sie, darum lehnt die App vorher ab."""
+    laeufe = []
+    monkeypatch.setattr(office, "lauf", lambda *a: laeufe.append(a) or {"ergebnisse": [], "meldungen": [], "abbruch": "", "schritt": "ende"})
+    a = {"macros": ["modA.Los"], "workbook": "Mappe.xlsm"}
+    marke = Path(f"{kasten.project.root / 'Mappe.xlsm'}:Zone.Identifier")       # unter Windows ein Datenstrom der Datei selbst
+    for text in ("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.org/x\r\n", "[ZoneTransfer]\nZoneId=4\n", "?"):
+        marke.write_text(text, encoding="utf-8", newline="")
+        r = kasten.run("run_macro", a)
+        assert not r.ok and "downloaded from the internet" in r.text and not laeufe and kasten.fragen == []
+    marke.write_text("[ZoneTransfer]\nZoneId=1\n", encoding="utf-8")            # eigenes Netz
+    kasten.run("run_macro", a)
+    assert len(laeufe) == 1
+
+
 def test_bad_files_are_refused_before_asking(kasten):
     for a in ({"macros": ["A"], "workbook": "src/modA.bas"}, {"macros": ["A"], "modules": ["Mappe.xlsm"]}, {"macros": []},
               {"macros": ["A"], "workbook": "../fremd.xlsm"}):

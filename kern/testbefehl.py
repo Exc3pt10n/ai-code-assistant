@@ -11,12 +11,13 @@ from __future__ import annotations
 import json
 import os
 import posixpath
-import shutil
+import re
 import threading
 from pathlib import Path
 
 from . import sprache
 from .config import data_dir, privat_schreiben
+from .programmpfad import finde
 
 MAX_ZEICHEN = 500
 MAX_TEILE = 12                 # so viele Unterordner kommen höchstens in einen Befehl
@@ -72,10 +73,14 @@ def festlegen(root, befehl: str) -> str:
 _BEISPIEL = {"example", "examples", "beispiel", "beispiele", "testdata", "fixtures", "third_party", "vendor", "node_modules"}
 
 
+# Das wertet die Konsole auch in Anführungszeichen aus. Ordner mit solchen Zeichen im Namen kommen in keinen Befehl
+UNSICHER = re.compile(r"[\"$`%\\\x00-\x1f\x7f]")
+
+
 def _ordner(files, *namen: str) -> list[str]:
-    """Unterordner, in denen eine dieser Dateien liegt; ohne Beispiele und fremden Code."""
+    """Unterordner, in denen eine dieser Dateien liegt; ohne Beispiele, fremden Code und Namen, die im Befehl etwas auslösen könnten."""
     out = {posixpath.dirname(p) for p in files if posixpath.basename(p) in namen}
-    return sorted(o for o in out if o and not _BEISPIEL & set(o.lower().split("/")))
+    return sorted(o for o in out if o and not UNSICHER.search(o) and not _BEISPIEL & set(o.lower().split("/")))
 
 
 def _aussen(ordner: list[str]) -> list[str]:
@@ -103,7 +108,7 @@ def _php(root: Path, files, vorhanden: bool) -> list[str]:
     for o in _aussen(_ordner(files, "phpunit.xml", "phpunit.xml.dist")):
         cfg = next(n for n in ("phpunit.xml", "phpunit.xml.dist") if f"{o}/{n}" in files)
         bin_ = root / o / "vendor" / "bin" / "phpunit"
-        if bin_.is_file() and shutil.which("php"):
+        if bin_.is_file() and finde("php", root):
             # über php gestartet läuft es unter Windows und Linux gleich
             ziel = root / o / "vendor" / "phpunit" / "phpunit" / "phpunit"
             pfad = f"{o}/vendor/phpunit/phpunit/phpunit" if ziel.is_file() else f"{o}/vendor/bin/phpunit"
@@ -129,7 +134,7 @@ def tests_in_unterordnern(root: Path, files, rust_tests, zusaetzlich: bool = Fal
     """Befehle für Teile eines Projekts, die ihre Tests im Unterordner haben. rust_tests(ordner): gibt es dort Rust-Tests?
     zusaetzlich: Der Hauptordner hat schon Tests. Dann zählen nur Sprachen, deren Werkzeug da ist, sonst stünde statt des
     Ergebnisses „Testwerkzeug fehlt“ da. npm bleibt dann weg: `npm test` im Hauptordner startet die Teile meist selbst."""
-    da = (lambda n: bool(shutil.which(n))) if zusaetzlich else (lambda n: True)
+    da = (lambda n: bool(finde(n, root))) if zusaetzlich else (lambda n: True)
     out: list[str] = []
     if "go.mod" not in files and da("go"):
         module = _go(files)

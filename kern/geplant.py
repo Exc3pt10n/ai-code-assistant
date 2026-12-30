@@ -763,7 +763,7 @@ class Geplant:
                     if self._halt.is_set():
                         lauf.stoppen()
                     if job.get("anhang"):                  # /rollout: die Änderung als Daten, nicht im Auftragstext
-                        lauf.agent.history.append({"role": "user", "content": job["anhang"]})
+                        lauf.agent.history.append({"role": "user", "content": lauf.agent._fremd(job["anhang"])})
                     if vorher:
                         lauf.agent.history.append({"role": "user", "content": self._hinweis(vorher[-1])})
                     res = lauf.ausfuehren(job["text"], zeit)

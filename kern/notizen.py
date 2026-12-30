@@ -36,7 +36,7 @@ _lock = threading.RLock()
 
 # Werkzeuge, deren Ergebnis fremder Text ist (dazu alle MCP-Werkzeuge)
 FREMDE_WERKZEUGE = {"server_run", "web_search", "web_fetch", "open_repository", "db_query", "login_request", "website_pages", "website_read", "website_edit", "github_clone", "github_read", "github_issue", "github_action", "edit_pull_request", "package_info",
-                    "view_page", "read_excel", "check_excel"}
+                    "view_page", "read_excel", "check_excel", "run_macro"}
 # Davon: Nach diesen fragt die App auch bei „Alles ohne Nachfrage“ vor Internet und Hochladen, solange der Chat läuft. Suche und Seiten
 # aus dem Internet zählen nicht (Entscheidung Sebastian 28.12.2026: Internet läuft dort ohne Rückfrage).
 RUECKFRAGE_NACH = {"server_run", "login_request", "website_pages", "website_read", "website_edit", "github_read", "github_issue", "db_query"}
@@ -366,7 +366,7 @@ class ChatNotizen:
         cmd = str(args.get("command") or "") if isinstance(args, dict) else ""
         if name in FREMDE_WERKZEUGE | plugins.namen("fremd") or name.startswith("mcp__"):
             self._fremd = self._fremd or {"web_search": "Internet", "web_fetch": "Internet", "db_query": sprache.t("Datenbank"), "server_run": "Server",
-                                          "read_excel": "Excel", "check_excel": "Excel"}.get(
+                                          "read_excel": "Excel", "check_excel": "Excel", "run_macro": "Excel"}.get(
                 name, sprache.t("externes Werkzeug") if name.startswith("mcp__") else sprache.t("fremdes Projekt"))
         elif cmd and _FREMDER_BEFEHL.search(cmd):
             self._fremd = self._fremd or "Internet"

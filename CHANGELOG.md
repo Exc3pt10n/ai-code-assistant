@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.59.1 – 30.12.2026
+
+**Sicherheit**
+- **Neue Funktionen gehärtet:** Die Funktionen aus 0.48 bis 0.58 wurden auf Sicherheit geprüft und verbessert. Wer `/rollout`, `/updates` oder Makros in Excel nutzt, sollte aktualisieren.
+- **Änderung in mehrere Projekte (`/rollout`):** Als Auftrag gilt nur noch, was du selbst schreibst. Titel und Zweigname der Änderung bekommt das Modell als Daten. Die Frage nennt jetzt, wer die Änderung geschrieben hat und dass Befehle ohne Rückfrage laufen.
+- **Makros in Excel:** Arbeitsmappen, die Windows als heruntergeladen kennzeichnet, führt AICA nicht aus, bis du sie zulässt. Notizen, die das Modell nach einem Makro oder der Probe eines Add-ins anlegt, warten auf deine Zustimmung. Nach der Probe eines Add-ins fragt AICA im selben Chat auch wieder vor Internet und Hochladen.
+- **Updates der Bots (`/updates`):** Zur Auswahl stehen nur noch Pull-Requests, deren Commits nachweislich vom Bot stammen.
+- **Große Sicherheitsprüfung (`/audit`):** AICA warnt, wenn der Bericht mit ungelösten Lücken in einem öffentlichen Repository landen könnte.
+- **Programme und Ordner:** Prüfprogramme startet AICA nie aus dem Projektordner. Ordner mit Sonderzeichen wie `$` im Namen kommen nicht mehr in automatisch gebaute Test- und Prüfbefehle.
+
 ## 0.59.0 – 30.12.2026
 
 **Neu**

@@ -159,3 +159,13 @@ def test_tool_reviews_the_branch_against_main(gitproj, tmp_path):
 def test_names_from_other_tools_start_the_built_in_review():
     assert befehle.anderswo("/security-review main")["name"] == "security" and befehle.anderswo("/security-review main")["args"] == "main"
     assert befehle.anderswo("/code-review")["name"] == "review" and befehle.anderswo("/deploy") is None
+
+
+@pytest.mark.parametrize("info, wort", [({"private": False}, "ist öffentlich"), ({"private": True}, ""), (None, "nicht feststellen")])
+def test_warns_before_publishing_the_report(gitproj, tmp_path, monkeypatch, info, wort):
+    from kern import github
+    git(gitproj.root, "remote", "add", "origin", "https://github.com/n/r.git")
+    monkeypatch.setattr(github.GitHub, "repo_info", lambda self, voll: info)
+    text, _, fragen = lauf(gitproj, tmp_path, Modell("KEINE FUNDE"))
+    frage = fragen[0][1]["questions"][0]["question"]
+    assert ("Lade ihn erst hoch" in frage) == ("Lade ihn erst hoch" in text) == bool(wort) and wort in frage

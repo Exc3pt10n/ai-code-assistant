@@ -190,7 +190,7 @@ def test_app_compiles_after_a_change_instead_of_asking_for_a_self_test(tmp_path,
 
 def test_core_no_longer_reports_dotnet_build_as_done_when_it_never_compiled(tmp_path, monkeypatch):
     rufe = []
-    monkeypatch.setattr(lint.shutil, "which", lambda name: name)
+    monkeypatch.setattr(lint, "finde", lambda name, *_: name)
     monkeypatch.setattr(lint, "_run", lambda *a, **k: rufe.append(a) or "A.csproj(3,3): error MSB4019: Import fehlt\n")
     root = _projekt(tmp_path, {**GUT, "Alt/Alt.csproj": "<Project></Project>"})
     assert lint.lint_dotnet(root, {"Demo/ThisAddIn.cs": ("", ADDIN)}, True) is None and not rufe

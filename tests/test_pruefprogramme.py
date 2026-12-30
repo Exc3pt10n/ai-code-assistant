@@ -73,7 +73,7 @@ def test_osv_threshold_and_accepted(tmp_path):
 
 
 def test_missing_programs_do_not_stop_the_pull_request(tmp_path, monkeypatch):
-    monkeypatch.setattr(pp.shutil, "which", lambda n, *a, **k: None if n in pp.NAMEN else shutil.which(n, *a, **k))
+    monkeypatch.setattr(pp, "finde", lambda n, *a, **k: None)
     root = tmp_path / "p"
     (root / "deploy").mkdir(parents=True)
     (root / "deploy/a.sh").write_text("cd $1\n")
@@ -95,7 +95,7 @@ def test_findings_stop_it_once(tmp_path, monkeypatch):
     monkeypatch.setattr(pp, "shellcheck", lambda r, rel, t, stufe, ohne: [(1, "SC2164", "Use cd || exit")])
     monkeypatch.setattr(pp, "actionlint", lambda *a: [])
     monkeypatch.setattr(pp, "gitleaks", lambda *a: [("x.py", 3, "aws-access-token", "(commit abc)")])
-    monkeypatch.setattr(pp.shutil, "which", lambda n, *a, **k: n)
+    monkeypatch.setattr(pp, "finde", lambda n, *a, **k: n)
     tb = _box(root)
     befehle = []
     monkeypatch.setattr(tb, "t_run_command", lambda c, timeout=None: befehle.append(c) or ToolResult('{"results": []}', "ok"))

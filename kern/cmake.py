@@ -14,6 +14,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from .programmpfad import finde
+from .testbefehl import UNSICHER
+
 CODE = (".c", ".cc", ".cpp", ".cxx")
 KOPF = (".h", ".hh", ".hpp", ".hxx", ".inl")
 _TESTS = re.compile(r"^\s*(?:enable_testing\s*\(|add_test\s*\(|include\s*\(\s*CTest\s*\)|(?:gtest|catch|doctest)_discover_tests\s*\()", re.M | re.I)
@@ -69,6 +72,8 @@ def ordner(root: Path) -> tuple[Path, dict[str, str]] | None:
     """Eingerichteter Build-Ordner dieses Projekts: „build“, sonst der zuletzt benutzte."""
     passend = []
     for d in _build_ordner(root):
+        if UNSICHER.search(d.relative_to(root).as_posix()):
+            continue
         c = _cache(d)
         try:
             if os.path.samefile(c.get("CMAKE_HOME_DIRECTORY", ""), root):
@@ -137,7 +142,7 @@ def _befehle(root: Path) -> list[dict]:
         try:
             liste = json.loads((d / "compile_commands.json").read_text(encoding="utf-8", errors="replace"))
         except (OSError, ValueError):
-            if not (d / "build.ninja").is_file() or not (ninja := shutil.which("ninja")):
+            if not (d / "build.ninja").is_file() or not (ninja := finde("ninja", root)):
                 continue
             try:
                 r = subprocess.run([ninja, "-C", str(d), "-t", "compdb"], capture_output=True, text=True, encoding="utf-8",

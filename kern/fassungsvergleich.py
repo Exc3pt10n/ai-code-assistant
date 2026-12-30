@@ -6,11 +6,11 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 from . import ghpruefung
+from .programmpfad import finde
 
 NAMEN = {"node": "Node.js", "bun": "Bun", "php": "PHP", "python": "Python", "go": "Go"}
 _DATEIEN = {"node": (".nvmrc", ".node-version"), "bun": (".bun-version",), "php": (".php-version",), "python": (".python-version",), "go": ()}
@@ -49,9 +49,9 @@ def verlangt(root: Path) -> dict[str, list[str]]:
     return {n: list(dict.fromkeys(v)) for n, v in out.items() if v}
 
 
-def hier(name: str) -> str:
+def hier(name: str, root: Path) -> str:
     """Fassung auf diesem Rechner, „“ wenn das Programm fehlt. Je Programmdatei einmal gefragt."""
-    exe = shutil.which(name)
+    exe = finde(name, root)
     if not exe:
         return ""
     try:
@@ -77,7 +77,7 @@ def abweichungen(root: Path) -> list[tuple[str, str, str]]:
     """[(Programm, hier, auf GitHub)], nur wenn keine der Fassungen von GitHub hier läuft."""
     out = []
     for name, soll in verlangt(root).items():
-        if (ist := hier(name)) and not any(_gleich(name, s, ist) for s in soll):
+        if (ist := hier(name, root)) and not any(_gleich(name, s, ist) for s in soll):
             out.append((NAMEN[name], ist, ", ".join(soll[:5])))
     return out
 
