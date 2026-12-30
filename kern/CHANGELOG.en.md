@@ -13,6 +13,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Linux for testing forgot downloads:** Whatever a command with internet access put into `/tmp` was gone afterwards, and the model downloaded it again and again. Now it stays until the Linux ends. Programs that the install scripts of Bun, Deno and Rust put into the home folder are now found directly.
 - **Pull request was already open:** If AICA uploads to a branch that already has a pull request, it no longer reports it as newly opened.
 
+## 0.50.0 – December 30, 2026
+
+**New**
+- **Resizable sidebars:** Drag the edge of the sidebar on the left or the environment on the right. AICA remembers the width even after a restart, and a double-click on the edge restores the default. On the keyboard, use the arrow keys.
+
 ## 0.49.0 – December 30, 2026
 
 **New**

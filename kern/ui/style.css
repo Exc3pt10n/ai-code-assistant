@@ -279,7 +279,7 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .cmp-quality { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-top: 10px; }
 
 /* Seitenleiste */
-.sidebar { width: 272px; flex: none; display: flex; flex-direction: column; height: 100%; background: var(--panel);
+.sidebar { width: var(--sb-w, 272px); flex: 0 1 auto; min-width: 220px; display: flex; flex-direction: column; height: 100%; background: var(--panel);
   border-right: 1px solid var(--border); }
 body.sb-hidden .sidebar { display: none; }
 .sb-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 6px 14px; }
@@ -439,7 +439,7 @@ label.set-text { cursor: pointer; }
 :where(.w560) .set-row .set-ctl { justify-content: flex-start; }
 
 /* Umgebung (rechte Leiste) */
-.envpanel { width: 300px; flex: none; height: 100%; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); font-size: 13px; }
+.envpanel { width: var(--env-w, 300px); flex: 0 1 auto; min-width: 240px; height: 100%; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); font-size: 13px; }
 :where(.w1100) .envpanel { position: fixed; right: 0; top: 0; bottom: 0; z-index: 10; box-shadow: var(--shadow); }
 #envBtn.on { background: var(--accent-soft); color: var(--accent); }
 .env-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 4px 16px; font-size: 14px; }
@@ -456,7 +456,7 @@ label.set-text { cursor: pointer; }
 .env-help { color: var(--muted); font-size: 12px; margin-top: 4px; }
 .env-approvals { display: flex; flex-wrap: wrap; gap: 4px; }
 .env-approval { max-width: 100%; display: inline-flex; align-items: center; gap: 2px; background: var(--bg-2, rgba(127,127,127,.12)); border-radius: 6px; padding: 1px 2px 1px 6px; }
-.env-approval code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.env-approval code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .env-approval .icon-btn { flex: none; width: 20px; height: 20px; padding: 2px; }
 .env-approval .icon-btn svg { width: 12px; height: 12px; }
 .env-details { margin-top: 6px; } .env-details summary { cursor: pointer; color: var(--accent); }
@@ -1328,7 +1328,7 @@ button.env-klick:focus-visible { outline: 2px solid var(--accent); outline-offse
 @media (prefers-reduced-motion: reduce) { .env-chev { transition: none; } }
 
 /* Umgebung zweispaltig, wenn neben dem Chat genug Platz ist (Klasse setzt envLayout) */
-.envpanel.wide { width: 600px; display: flex; flex-direction: column; overflow: hidden; }
+.envpanel.wide { width: var(--env-w2, 600px); min-width: 480px; display: flex; flex-direction: column; overflow: hidden; }
 .envpanel.wide[hidden] { display: none; }
 .envpanel.wide .env-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
 .envpanel.wide .env-col { min-width: 0; overflow-y: auto; }
@@ -1533,3 +1533,23 @@ button.env-klick:focus-visible { outline: 2px solid var(--accent); outline-offse
 .uebergabe details[open] > summary > .chev { transform: none; }
 .uebergabe .md { margin-top: 8px; }
 .abschluss:empty { display: none; }
+
+/* Breite der Seitenleisten (leisten.js). Reicht der Platz nicht, geben die Leisten nach und nicht der Chat. */
+html:not(.w800) .workspace { min-width: 400px; }
+.griff { flex: none; position: relative; width: 0; height: 100%; z-index: 8; outline: none; }
+body.sb-hidden #sbGriff, body:not(.env-open) #envGriff { display: none; }
+/* Greifbar sind acht Pixel um die Kante, sichtbar ist nur eine Linie. Rechts liegen sie über der Leiste,
+   damit die Bildlaufleiste des Chats frei bleibt. */
+.griff::before { content: ""; position: absolute; top: 0; bottom: 0; left: -2px; width: 8px; cursor: col-resize; touch-action: none; }
+.griff { touch-action: none; }
+.griff::after { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 3px; background: var(--accent); opacity: 0; transition: opacity .15s; pointer-events: none; }
+.griff:hover::after { opacity: .5; transition-delay: .15s; }
+.griff.aktiv::after, .griff:focus-visible::after { opacity: 1; transition-delay: 0s; }
+body.zieht { cursor: col-resize; user-select: none; }
+body.zieht .workspace, body.zieht .sidebar, body.zieht .envpanel { pointer-events: none; }
+/* Als Überlagerung im schmalen Fenster */
+.w800 .sidebar, .w1100 .envpanel { max-width: calc(100% - 48px); }
+.w800 #sbGriff { position: fixed; top: 0; bottom: 0; left: min(var(--sb-w, 272px), calc(100% - 48px)); z-index: 11; }
+.w1100 #envGriff { position: fixed; top: 0; bottom: 0; right: min(var(--env-w, 300px), calc(100% - 48px)); z-index: 11; }
+@media (forced-colors: active) { .griff::after { background: Highlight; } }
+.sb-head .brand, .sb-new, .sb-link { white-space: nowrap; }
