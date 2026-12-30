@@ -916,7 +916,8 @@ IDLE_HINT = 3           # Q1: nach so vielen Schritten ohne Neues umlenken
 # Etwas ausführen oder nachfragen ist kein Lesen. Gesehen 27.12.2026: „Teste den Adapter in einer echten Instanz“, 42 Befehle
 # im Linux, dann „You have read 46 times without changing a file“.
 NACHSEHEN = {"read_file", "search", "find_symbol", "run_command", "run_in_linux", "view_page", "git_diff", "git_log", "git_status",
-             "read_excel", "check_excel", "db_schema", "db_query", "server_run", zugaenge.TOOL, "website_pages", "website_read"} | plugins.namen("testlauf")
+             "read_excel", "check_excel", "db_schema", "db_query", "server_run", zugaenge.TOOL, "website_pages", "website_read"} | plugins.namen("testlauf") | plugins.namen("fremd")
+ANSEHEN = {"view_page"} | {n for n in plugins.namen() if n.startswith("view_page")}      # öffnen eine Seite im Browser
 KEIN_LESEN = {"run_command", "run_in_linux", "server_run", "server_copy", "ask_user", "offer_file"} | PROGRAM_TOOLS | plugins.namen("testlauf")
 # Schreiben Dateien im Projekt
 DATEI_TOOLS = {"edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function",
@@ -4428,7 +4429,7 @@ class Agent:
             signatures: dict[str, int] = {}
             edits_done = repeats = streak = 0
             read_nudged = reads_again = 0
-            nudged = block_nudged = False
+            nudged = block_nudged = ansehen_nudged = False
             action_nudges = 0 if ACTION_WORDS.search(text) else 1
             wants_new = bool(CREATE_WORDS.search(text)) and not ist_issue
             if report_mode:
@@ -4883,6 +4884,21 @@ class Agent:
                         nudged = True
                         self.history.append({"role": "user", "content":
                                              "Please continue: call a tool or give the final answer."})
+                        continue
+                    if not ansehen_nudged and not loops and not self._last_round and not att_images and webansicht.soll_ansehen(text) \
+                            and not any(t["tool"] in ANSEHEN | {"ask_user"} for t in tool_stats) and not _asks_for_info(visible) \
+                            and (womit := [t["function"]["name"] for t in tool_specs(self.settings) + self._plugin_specs()
+                                           if t["function"]["name"] in ANSEHEN]):
+                        # Gesehen 29.12.2026: „Alles passt“ für drei Breiten, dabei war die letzte Ansicht älter als die letzte Änderung
+                        ansehen_nudged = True
+                        self.history.append({"role": "assistant", "content": visible})
+                        self.history.append({"role": "user", "content":
+                                             "[You have not opened the page in this task, but the user asked you to look at it now. An earlier view "
+                                             f"can be outdated. Open it with {' or '.join(womit)}, then answer from what you see. If that is not "
+                                             "possible, say that you did not look at it.]"})
+                        self.emit({"type": "text_end", "turn": tid})
+                        self.emit({"type": "notice", "turn": tid, "text":
+                                   sprache.t("Das Modell hat die Seite in diesem Auftrag noch nicht angesehen. Es holt das jetzt nach …")})
                         continue
                     target = None
                     red = last_test is not None and not last_test[0] and not altlasten_gesagt

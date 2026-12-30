@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.47.4 – 30.12.2026
+
+**Behoben**
+- **Webseiten ansehen:** Bittest du darum, eine Seite auf Handy, Tablet oder PC anzusehen, und das Modell antwortet, ohne sie zu öffnen, schickt AICA es einmal zurück. Bisher konnte es „alles passt“ melden und sich dabei auf eine ältere Ansicht stützen.
+- **Nachhaken:** Hat das Modell die Seite in mehreren Breiten angesehen und nichts zu beheben gefunden, fragt AICA nicht noch einmal nach.
+
 ## 0.47.3 – 29.12.2026
 
 **Behoben**

@@ -196,6 +196,51 @@ def test_all_pictures_reach_chat_and_model(tmp_path, breiten):
     assert len(letzte["images"]) == 3 and "(390 px wide)" in letzte["content"]
 
 
+ANSEHEN = "Sieh dir die Seite auf Handy, Tablet und PC an und sag mir, ob alles passt."
+
+
+def _ansehen(tmp_path, schritte, text=ANSEHEN):
+    root = tmp_path / "p"
+    root.mkdir()
+    _seite(root, "")
+    p = Project(str(root))
+    p.refresh()
+    b = SeeingBackend(schritte)
+    ag, ev = run_agent(p, tmp_path, b, text=text)
+    return b, ev, sum("have not opened the page" in str(m["content"]) for m in ag.history)
+
+
+def test_claim_without_opening_the_page_is_sent_back_once(tmp_path, breiten):
+    """Gesehen 29.12.2026 mit qwen3.5:4b: „Ja, alles passt“ für drei Breiten, ohne die Seite in diesem Auftrag zu öffnen."""
+    b, ev, erinnert = _ansehen(tmp_path, ["Ja, alles passt.", ("view_page_sizes", {"page": "index.html"}), "Am Handy ist sie zu breit.", "zu viel"])
+    assert b.script == ["zu viel"] and erinnert == 1 and breiten == [390, 820, 1280]
+
+
+def test_stubborn_claim_is_not_sent_back_again(tmp_path, breiten):
+    b, _, erinnert = _ansehen(tmp_path, ["Ja, alles passt.", "Ich habe sie nicht angesehen.", "zu viel"])
+    assert b.script == ["zu viel"] and erinnert == 1 and not breiten
+
+
+def test_no_reminder_after_a_look_or_without_the_request(tmp_path, breiten):
+    b, _, erinnert = _ansehen(tmp_path, [("view_page_sizes", {"page": "index.html"}), "Passt.", "zu viel"])
+    assert b.script == ["zu viel"] and not erinnert
+
+
+def test_look_with_the_plugin_counts_as_checked(tmp_path, breiten):
+    b, ev, _ = _ansehen(tmp_path, [("view_page_sizes", {"page": "index.html"}), "Nichts zu beheben, die Seite ist in Ordnung.", "zu viel"],
+                        "Behebe die Fehler in der Darstellung")
+    assert b.script == ["zu viel"] and not any(e["type"] == "notice" and "nachgesehen" in e["text"] for e in ev)
+
+
+@pytest.mark.parametrize("text, ja", [
+    (ANSEHEN, True), ("Bitte schau dir die Webseite im Browser an.", True), ("Look at the page on a phone and tell me if it fits.", True),
+    ("Fertig? Dann sieh dir die Startseite am PC an.", True),
+    ("Sieh dir index.html an.", False), ("Wie sieht die Seite auf dem Handy aus?", False), ("Sieh nicht auf die Seite am Handy.", False),
+    ("Ergänze eine Seite für Handy und PC.", False), ("Check the page count.", False), ("Schau dir das Projekt an. Die Seite ist fürs Handy.", False)])
+def test_what_asks_for_a_look(text, ja):
+    assert webansicht.soll_ansehen(text) == ja
+
+
 @pytest.mark.skipif(not webansicht.find_browser(), reason="kein Browser")
 def test_real_browser_finds_what_is_too_wide(tmp_path):
     (tmp_path / "a.html").write_text('<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>'
