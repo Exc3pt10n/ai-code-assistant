@@ -14,6 +14,7 @@ from . import plugins, sprache, sprachserver
 TOOLS = {
     "python": ("Python", "https://www.python.org/downloads/ (beim Installieren „Add to PATH“ ankreuzen)"),
     "node": ("Node.js", "winget install OpenJS.NodeJS.LTS"),
+    "bun": ("Bun", "winget install Oven-sh.Bun"),
     "dotnet": (".NET SDK", "winget install Microsoft.DotNet.SDK.10"),
     "php": ("PHP", "https://windows.php.net/download/ (Ordner mit php.exe zum Suchpfad hinzufügen)"),
     "java": ("Java (JDK)", "winget install EclipseAdoptium.Temurin.21.JDK"),
@@ -30,6 +31,7 @@ if os.name != "nt":
     TOOLS.update({
         "python": ("Python", "https://www.python.org/downloads/"),
         "node": ("Node.js", "https://nodejs.org/en/download"),
+        "bun": ("Bun", "https://bun.sh/docs/installation"),
         "dotnet": (".NET SDK", "https://learn.microsoft.com/dotnet/core/install/"),
         "php": ("PHP", "https://www.php.net/downloads"),
         "java": ("Java (JDK)", "https://adoptium.net/temurin/releases/"),

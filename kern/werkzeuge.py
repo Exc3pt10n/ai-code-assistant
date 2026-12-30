@@ -41,6 +41,8 @@ NODE_INDEX = "https://nodejs.org/dist/index.json"
 PHP_INDEX = "https://windows.php.net/downloads/releases/releases.json"
 PHP_BASE = "https://windows.php.net/downloads/releases/"
 GIT_RELEASE = "https://api.github.com/repos/git-for-windows/git/releases/latest"
+BUN = "1.4.5"
+BUN_REG = "https://registry.npmjs.org/@oven%2F{paket}/{v}"
 DOTNET_INDEX = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
 PYTHON_INDEX = "https://api.nuget.org/v3-flatcontainer/python/index.json"
 PYTHON_REG = "https://api.nuget.org/v3/registration5-semver1/python/{v}.json"
@@ -63,6 +65,7 @@ def _dirs(b: Path | None = None) -> dict[str, Path]:
     b = b or base()
     return {"node": b / "node" if WIN else b / "node" / "bin",
             "npm": b / "npm" if WIN else b / "npm" / "bin",
+            "bun": b / "bun" / "bin",
             "php": b / "php",
             "python": b / "python" / "tools",
             "python-scripts": b / "python" / "tools" / "Scripts",
@@ -138,6 +141,7 @@ COMPONENTS = [
     # id, Anzeige, ungefähre Größe in MB, nur Windows?
     ("node", "Node.js", 35, False),
     ("sprachserver", "Sprachserver (TypeScript, PHP, Python) und abaplint", 70, False),
+    ("bun", "Bun", 55, False),
     ("python", "Python", 60, True),
     ("php", "PHP", 32, True),
     ("git", "Git (MinGit)", 40, True),
@@ -151,17 +155,36 @@ def _have(cid: str) -> bool:
         return bool(_which("node") and _which("npm"))
     if cid == "sprachserver":
         return all(_which(b) for b in NPM_BINS)
+    if cid in ("bun", "php", "git", "dotnet", "csharp-ls"):
+        return bool(_which(cid))
     if cid == "python":
         return bool(real_python())
-    if cid == "php":
-        return bool(_which("php"))
-    if cid == "git":
-        return bool(_which("git"))
-    if cid == "dotnet":
-        return bool(_which("dotnet"))
-    if cid == "csharp-ls":
-        return bool(_which("csharp-ls"))
     return False
+
+
+# Fehlt eines dieser Programme, richtet es dieser Baustein ein
+PROGRAMME = {"node": "node", "npm": "node", "npx": "node", "bun": "bun", "bunx": "bun", "python": "python", "python3": "python",
+             "py": "python", "php": "php", "git": "git", "dotnet": "dotnet"}
+
+
+def baustein_zu(programm: str) -> dict | None:
+    """{id, label, mb} des Bausteins, der dieses Programm mitbringt; None, wenn die App es hier nicht laden kann."""
+    cid = PROGRAMME.get(programm.lower())
+    return next(({"id": c, "label": sprache.t(label), "mb": mb} for c, label, mb, win_only in COMPONENTS
+                 if c == cid and (WIN or not win_only)), None)
+
+
+def braucht_bun(root) -> bool:
+    """Arbeitet dieses Projekt mit Bun? Nur dann bietet die App es an."""
+    root = Path(root)
+    if any((root / n).exists() for n in ("bun.lock", "bun.lockb", "bunfig.toml")):
+        return True
+    try:
+        pkg = json.loads((root / "package.json").read_text(encoding="utf-8"))
+        return str(pkg.get("packageManager") or "").startswith("bun@") or any(
+            re.search(r"(?:^|[\s;&|])bunx?(?:\s|$)", str(s)) for s in (pkg.get("scripts") or {}).values())
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 # Bausteine für einzelne Sprachen: nur vorausgewählt, wenn das geöffnete Projekt solche Dateien hat
@@ -184,7 +207,9 @@ def plan(files=(), root=None, plugins_aus=frozenset()) -> list[dict]:
         if win_only and not WIN:
             continue
         have = _have(cid)
-        path = {"python": "python", "node": "node", "sprachserver": "typescript-language-server", "php": "php", "git": "git",
+        if cid == "bun" and not have and not (root is not None and braucht_bun(root)):
+            continue
+        path = {"bun": "bun", "python": "python", "node": "node", "sprachserver": "typescript-language-server", "php": "php", "git": "git",
                 "dotnet": "dotnet", "csharp-ls": "csharp-ls"}.get(cid)
         out.append({"id": cid, "label": label, "mb": mb, "have": have,
                     "ours": bool(have and path and _ours(_which(path))),
@@ -345,6 +370,39 @@ def install_npm(log, progress) -> str:
     if r.returncode != 0:
         raise ToolError(sprache.t("npm install ist fehlgeschlagen: ") + (r.stderr or r.stdout).strip()[-500:])
     return sprache.t("Sprachserver und abaplint")
+
+
+def _bun_paket() -> str:
+    """Paket mit dem Programm für dieses System. „baseline“ läuft auch auf Prozessoren ohne AVX2, das andere stürzt dort ab."""
+    machine = os.environ.get("PROCESSOR_ARCHITECTURE", "") if WIN else os.uname().machine
+    system = "windows" if WIN else "darwin" if sys.platform == "darwin" else "linux"
+    return f"bun-{system}-{'aarch64' if machine.lower() in ('arm64', 'aarch64') else 'x64-baseline'}"
+
+
+def install_bun(log, progress) -> str:
+    dist = json.loads(_get(BUN_REG.format(paket=_bun_paket(), v=BUN)))["dist"]
+    sha = re.search(r"sha512-(\S+)", dist.get("integrity") or "")
+    if not sha:
+        raise ToolError(sprache.t("Keine Prüfsumme für {0} gefunden.", "Bun"))
+    log(sprache.t("Lade Bun {0} …", BUN))
+    f = download(dist["tarball"], None, progress, sha512_b64=sha[1])
+    dest = base() / "bun"
+    try:
+        extract(f, dest, strip=1)
+    finally:
+        f.unlink(missing_ok=True)
+    exe = dest / "bin" / ("bun.exe" if WIN else "bun")
+    if not exe.exists():
+        raise ToolError(sprache.t("Bun ließ sich nicht einrichten: unerwarteter Inhalt im Archiv."))
+    if WIN:                                     # „bunx“ ist dasselbe Programm unter anderem Namen
+        (exe.parent / "bunx.cmd").write_text('@"%~dp0bun.exe" x %*\r\n', encoding="ascii", newline="")
+    else:
+        exe.chmod(0o755)
+        (exe.parent / "bunx").symlink_to("bun")
+    r = _run([str(exe), "--version"], timeout=60)
+    if r.returncode != 0:
+        raise ToolError(sprache.t("Bun ist geladen, startet aber nicht: ") + (r.stderr or r.stdout).strip()[-300:])
+    return f"Bun {r.stdout.strip()}"
 
 
 def php_source(index: dict, reihe: str = "") -> tuple[str, str, str]:
@@ -519,14 +577,14 @@ def install_csharp_ls(log, progress) -> str:
     raise ToolError(sprache.t("csharp-ls ließ sich nicht installieren: ") + last)
 
 
-INSTALLERS = {"node": install_node, "sprachserver": install_npm, "php": install_php, "python": install_python,
+INSTALLERS = {"node": install_node, "bun": install_bun, "sprachserver": install_npm, "php": install_php, "python": install_python,
               "git": install_git, "dotnet": install_dotnet, "csharp-ls": install_csharp_ls}
 ORDER = [c[0] for c in COMPONENTS]
 NEEDS = {"sprachserver": "node", "csharp-ls": "dotnet"}
 
 
 # --------------------------------------------------------------------------------------------- Fassungen und Erneuern
-ORDNER = {"node": "node", "sprachserver": "npm", "python": "python", "php": "php", "git": "git", "dotnet": "dotnet",
+ORDNER = {"node": "node", "bun": "bun", "sprachserver": "npm", "python": "python", "php": "php", "git": "git", "dotnet": "dotnet",
           "csharp-ls": "dotnet-tools"}
 # Eigene Skripte und Pakete des Nutzers überleben nur innerhalb derselben Reihe (3.14, 8.4 …)
 MIT_REIHE = ("python", "php", "dotnet")
@@ -558,6 +616,8 @@ def _fest(cid: str) -> str:
         return " ".join(NPM_PACKAGES)
     if cid == "csharp-ls":
         return CSHARP_LS
+    if cid == "bun":
+        return BUN
     b = _plugin_bausteine().get(cid)
     return b.fassung if b else ""
 
@@ -624,6 +684,7 @@ def _programme(cid: str) -> list[list[str]]:
     d, ext, cmd = _dirs(), ".exe" if WIN else "", ".cmd" if WIN else ""
     return {"node": [[str(d["node"] / f"node{ext}"), "--version"]],
             "sprachserver": [[str(d["npm"] / f"{p}{cmd}"), "--version"] for p in ("pyright", "typescript-language-server", "abaplint")],
+            "bun": [[str(d["bun"] / f"bun{ext}"), "--version"]],
             "python": [[str(d["python"] / "python.exe"), "-c", "import ssl, sqlite3, pip"]],
             "php": [[str(d["php"] / "php.exe"), "-v"]],
             "git": [[str(d["git"] / "git.exe"), "--version"]],

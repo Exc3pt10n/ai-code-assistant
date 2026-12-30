@@ -2519,6 +2519,11 @@ def make_handler(app: App):
                 elif p == "/api/tools/install":
                     # E1: fehlende Werkzeuge in den Datenordner laden (nur auf Knopfdruck des Nutzers)
                     ids = [str(x) for x in (b.get("ids") or [])][:10]
+                    if b.get("nur_fehlende") is True:      # Knopf in einer älteren Nachricht: vielleicht ist es längst da
+                        from . import werkzeuge
+                        werkzeuge.activate()
+                        if not (ids := [i for i in ids if not werkzeuge._have(i)]):
+                            return self._json({"ok": True, "da": True})
                     if not app.start_tools_install(ids, neu=b.get("neu") is True):
                         return self._json({"ok": False, "error": sprache.t("Die Einrichtung läuft schon.")}, 409)
                     return self._json({"ok": True})

@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.49.0 – 30.12.2026
+
+**Neu**
+- **Fehlendes Testprogramm auf Klick einrichten:** Liefen die Tests nicht, weil auf deinem PC ein Programm fehlt, nennt der Kasten am Auftragsende es jetzt beim Namen. Bun, Node.js, Python, PHP, Git und .NET lädt AICA auf Klick in seinen Datenordner und startet danach die Tests. Fehlen nur Pakete, holt der Knopf sie. Bei anderen Programmen steht da, wie du sie installierst. Bisher bot der Kasten nur an, dieselben Tests noch einmal zu starten.
+- **Bun:** Projekte, die mit Bun arbeiten, finden es jetzt auch unter „Werkzeuge einrichten“.
+
+**Behoben**
+- **Falscher Rat bei fehlenden Programmen:** Startet `npm test` ein Programm wie Bun, das nicht zu den Paketen des Projekts gehört, rät AICA nicht mehr zu `npm install`.
+
 ## 0.47.4 – 30.12.2026
 
 **Behoben**

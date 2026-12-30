@@ -64,6 +64,7 @@ Funktion ausdrücklich einschaltest, oder nennt dir den Installationsbefehl:
 | WordPress, Plugin Check | Prüflauf in WordPress, nur im Linux zum Testen | GPL-2.0-or-later | https://wordpress.org, https://github.com/WordPress/plugin-check |
 | WP-CLI | Prüflauf in WordPress, nur im Linux zum Testen | MIT | https://github.com/wp-cli/wp-cli |
 | Node.js | „Werkzeuge einrichten“ | MIT, mit weiteren Bestandteilen | https://github.com/nodejs/node |
+| Bun | „Werkzeuge einrichten“ | MIT, mit weiteren Bestandteilen (JavaScriptCore: LGPL-2.0) | https://github.com/oven-sh/bun |
 | Python (Paket von NuGet) | „Werkzeuge einrichten“ | Python Software Foundation License | https://www.python.org/ |
 | PHP | „Werkzeuge einrichten“ | je nach Fassung PHP License 3.01 oder BSD-3-Clause | https://github.com/php/php-src |
 | .NET SDK | „Werkzeuge einrichten“ | MIT, einzelne Teile unter Microsoft-Bedingungen | https://github.com/dotnet/sdk |
