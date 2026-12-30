@@ -12,6 +12,9 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Full security audit (`/audit`):** AICA warns if the report with unresolved vulnerabilities could end up in a public repository.
 - **Programs and folders:** AICA never starts checkers from the project folder. Folders with special characters such as `$` in their name are no longer used in automatically built test and check commands.
 
+**Fixed**
+- **Message windows in Excel:** if pressing the named button has no effect, AICA presses it again instead of ending the run.
+
 ## 0.59.0 – December 30, 2026
 
 **New**

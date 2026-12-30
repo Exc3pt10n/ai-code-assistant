@@ -12,6 +12,9 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 - **Große Sicherheitsprüfung (`/audit`):** AICA warnt, wenn der Bericht mit ungelösten Lücken in einem öffentlichen Repository landen könnte.
 - **Programme und Ordner:** Prüfprogramme startet AICA nie aus dem Projektordner. Ordner mit Sonderzeichen wie `$` im Namen kommen nicht mehr in automatisch gebaute Test- und Prüfbefehle.
 
+**Behoben**
+- **Meldungen in Excel:** Kommt der Druck auf den genannten Knopf nicht an, drückt AICA ihn noch einmal, statt den Lauf abzubrechen.
+
 ## 0.59.0 – 30.12.2026
 
 **Neu**

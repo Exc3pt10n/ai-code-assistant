@@ -32,6 +32,7 @@ MAPPEN = (".xlsm", ".xlsx", ".xlsb", ".xls", ".xltm")
 ZEIT_MAX = 900
 MAX_ZELLEN = 2000
 MAX_AUSGABE = 12_000
+GEDULD = 5                                           # Sekunden, bis eine beantwortete Meldung geschlossen sein muss
 ATTRAPPE = ""                                        # nur für Tests: ersetzt im Skript das echte Office
 
 SCRIPT = r"""
@@ -292,15 +293,21 @@ def lauf(auftrag: dict, sekunden: int, knoepfe=(), halt=lambda: False) -> dict:
             elif time.time() > ende:
                 out["abbruch"] = "zeit"
             for m in _meldungen(eigener) if eigener else []:
-                if m["id"] in gesehen and time.time() - gesehen[m["id"]] < 5:
+                alt = gesehen.get(m["id"])
+                if alt and time.time() - alt["zeit"] < GEDULD:
                     continue                         # schon beantwortet, schließt sich gerade
+                if alt and alt["knopf"] in m["knoepfe"] and alt["mal"] < 4 and alt["was"] == (m["titel"], m["text"], list(m["knoepfe"])):
+                    # Windows verwirft den Klick manchmal, solange das Fenster nicht aktiv ist: derselbe Knopf noch einmal, keine neue Antwort
+                    alt.update(zeit=time.time(), mal=alt["mal"] + 1)
+                    _druecken(m["knoepfe"][alt["knopf"]])
+                    continue
                 if m["id"] not in gesehen:           # Texte sind erst einen Moment nach dem Fenster da
                     time.sleep(0.3)
                     m = next((x for x in _meldungen(eigener) if x["id"] == m["id"]), None)
                     if m is None:
                         continue
-                gesehen[m["id"]] = time.time()
                 k = antwort(m, out["schritt"], knoepfe) if len(out["meldungen"]) < 40 else None
+                gesehen[m["id"]] = {"zeit": time.time(), "knopf": k, "mal": 1, "was": (m["titel"], m["text"], list(m["knoepfe"]))}
                 out["meldungen"].append({"titel": m["titel"], "text": m["text"], "knoepfe": list(m["knoepfe"]), "gedrueckt": k or ""})
                 if k is None:
                     out["abbruch"] = "meldung"

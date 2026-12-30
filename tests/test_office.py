@@ -218,6 +218,25 @@ def test_unexpected_question_and_time_limit_end_the_run(excel):
     assert not [p for p, (n, eltern) in office._prozesse().items() if n == "POWERSHELL.EXE" and eltern == os.getpid()]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Shell-Skript statt PowerShell")
+def test_a_lost_click_is_repeated_and_uses_no_second_answer(tmp_path, monkeypatch):
+    """Gesehen 30.12.2026 auf GitHub: Die Meldung blieb nach dem Klick offen, und der Lauf brach ab, weil der genannte Knopf verbraucht war."""
+    zu, ps, klicks = tmp_path / "zu", tmp_path / "ps", []
+    ps.write_text(f"#!/bin/sh\nn=0\nwhile [ ! -e '{zu}' ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done\n")
+    ps.chmod(0o755)
+    monkeypatch.setattr(office.ocr, "_windows_ps", lambda: str(ps))
+    monkeypatch.setattr(office, "_prozesse", dict)
+    monkeypatch.setattr(office, "_eigener", lambda exe, vorher: 1)
+    monkeypatch.setattr(office, "_meldungen", lambda pid: [] if zu.exists() else [_meldung("Frage", "Ja", "Nein")])
+    monkeypatch.setattr(office, "_druecken", lambda k: klicks.append(k) or (zu.touch() if len(klicks) == 2 else None))
+    monkeypatch.setattr(office, "GEDULD", 0.3)
+    e = _lauf("Frage", knoepfe=["Ja"], sekunden=20)
+    assert not e["abbruch"] and len(klicks) == 2 and [m["gedrueckt"] for m in e["meldungen"]] == ["Ja"], e
+    zu.unlink()
+    klicks[:] = [0] * 5                              # bleibt sie trotzdem offen, ist nach vier Klicks Schluss
+    assert _lauf("Frage", knoepfe=["Ja"], sekunden=20)["abbruch"] == "meldung" and len(klicks) == 9
+
+
 def _englisch():
     import ctypes
     return ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 9
