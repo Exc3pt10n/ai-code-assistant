@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.47.4 – December 30, 2026
+
+**Fixed**
+- **Viewing web pages:** If you ask for a look at a page on phone, tablet or PC and the model answers without opening it, AICA sends it back once. Until now it could report that everything fits while relying on an older view.
+- **Follow-up:** If the model has viewed the page at several sizes and found nothing to fix, AICA no longer asks again.
+
 ## 0.47.3 – December 29, 2026
 
 **Fixed**

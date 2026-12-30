@@ -68,6 +68,18 @@ HINT = re.compile(r"seite|website|webs|html|\bcss\b|layout|aussehen|aussieht|sie
                   r"screenshot|bildschirmfoto|klick|formular|button|frontend|localhost|\bpage\b|react|\bvue\b|svelte", re.I | re.S)
 
 
+# Bitte, eine Seite jetzt anzusehen: am Satzanfang, mit „Seite“ und einem Gerät, Browser oder Screenshot
+_ANSEHEN = re.compile(r"(?:^|[.!?\n]\s*)(?:(?:bitte|please|und|dann|jetzt)\s+)*(?:(?:sieh|sehe|schaue?|guck)\s+(?!nicht)|(?:look\s+at|view|check)\s)"
+                      r"(?P<rest>[^.!?\n]*)", re.I)
+_SEITE = re.compile(r"(?:seite|page|website)\b", re.I)
+_GERAET = re.compile(r"\b(?:handys?|smartphones?|tablets?|pc|desktop|mobil\w*|phones?|browser|screenshots?|bildschirmfotos?)\b", re.I)
+
+
+def soll_ansehen(text: str) -> bool:
+    """„Sieh dir die Seite auf Handy und PC an“: Dafür muss das Modell die Seite öffnen, eine frühere Ansicht kann veraltet sein."""
+    return any(_SEITE.search(m["rest"]) and _GERAET.search(m["rest"]) for m in _ANSEHEN.finditer(text))
+
+
 class ViewError(Exception):
     """Verständliche Meldung (deutsch) für Oberfläche und Modell."""
 
