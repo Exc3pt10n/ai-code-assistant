@@ -1,0 +1,28 @@
+name: Diagnose Office-Build
+on:
+  push:
+    branches: [claude/project-thread-rbl10k]
+    paths: [".github/workflows/diag.yml", ".github/diag.py"]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.14"
+      - uses: ./.github/actions/pakete
+        with:
+          npm: "@abaplint/cli@2.120.138"
+      - shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          foreach ($o in $vs, "$env:windir\Microsoft.NET\assembly", "$env:windir\assembly", "${env:ProgramFiles(x86)}\Reference Assemblies", "$env:CommonProgramFiles\microsoft shared\VSTO", "${env:CommonProgramFiles(x86)}\microsoft shared\VSTO", "${env:ProgramFiles(x86)}\Microsoft Visual Studio") {
+            Get-ChildItem $o -Recurse -File -Filter "*Tools.Applications*.dll" -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "Hosting|Runtime\.dll|DesignTime" } | ForEach-Object { "$($_.FullName)  $([Reflection.AssemblyName]::GetAssemblyName($_.FullName))" } }
+          Get-ChildItem "$vs\MSBuild\Microsoft\VisualStudio\v*\OfficeTools" | Select-Object -ExpandProperty Name
+          Select-String -Path "$vs\MSBuild\Current\Bin\MSBuild.exe.config","$vs\MSBuild\Current\Bin\amd64\MSBuild.exe.config" -Pattern "Applications|probing" | ForEach-Object { $_.Line }
+      - shell: bash
+        run: python .github/diag.py
