@@ -3615,13 +3615,15 @@ function handle(ev) {
         const heikel = m && mergeHeikel(ev);
         c.dataset.what = `#${ev.number}`;
         if (heikel) c.classList.add("risky");
-        const kopf = m ? T`Pull-Request #${ev.number} mergen?` : ev.action === "close" ? T`${art} #${ev.number} schließen?` : T`${art} #${ev.number} kommentieren?`;
+        const kopf = m ? T`Pull-Request #${ev.number} mergen?` : ev.action === "close" ? T`${art} #${ev.number} schließen?` : ev.action === "label" ? T`Labels von ${art} #${ev.number} setzen?` : T`${art} #${ev.number} kommentieren?`;
         c.innerHTML = T`<div class="card-title">${ic(m ? "upload" : "info")} ${kopf}</div>
           <div style="margin-top:6px"><b>${klar(ev.title)}</b></div>
           <div class="explain">In <b>${klar(ev.repo)}</b>, mit deinem GitHub-Konto. ${m ? "" : T("Auf GitHub sehen das alle, die das Repository sehen.")}</div>
           ${m ? mergeHtml(ev) : ""}
+          ${(ev.dazu || []).length ? T`<div class="explain">Kommt dazu: ${ev.dazu.map((l) => `<code>${klar(l)}</code>`).join(", ")}</div>` : ""}
+          ${(ev.weg || []).length ? T`<div class="explain">Wird entfernt: ${ev.weg.map((l) => `<code>${klar(l)}</code>`).join(", ")}</div>` : ""}
           ${ev.text ? klarBox(ev.text) : ""}
-          <div class="card-actions"><button class="btn ${heikel ? "" : "primary"}" data-a="ja">${m ? (heikel ? T("Trotzdem mergen") : T("Mergen")) : ev.action === "close" ? T("Schließen") : T("Kommentar senden")}</button>
+          <div class="card-actions"><button class="btn ${heikel ? "" : "primary"}" data-a="ja">${m ? (heikel ? T("Trotzdem mergen") : T("Mergen")) : ev.action === "close" ? T("Schließen") : ev.action === "label" ? T("Labels setzen") : T("Kommentar senden")}</button>
           <button class="btn ${heikel ? "primary" : "danger"}" data-a="nein">Ablehnen</button></div>`;
         prLinks.bestaetigt(turnCtx(ev.turn), ev.repo, ev.number);
         prLinks.meldung(c.querySelector(".card-title"), ev.repo);
@@ -4668,6 +4670,25 @@ async function openRules() {
     try { await api("/api/project/rules/save", { text: ta.value }); closeModal(); toast(T("Projektregeln gespeichert – gelten ab dem nächsten Auftrag.")); refresh(); }
     catch (e) { toast(e.message); }
   };
+}
+
+async function openTestbefehl() {
+  let r;
+  try { r = await api("/api/project/testbefehl", {}); } catch (e) { return toast(e.message); }
+  openModal(T`<h2>Testbefehl</h2>
+    <div class="set-help" style="margin-bottom:8px">Mit diesem Befehl prüft AI Code Assistant <b>${esc(S.project ? S.project.name : "")}</b> nach jeder Änderung. Er startet im Projektordner, mehrere verbindest du mit <code>&amp;&amp;</code>. Er wird auf diesem PC gespeichert, nicht im Projekt.</div>
+    <input id="testCmd" type="text" class="rules-edit" spellcheck="false" autocomplete="off" aria-label="Testbefehl" value="${esc(r.eigen)}" placeholder="${esc(r.erkannt)}">
+    <div class="set-help" style="margin-top:8px">${r.erkannt ? T`Leer lassen: Dann gilt der erkannte Befehl <code>${esc(r.erkannt)}</code>.` : T("Leer lassen: Dann sucht AI Code Assistant selbst. Bisher ist kein Test erkannt.")}</div>
+    <div class="modal-actions"><button class="btn" id="testCancel">Abbrechen</button><button class="btn primary" id="testSave">Speichern</button></div>`);
+  const feld = $("testCmd");
+  feld.focus();
+  $("testCancel").onclick = closeModal;
+  const speichern = async () => {
+    try { await api("/api/project/testbefehl/save", { befehl: feld.value }); closeModal(); toast(feld.value.trim() ? T("Testbefehl gespeichert – gilt ab dem nächsten Auftrag.") : T("AI Code Assistant erkennt den Testbefehl wieder selbst.")); refresh(); }
+    catch (e) { toast(e.message); }
+  };
+  $("testSave").onclick = speichern;
+  feld.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); speichern(); } };
 }
 
 async function openHooks() {
@@ -5994,9 +6015,9 @@ function renderEnv(force) {
       <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? T("Weniger") : T("Dateien, Tests, Regeln …")}</button>
       ${secOpen("more") ? T`<div class="env-grid">
         <div class="env-k">Dateien</div><div class="env-v">${p.indexing ? T("wird eingelesen …") : fmtNum(p.files)}</div>
-        <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? T` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : T`keine erkannt${p.free ? "" : T` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}</div>
+        <div class="env-k">Tests</div><div class="env-v">${p.test_command ? `<code>${esc(p.test_command)}</code>${/dotnet run --project "\.pruefungen/.test(p.test_command) ? T` · <a href="#" id="envXunit" title="Macht aus den bleibenden C#-Prüfungen ein xUnit-Testprojekt (lädt beim ersten Lauf die xUnit-Pakete von NuGet)">in xUnit umwandeln</a>` : ""}` : T`keine erkannt${p.free ? "" : T` · <a href="#" id="envMakeChecks">bleibende Prüfungen anlegen</a>`}`}${p.free ? "" : T` · <a href="#" id="envTestcmd">${p.test_eigen ? T("festgelegt, ändern") : T("festlegen")}</a>`}</div>
         ${g && g.last ? T`<div class="env-k">Letzter Commit</div><div class="env-v">${esc(g.last.subject)}<div class="env-help">${esc(g.last.hash)} · ${new Date(g.last.time * 1000).toLocaleString(LOCALE, { dateStyle: "short", timeStyle: "short" })}</div></div>` : ""}
-        <div class="env-k">Regeln</div><div class="env-v">${p.rules ? T`${p.rules} Regel${p.rules === 1 ? "" : "n"}` : T("keine")} · <a href="#" id="envRules">${p.rules ? T("bearbeiten") : T("anlegen")}</a>${p.rules && p.rules_frei === false ? T`<div class="env-help"><span class="warn">Wartet auf deine Freigabe</span> · <a href="#" id="envTexte">ansehen</a></div>` : ""}${(p.rule_files || []).length ? T`<div class="env-help">Liest auch ${p.rule_files.map((f) => T`<code title="${f.cut ? T("zu lang – nur der Anfang geht ans Modell") : T("geht vollständig ans Modell")}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? T(", gekürzt") : ""})`).join(", ")}</div>` : ""}</div>
+        <div class="env-k">Regeln</div><div class="env-v">${p.rules ? T`${p.rules} Regel${p.rules === 1 ? "" : "n"}` : T("keine")} · <a href="#" id="envRules">${p.rules ? T("bearbeiten") : T("anlegen")}</a>${p.rules && p.rules_frei === false ? T`<div class="env-help"><span class="warn">Wartet auf deine Freigabe</span> · <a href="#" id="envTexte">ansehen</a></div>` : ""}${(p.rule_files || []).length ? T`<div class="env-help">Liest auch ${p.rule_files.map((f) => T`<code title="${f.cut ? T("zu lang – der Anfang geht ans Modell, den Rest liest es bei Bedarf nach") : T("geht vollständig ans Modell")}">${esc(f.name)}</code> (${fmtNum(f.chars)} Zeichen${f.cut ? T(", gekürzt") : ""})`).join(", ")}</div>` : ""}</div>
         ${p.free ? "" : T`<div class="env-k">Notizen</div><div class="env-v">${st.notizen === false ? T("ausgeschaltet") : p.notes ? fmtNum(p.notes) : T("keine")} · <a href="#" id="envNotizen">ansehen</a></div>`}
         ${p.free ? "" : T`<div class="env-k">Freigaben</div><div class="env-v">${(p.approvals || []).length ? T`<div class="env-approvals">${p.approvals.map((a) => T`<span class="env-approval"><code title="${esc(a)}">${esc(a)}</code><button class="icon-btn" data-approval="${esc(a)}" title="Freigabe löschen – danach fragt AI Code Assistant wieder nach">${ic("x")}</button></span>`).join("")}</div><div class="env-help">Diese Befehle laufen in diesem Projekt ohne Nachfrage.</div>` : T`keine<div class="env-help">„Immer erlauben“ bei einem Befehl merkt ihn sich hier.</div>`}</div>`}
         ${p.free ? "" : T`<div class="env-k">Automatische Befehle</div><div class="env-v">${p.hooks ? T`${p.hooks} Befehl${p.hooks === 1 ? "" : "e"}` : T("nichts")} · <a href="#" id="envHooks">${p.hooks ? T("bearbeiten") : T("einrichten")}</a></div>`}
@@ -6078,6 +6099,7 @@ function renderEnv(force) {
   const en = $("envNotizen"); if (en) en.onclick = (e) => { e.preventDefault(); openNotizen(); };
   const es = $("envSkills"); if (es) es.onclick = (e) => { e.preventDefault(); openSettings("skills"); };
   const et = $("envTexte"); if (et) et.onclick = (e) => { e.preventDefault(); openProjekttexte(); };
+  const tc = $("envTestcmd"); if (tc) tc.onclick = (e) => { e.preventDefault(); openTestbefehl(); };
   const eh = $("envHooks"); if (eh) eh.onclick = (e) => { e.preventDefault(); openHooks(); };
   const mc = $("envMakeChecks"); if (mc) mc.onclick = (e) => { e.preventDefault(); makePermanentChecks(); };
   const xu = $("envXunit"); if (xu) xu.onclick = async (e) => {

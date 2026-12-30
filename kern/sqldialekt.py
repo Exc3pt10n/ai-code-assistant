@@ -27,7 +27,7 @@ _SIGNS = {
              r"\breads\s+sql\s+data\b", r"\bseries_generate", r"\bce_\w+\s*\(", r"^\s*\w+\s*=\s*select\b",
              r"\bdefault\s+schema\b", r"\bbinary_search\b", r"\bsessioncontext\s*\(", r"\bapply_filter\s*\("],
     "tsql": [r"^\s*go\s*$", r"\bnvarchar\s*\(\s*max\s*\)", r"\bset\s+nocount\b", r"\bidentity\s*\(\s*\d",
-             r"\bselect\s+top\s*\(?\s*\d", r"\bdbo\.", r"\[\w+\]", r"\bgetdate\s*\(", r"\bisnull\s*\(",
+             r"\bselect\s+top\s*\(?\s*\d", r"\bdbo\.", r"(?<![\w\])])\[\w+\]", r"\bgetdate\s*\(", r"\bisnull\s*\(",
              r"\bbegin\s+tran", r"@@\w+", r"\bdeclare\s+@\w+", r"\bexec(?:ute)?\s+(?:sp_|dbo\.)",
              r"\bcreate\s+(?:or\s+alter\s+)?proc(?:edure)?\b[^;]*\bas\b"],
     "mysql": [r"`\w+`", r"\bauto_increment\b", r"\bengine\s*=", r"^\s*delimiter\b", r"\bunsigned\b",
@@ -82,6 +82,39 @@ def is_sql_file(rel: str) -> bool:
 
 # ---------------------------------------------------------------- Syntax mit sqlglot
 
+def _ohne_psql(text: str) -> str:
+    """Befehle an psql (`\\set`, `\\echo` …) und seine Variablen (`:'name'`) sind kein SQL. Zeilen und Spalten bleiben gleich.
+    Gesehen 30.12.2026: Einrichtungs- und Testskripte für PostgreSQL galten deshalb als Syntaxfehler."""
+    if not re.search(r"^[ \t]*\\[a-z!]", text, re.I | re.M):
+        return text
+    out, offen = [], ""
+    for zeile in text.split("\n"):
+        if not offen and re.match(r"[ \t]*\\[a-z!]", zeile, re.I):
+            out.append("")
+            continue
+        out.append(re.sub(r"(?<![:\w']):(?=(['\"])\w+\1)", " ", zeile) if not offen else zeile)
+        offen = _offen(zeile, offen)
+    return "\n".join(out)
+
+
+_ANFANG = re.compile(r"--.*$|/\*|'|\"|\$\w*\$")
+
+
+def _offen(zeile: str, offen: str) -> str:
+    """Womit eine Zeichenkette, ein $$-Block oder ein Kommentar am Ende der Zeile noch offen ist ("" = nichts)."""
+    i = 0
+    while True:
+        if offen:
+            j = zeile.find(offen, i)
+            if j < 0:
+                return offen
+            i, offen = j + len(offen), ""
+        m = _ANFANG.search(zeile, i)
+        if not m or m[0].startswith("--"):
+            return ""
+        i, offen = m.end(), "*/" if m[0] == "/*" else m[0]
+
+
 def sqlglot_errors(text: str, dialect: str | None) -> list[tuple[int, str]] | None:
     """(Zeile, Meldung) je Syntaxfehler; None, wenn sqlglot fehlt oder der Dialekt nicht unterstützt wird."""
     if dialect == "hana":
@@ -94,6 +127,10 @@ def sqlglot_errors(text: str, dialect: str | None) -> list[tuple[int, str]] | No
     read = dialect or "sqlite"
     if dialect == "oracle" and re.search(r"\bbegin\b", text, re.I):
         return []                           # PL/SQL-Blöcke kennt sqlglot nicht – keine Fehlalarme
+    if dialect == "postgres":
+        text = _ohne_psql(text)
+        # „LANGUAGE sql SECURITY DEFINER“ hält der Parser für das „SQL SECURITY“ von MySQL. Gleich lang ersetzt, bleiben die Stellen richtig.
+        text = re.sub(r"(?i)(\blanguage\s+sql\s+)(security\s+(?:definer|invoker))\b", lambda m: m[1] + re.sub(r"\S", " ", m[2]), text)
     if dialect == "tsql":
         # GO trennt Stapel, ist aber keine SQL-Anweisung
         text = re.sub(r"(?im)^\s*go\s*;?\s*$", ";", text)

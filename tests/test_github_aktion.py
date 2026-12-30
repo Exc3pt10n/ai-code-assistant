@@ -118,3 +118,21 @@ def test_not_offered_when_reading_only_or_unattended():
         return {t["function"]["name"] for t in tool_specs(kw)}
     assert "github_action" in namen()
     assert "github_action" not in namen(work_mode="chat", chat_project=True) | namen(unattended=True)
+
+
+def test_labels_are_set_after_a_question_and_must_exist(netz, kasten, monkeypatch):
+    netz.issue.update({"pull_request": {}, "labels": [{"name": "bug"}]})
+    monkeypatch.setattr(gh.GitHub, "labels", lambda self, repo: ["major", "minor", "no-release", "bug", "gut so"])
+    tb, fragen = kasten()
+    r = tb.run("github_action", {"action": "label", "number": 5, "labels": ["Minor", "gut so"], "remove_labels": "bug, major"})
+    assert r.ok and "added minor, gut so" in r.text and "removed bug" in r.text
+    assert (fragen[0][1]["dazu"], fragen[0][1]["weg"]) == (["minor", "gut so"], ["bug"])       # major hing gar nicht dran
+    assert netz.gesendet == [("POST", "/repos/n/r/issues/5/labels", {"labels": ["minor", "gut so"]}),
+                             ("DELETE", "/repos/n/r/issues/5/labels/bug", None)]
+    netz.gesendet.clear()
+    r = tb.run("github_action", {"action": "label", "number": 5, "labels": ["feature"]})
+    assert not r.ok and "minor" in r.text                       # GitHub würde es sonst still anlegen
+    assert "Nothing to do" in tb.run("github_action", {"action": "label", "number": 5, "labels": ["bug"]}).text
+    assert not tb.run("github_action", {"action": "label", "number": 5}).ok
+    assert not kasten("nein")[0].run("github_action", {"action": "label", "number": 5, "labels": ["minor"]}).ok
+    assert netz.gesendet == [] and len(fragen) == 2

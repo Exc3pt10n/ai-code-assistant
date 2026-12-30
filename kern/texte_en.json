@@ -2337,5 +2337,14 @@
  "Text ist zu lang für GitHub": "Text is too long for GitHub",
  "Stelle nicht eindeutig gefunden": "Passage not found unambiguously",
  "Beschreibung von #{0} geändert": "Description of #{0} changed",
- "neu, ": "new, "
+ "neu, ": "new, ",
+ "Die gespeicherten Testbefehle lassen sich nicht lesen: {0}": "The saved test commands cannot be read: {0}",
+ "Bitte nur eine Zeile angeben. Mehrere Befehle lassen sich mit && verbinden.": "Please enter one line only. You can join several commands with &&.",
+ "Der Testbefehl ist zu lang (höchstens {0} Zeichen).": "The test command is too long (at most {0} characters).",
+ "GitHub: Labels von #{0} setzen": "GitHub: set the labels of #{0}",
+ "Labels fehlen": "Labels missing",
+ "Label gibt es nicht: {0}": "Label does not exist: {0}",
+ "Label soll dazu und weg": "Label is to be added and removed",
+ "Labels sind schon so": "Labels are already like this",
+ "Labels von #{0} gesetzt": "Labels of #{0} set"
 }

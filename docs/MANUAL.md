@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.51.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.52.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -188,7 +188,8 @@ only your user account can open that folder. macOS has not been tested yet.
 
 ### Customize and extend
 
-- **Project rules:** `.aica/regeln.md` holds rules that apply to every task in the project, for example “run tests with `pytest -q`”. You edit them in the app under “Environment”. AICA also reads `AGENTS.md` and `CLAUDE.md`.
+- **Project rules:** `.aica/regeln.md` holds rules that apply to every task in the project, for example “run tests with `pytest -q`”. You edit them in the app under “Environment”. AICA also reads `AGENTS.md` and `CLAUDE.md`. If they are too long for the memory, the model gets the beginning and a note where to find the rest.
+- **Test command:** AICA detects the tests of your project itself, also in subfolders. If that does not fit, set your own command under “Environment” › “Files, tests, rules …”, for example `python tools/check_all.py`.
 - **Rules per subfolder:** `AGENTS.md` and `CLAUDE.md` also apply in subfolders as soon as something is read or changed there. The deeper folder wins.
 - **Your own commands:** a file `.aica/befehle/changelog.md` becomes `/changelog`. It contains the task, and `$ARGUMENTS` stands for the text after the command. In the folder `befehle` of the data folder they apply to all projects.
 - **Automatic commands:** under “Environment” you define commands that run after every change (`.aica/nach_aenderung.txt`), before a command of the model (`.aica/vor_befehl.txt`, can reject it) or at the end of a task (`.aica/auftragsende.txt`). They only apply after you approve them, and again after every change to the file.
@@ -296,6 +297,7 @@ Afterwards you find everything in the **GitHub window** (button “GitHub” nex
 - **Solve issues (`/issue`):** `/issue 591` or “Fix issue 591 and open a PR” reads the issue with its comments and hands it to the model as a task. The model first checks the problem in the code. If it is true, it changes the code on its own branch and opens a pull request, which you confirm first. The app adds “Fixes #591” itself. After the number you can add a wish, for example `/issue 591 do not change the settings`. `/issue` alone shows the open issues, without a model. The app asks before internet access and uploads here, even with “Everything without asking”. In a fork, the issues of the original repository apply if the fork has no matching ones. This does not work in scheduled tasks, because the text of issues comes from strangers.
 - **Read issues and pull requests:** The model answers “Which issues are open?” or “What is PR 13 about?” with your GitHub account, also in private repositories. If the private repository does not belong to the open project, the app asks first.
 - **Comment, close, merge:** “Close issue 9 with a short reason” or “Merge PR 13” is done with your GitHub account. Every single step asks first and shows the title and the full text, even with “Everything without asking”. Before merging you see the author and whether checks failed, were skipped or are still running. Exactly the version you confirmed is merged. Drafts and pull requests with conflicts are not merged.
+- **Labels:** “Put the label minor on PR 12” sets existing labels, also after asking. If the project rules want a label, AICA suggests it itself after opening a pull request.
 - **Change the description of a pull request:** “Add the review section to PR 65” changes the text of the pull request. AICA first shows the full new text and what changes, even with “Everything without asking”.
 - **Pull request templates:** if the project has a `pull_request_template.md` (in `.github`, the main folder or `docs`), the model fills in its sections. If one is missing, the confirmation before opening says so.
 - **Mention of the app and the model:** commits and pull requests a model has worked on end with a line that names the model and links to AI Code Assistant. Commits you make without the app stay unchanged. You can turn this off in the settings.
@@ -430,7 +432,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.51.0` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.52.0` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

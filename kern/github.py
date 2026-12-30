@@ -593,7 +593,19 @@ class GitHub:
         d, _ = self._req("GET", f"/repos/{full_name}/issues/{int(number)}")
         pr = d.get("pull_request")
         return {"pr": pr is not None, "number": d["number"], "title": d.get("title") or "", "state": d.get("state") or "",
-                "merged": bool((pr or {}).get("merged_at")), "url": d.get("html_url") or "", "text": d.get("body") or ""}
+                "merged": bool((pr or {}).get("merged_at")), "url": d.get("html_url") or "", "text": d.get("body") or "",
+                "labels": [str(x.get("name") if isinstance(x, dict) else x) for x in d.get("labels") or []]}
+
+    def labels(self, full_name: str) -> list[str]:
+        """Alle Labels, die es im Repository gibt."""
+        return [str(x.get("name") or "") for x in self._alle_seiten(f"/repos/{full_name}/labels")]
+
+    def labels_setzen(self, full_name: str, number: int, dazu: list[str], weg: list[str]) -> None:
+        ort = f"/repos/{full_name}/issues/{int(number)}/labels"
+        if dazu:
+            self._req("POST", ort, {"labels": dazu})
+        for name in weg:
+            self._req("DELETE", f"{ort}/{urllib.parse.quote(name, safe='')}")
 
     def pr_stand(self, full_name: str, number: int) -> dict:
         """Was man vor dem Mergen wissen muss: Zweige, Stand (sha), Konflikte, Entwurf, Prüfungen, Art des Merges."""

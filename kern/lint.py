@@ -601,16 +601,23 @@ _GO_RE = re.compile(r"^(?:vet: )?(?:\./)?(.+?\.go):(\d+)(?::\d+)?: (.*)$")
 
 
 def lint_go(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
-    if not any(r.endswith(".go") for r in changes) or not (root / "go.mod").is_file():
-        return None
-    exe = shutil.which("go")
+    from . import testbefehl
+    module = sorted({m for r in changes if r.endswith(".go") and (m := testbefehl.go_modul(root, r)) is not None})
+    exe = shutil.which("go") if module else None
     if not exe:
         return None
-    out = _run([exe, "vet", "./..."], root, timeout=TIMEOUT * 2)
-    if out is None:
+    issues, lief = [], False
+    for modul in module:                                # ein Repository kann mehrere Go-Module haben, auch nur in Unterordnern
+        out = _run([exe, "vet", "./..."], root / modul, timeout=TIMEOUT * 2)
+        if out is None:
+            continue
+        lief = True
+        for m in (_GO_RE.match(l.strip()) for l in out.splitlines()):
+            if m:
+                rel = _rel(root / modul, m.group(1))
+                issues.append(Issue("go vet", f"{modul}/{rel}" if modul and not Path(rel).is_absolute() else rel, int(m.group(2)), "", m.group(3)))
+    if not lief:
         return None
-    issues = [Issue("go vet", _rel(root, m.group(1)), int(m.group(2)), "", m.group(3))
-              for m in (_GO_RE.match(l.strip()) for l in out.splitlines()) if m]
     return "go vet", [i for i in issues if _in_changes(i, lines)]
 
 

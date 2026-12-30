@@ -196,7 +196,7 @@ def test_many_reads_in_one_answer_are_one_step(tmp_path, ollama, model, gedraeng
 
 
 def test_project_rules_grow_with_the_memory(tmp_path):
-    (tmp_path / "AGENTS.md").write_text("\n".join(f"- Regel {i}: immer sauber arbeiten" for i in range(400)), encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("\n".join(f"- Regel {i}: immer sauber arbeiten" for i in range(700)), encoding="utf-8")
     laenge = [len(projektregeln.other_files(tmp_path, c)[0]["text"]) for c in (0, CTX[KLEIN], 32768, 65536, CTX[GROSS], CTX[CLOUD])]
     assert laenge[0] == laenge[1] == laenge[2] <= 6000 < laenge[3] < laenge[4] == laenge[5]
     assert not projektregeln.other_files(tmp_path, CTX[GROSS])[0]["cut"] and ordnerregeln.MAX_CHARS_BIG == 24000
