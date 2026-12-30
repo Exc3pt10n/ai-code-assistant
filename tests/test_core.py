@@ -3549,7 +3549,7 @@ def test_lint_changed_lines_and_new_only():
 
 def test_lint_without_tools_changes_nothing(tmp_path, monkeypatch):
     from kern import lint
-    monkeypatch.setattr(lint.shutil, "which", lambda n: None)
+    monkeypatch.setattr(lint, "finde", lambda *_: None)
     (tmp_path / "a.py").write_text("x = y\n")
     # ohne externe Werkzeuge bleibt nur die eingebaute Prüfung (Aufrufe und neu undefinierte Namen)
     assert lint.check(tmp_path, {"a.py": ("x = 1\n", "x = 2\n")}) == (["Schnittstelle", "Aufrufe"], [])
@@ -3616,7 +3616,7 @@ def test_call_check_sees_broken_callers_in_other_files(tmp_path):
 def test_call_check_works_for_window_programs_without_selftest(tmp_path, monkeypatch):
     # Wie die Adressverwaltung: Fenster-Programm (kein Selbsttest möglich), falscher Aufruf einer Projekt-Funktion
     from kern import lint
-    monkeypatch.setattr(lint.shutil, "which", lambda n: None)     # ohne ruff & Co.: nur die eingebaute Prüfung
+    monkeypatch.setattr(lint, "finde", lambda *_: None)     # ohne ruff & Co.: nur die eingebaute Prüfung
     p = _mkproj(tmp_path / "p", {"daten.py": "def export_csv():\n    return 1\n"})
     gui = "import tkinter as tk\nimport daten\n\ndef klick():\n    daten.export_csv('a.csv')\n\ntk.Tk().mainloop()\n"
     script = [("write_file", {"path": "gui.py", "content": gui}), "Fertig.",

@@ -47,7 +47,7 @@ class Vsto(Plugin):
     name = "VSTO (Office)"
     werkzeuge = (Werkzeug("addin_version", fassung.version_eintragen,
                           lambda a: sprache.t("Version des Add-ins eintragen: {0}", a.get("version") or "–"), aendert=True),
-                 Werkzeug("try_addin", probe.ausprobieren, lambda a: sprache.t("Add-in in Office laden"), testlauf=True))
+                 Werkzeug("try_addin", probe.ausprobieren, lambda a: sprache.t("Add-in in Office laden"), testlauf=True, fremd=True))
 
     def beschreibung(self) -> str:
         return sprache.t("Für Add-ins in Excel, Word, Outlook und PowerPoint, die mit den Visual Studio Tools for Office gebaut sind.")

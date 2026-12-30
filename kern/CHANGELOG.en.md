@@ -2,6 +2,19 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.59.1 – December 30, 2026
+
+**Security**
+- **New features hardened:** the features from 0.48 to 0.58 were reviewed for security and improved. If you use `/rollout`, `/updates` or macros in Excel, please update.
+- **One change in several projects (`/rollout`):** only what you write yourself counts as the task. The model gets the title and branch name of the change as data. The question now names who wrote the change and says that commands run without asking.
+- **Macros in Excel:** AICA does not run workbooks that Windows marks as downloaded until you unblock them. Notes the model takes after running a macro or trying an add-in wait for your approval. After trying an add-in, AICA also asks again before internet access and uploads in the same chat.
+- **Updates from bots (`/updates`):** only pull requests whose commits verifiably come from the bot can be chosen.
+- **Full security audit (`/audit`):** AICA warns if the report with unresolved vulnerabilities could end up in a public repository.
+- **Programs and folders:** AICA never starts checkers from the project folder. Folders with special characters such as `$` in their name are no longer used in automatically built test and check commands.
+
+**Fixed**
+- **Message windows in Excel:** if pressing the named button has no effect, AICA presses it again instead of ending the run.
+
 ## 0.59.0 – December 30, 2026
 
 **New**

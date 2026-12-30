@@ -8,13 +8,13 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import sprache
+from .programmpfad import finde
 
 # (Fassung, {System-Prozessor: (Datei, SHA-256)}). Windows auf ARM führt auch Programme für x64 aus.
 FASSUNGEN = {
@@ -180,7 +180,7 @@ def _json(text: str | None):
 def shellcheck(root: Path, rel: str, text: str, stufe: str = "warning", ohne=()) -> list[tuple[int, str, str]] | None:
     """(Zeile, Regel, Text) je Fund; None: Programm fehlt oder läuft nicht. Der Text kommt über die Eingabe, mit Zeilenenden
     wie im Repository: Unter Windows liegen Dateien oft mit CRLF da, und shellcheck meldete sonst jede Zeile."""
-    exe = shutil.which("shellcheck")
+    exe = finde("shellcheck", root)
     ordner = (root / rel).parent
     if not exe or not ordner.is_dir():
         return None
@@ -195,10 +195,10 @@ def shellcheck(root: Path, rel: str, text: str, stufe: str = "warning", ohne=())
 
 def actionlint(root: Path, rel: str, text: str) -> list[tuple[int, str, str]] | None:
     """Ein Workflow. Ohne pyflakes (stünde sonst irgendeins im Suchpfad); shellcheck prüft die Befehle darin mit, wenn es da ist."""
-    exe = shutil.which("actionlint")
+    exe = finde("actionlint", root)
     if not exe:
         return None
-    d = _json(_start([exe, "-no-color", "-pyflakes=", "-shellcheck=" + (shutil.which("shellcheck") or ""), "-format", "{{json .}}",
+    d = _json(_start([exe, "-no-color", "-pyflakes=", "-shellcheck=" + (finde("shellcheck", root) or ""), "-format", "{{json .}}",
                       "-stdin-filename", rel, "-"], root, text.replace("\r\n", "\n")))
     return [(int(c.get("line") or 1), str(c.get("kind") or ""), str(c.get("message") or "")) for c in d] if isinstance(d, list) else None
 
@@ -238,7 +238,7 @@ def _je_datei(root: Path, dateien: list[str], pruefe) -> list[tuple[str, int, st
 def gitleaks(root: Path, basis: str) -> list[tuple[str, int, str, str]] | None:
     """Zugangsdaten in den Commits, die der Pull-Request neu bringt. Werte stehen nie im Ergebnis."""
     from . import gitsicher
-    exe = shutil.which("gitleaks")
+    exe = finde("gitleaks", root)
     if not exe or not re.fullmatch(r"[0-9a-f]{40,64}", basis) or gitsicher.gesperrt(root):
         return None
     ignoriert = root / ".gitleaksignore"
@@ -308,7 +308,7 @@ def pruefen(root: Path, lauf: Lauf, basis: str, geaendert: list[str], osv=None) 
              "what was found and where. If it is real, it has to be replaced where it was issued. If it is a harmless example, add its "
              "fingerprint to .gitleaksignore only after the user agreed.")
     if "osv-scanner" in lauf.programme and (befehl := osv_befehl(root, lauf)):
-        if not shutil.which("osv-scanner"):
+        if not finde("osv-scanner", root):
             offen.append("osv-scanner")
         else:
             nimm("osv-scanner", osv_funde(root, osv(befehl) if osv else "", lauf.schwelle),

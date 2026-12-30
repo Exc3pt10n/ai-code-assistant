@@ -18,7 +18,6 @@ import difflib
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 from collections import Counter
@@ -27,6 +26,7 @@ from pathlib import Path
 
 from . import plugins, sprache
 from .programme import entziffern
+from .programmpfad import finde
 from .project import netzpfad
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -57,7 +57,7 @@ def _exe(root: Path, name: str, trust_project: bool = False) -> str | None:
     """Werkzeug suchen: erst im Projekt (.venv, venv, node_modules/.bin) – nur mit trust_project –, dann im
     Suchpfad."""
     if not trust_project:
-        return shutil.which(name)
+        return finde(name, root)
     win = os.name == "nt"
     cands = []
     for venv in (".venv", "venv", "env"):
@@ -66,7 +66,7 @@ def _exe(root: Path, name: str, trust_project: bool = False) -> str | None:
     for c in cands:
         if c.is_file():
             return str(c)
-    return shutil.which(name)
+    return finde(name, root)
 
 
 def _run(cmd: list[str], cwd: Path, stdin: str | None = None, timeout: int = TIMEOUT, konsole: bool = False) -> str | None:
@@ -343,7 +343,7 @@ def _node_check(exe: str, path: Path, rel: str) -> list[Issue] | None:
 
 def lint_node(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     files = [r for r in changes if r.endswith(_JS_EXT) and changes[r][1] is not None]
-    exe = shutil.which("node") if files else None
+    exe = finde("node", root) if files else None
     if not exe:
         return None
     new: list[Issue] = []
@@ -388,7 +388,7 @@ def lint_zeilenenden(changes: dict) -> tuple[str, list[Issue]] | None:
 def lint_php(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
     """Syntaxprüfung jeder geänderten PHP-Datei mit `php -l` (Sprint 9, C3)."""
     files = [r for r in changes if r.lower().endswith(".php") and changes[r][1] is not None]
-    exe = shutil.which("php") if files else None
+    exe = finde("php", root) if files else None
     if not exe:
         return None
     new: list[Issue] = []
@@ -412,7 +412,7 @@ def lint_dotnet(root: Path, changes: dict, trust_project: bool = False) -> tuple
     Schritte aus der Projektdatei aus."""
     from .selbsttest import _cs_project, nur_visual_studio
     files = [r for r in changes if r.lower().endswith(".cs") and changes[r][1] is not None and not _is_selftest(r)]
-    exe = shutil.which("dotnet") if files and trust_project else None
+    exe = finde("dotnet", root) if files and trust_project else None
     if not exe:
         return None
     projects = []
@@ -623,7 +623,7 @@ def lint_skripte(root: Path, changes: dict) -> list[tuple[str, list[Issue]]]:
 def lint_go(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
     from . import testbefehl
     module = sorted({m for r in changes if r.endswith(".go") and (m := testbefehl.go_modul(root, r)) is not None})
-    exe = shutil.which("go") if module else None
+    exe = finde("go", root) if module else None
     if not exe:
         return None
     issues, lief = [], False
@@ -649,7 +649,7 @@ def lint_cargo(root: Path, changes: dict, lines: dict, trust_project: bool = Fal
     """Nur mit Vertrauen: cargo führt build.rs, Makros und Programme aus .cargo/config.toml aus."""
     if not any(r.endswith(".rs") for r in changes) or not (root / "Cargo.toml").is_file():
         return None
-    exe = shutil.which("cargo")
+    exe = finde("cargo", root)
     if not exe:
         return None
     if not trust_project:

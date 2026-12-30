@@ -383,14 +383,15 @@ class Project:
         """`dotnet test`/`dotnet build` findet ohne Ziel nur eine Projektmappe oder ein Projekt direkt im Ordner.
         Liegen die Projekte in Unterordnern (gesehen 18.12.2026: Rechner/ und Rechner.Tests/), braucht es das Ziel
         ausdrücklich – sonst MSB1003 und die Ergebniskarte zeigt Rot, obwohl alles stimmt."""
+        from .testbefehl import UNSICHER
         top = sorted(p.name for p in self.root.iterdir()
-                     if p.is_file() and p.suffix.lower() in (".sln", ".slnx")) if self.root.is_dir() else []
+                     if p.is_file() and p.suffix.lower() in (".sln", ".slnx") and not UNSICHER.search(p.name)) if self.root.is_dir() else []
         root_proj = [p for p in self.files if "/" not in p and p.endswith(".csproj")]
         if len(top) == 1 or (not top and len(root_proj) == 1):
             return f"dotnet {verb}{extra}"
         if top:                                    # mehrere Projektmappen: dotnet bräuchte eine Auswahl
             return f'dotnet {verb} "{top[0]}"{extra}'
-        projs = sorted(p for p in self.files if p.endswith(".csproj"))
+        projs = sorted(p for p in self.files if p.endswith(".csproj") and not UNSICHER.search(p))
         if verb == "test":
             projs = [p for p in projs if self._is_dotnet_test(p)]
         if not projs:

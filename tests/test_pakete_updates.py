@@ -132,7 +132,7 @@ class GitHub:
                           "bekannt": True, "gesperrt": False, "aenderungen": [], **stand}
 
     def _alle_seiten(self, pfad):
-        return self.prs if pfad.endswith("state=open") else [{"author": {"login": a}} for a in self.autoren[int(pfad.split("/")[-2])]]
+        return self.prs if pfad.endswith("state=open") else [{"author": {"login": a}, "committer": {"login": "web-flow"}, "commit": {"verification": {"verified": True}}} for a in self.autoren[int(pfad.split("/")[-2])]]
 
     def pr_stand(self, full, nr):
         return dict(self.stand[nr])
@@ -187,6 +187,19 @@ def test_nothing_is_merged_without_a_clear_yes():
         return json.dumps([[f["options"][0]["label"]]])
     assert "neuer Commit" in lauf(g, neuer_commit)[0]
     assert g.gemergt == []
+
+
+def test_the_author_alone_does_not_make_a_bot():
+    def commit(autor="dependabot[bot]", committer="web-flow", gueltig=True):
+        return {"author": {"login": autor}, "committer": committer and {"login": committer}, "commit": {"verification": {"verified": gueltig}}}
+
+    def vom_bot(*commits):
+        return updates.nur_vom_bot(SimpleNamespace(_alle_seiten=lambda pfad: list(commits)), "n/r", 1)
+    assert vom_bot(commit()) and vom_bot(commit(), commit("renovate[bot]", "renovate[bot]"))
+    assert not vom_bot(commit(), commit(gueltig=False))
+    assert not vom_bot(commit(committer="jemand"))                     # eigene gültige Unterschrift, Adresse des Bots
+    assert not vom_bot(commit(committer=None)) and not vom_bot({"author": {"login": "dependabot[bot]"}})
+    assert not vom_bot() and not vom_bot(*[commit()] * updates.MAX_COMMITS)
 
 
 def test_size_of_the_jump():
@@ -254,7 +267,7 @@ def test_versions_on_github_are_read_and_compared(tmp_path, monkeypatch):
                     ".nvmrc": "v18\n", ".python-version": "3.12\n"})
     assert fassungsvergleich.verlangt(tmp_path) == {"php": ["8.5"], "bun": ["1.4.4"], "node": ["22", "24"], "python": ["3.12"]}
     da = {"php": "8.3.6", "bun": "1.4.5", "node": "24.1.0", "python": ""}
-    monkeypatch.setattr(fassungsvergleich, "hier", lambda n: da[n])
+    monkeypatch.setattr(fassungsvergleich, "hier", lambda n, root: da[n])
     assert fassungsvergleich.abweichungen(tmp_path) == [("PHP", "8.3.6", "8.5")]
     assert "PHP 8.3.6 here, 8.5 there" in fassungsvergleich.hinweis(tmp_path)
     da["php"] = "8.5.1"
@@ -280,3 +293,11 @@ def test_command_and_tool_are_wired(tmp_path, monkeypatch):
     a.settings.values["github_token"] = "t0ken"
     a.run_turn("/updates")                                            # ohne Modell: Backend([]) hätte keine Antwort
     assert "n/r" in a.history[-1]["content"] and "Dependabot" in a.history[-1]["content"], events[-3:]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Shell-Skript als Programm")
+def test_programs_from_the_project_are_not_started(tmp_path, monkeypatch):
+    p = lege(tmp_path / "p", {".nvmrc": "99", "bin/node": f"#!/bin/sh\ntouch '{tmp_path}/lief'\necho v1.2.3\n"})
+    (p / "bin/node").chmod(0o755)
+    monkeypatch.setenv("PATH", str(p / "bin"))
+    assert fassungsvergleich.hinweis(p) == "" and not (tmp_path / "lief").exists()

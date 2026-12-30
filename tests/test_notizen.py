@@ -186,7 +186,8 @@ def test_foreign_text_needs_the_user(root, tmp_path):
 @pytest.mark.parametrize("name,args,fremd", [
     ("mcp__x__y", {}, True), ("run_command", {"command": "curl https://example.com/x"}, True),
     ("run_command", {"command": "gh issue view 3"}, True), ("run_command", {"command": "npm test"}, False),
-    ("start_program", {"command": "node s.js http://localhost:3000"}, False), ("read_file", {"path": "a"}, False)])
+    ("start_program", {"command": "node s.js http://localhost:3000"}, False), ("read_file", {"path": "a"}, False),
+    ("run_macro", {}, True), ("try_addin", {}, True)])
 def test_what_counts_as_foreign(name, args, fremd):
     c = notizen.ChatNotizen()
     c.gelesen(name, args)

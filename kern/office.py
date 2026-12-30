@@ -5,6 +5,7 @@ Darum gilt:
 - Eine Arbeitsmappe wird kopiert, geöffnet wird nur die Kopie. Ihre Ereignisse (Workbook_Open) sind beim Öffnen aus.
 - Office läuft unsichtbar in einem eigenen Prozess. Offene Fenster des Nutzers bleiben unberührt. Am Ende und bei Zeitablauf beendet die
   App nur den Prozess, den sie selbst gestartet hat; ist der nicht eindeutig, beendet sie keinen.
+- Arbeitsmappen aus dem Internet führt sie nicht aus, so wie Office selbst, bis der Nutzer sie in Windows zulässt.
 - Meldungen würden unsichtbar warten. Die App liest sie mit, bestätigt reine Hinweise mit OK, drückt sonst nur vorher genannte Knöpfe und
   bricht bei allem anderen ab.
 
@@ -31,6 +32,7 @@ MAPPEN = (".xlsm", ".xlsx", ".xlsb", ".xls", ".xltm")
 ZEIT_MAX = 900
 MAX_ZELLEN = 2000
 MAX_AUSGABE = 12_000
+GEDULD = 5                                           # Sekunden, bis eine beantwortete Meldung geschlossen sein muss
 ATTRAPPE = ""                                        # nur für Tests: ersetzt im Skript das echte Office
 
 SCRIPT = r"""
@@ -291,15 +293,21 @@ def lauf(auftrag: dict, sekunden: int, knoepfe=(), halt=lambda: False) -> dict:
             elif time.time() > ende:
                 out["abbruch"] = "zeit"
             for m in _meldungen(eigener) if eigener else []:
-                if m["id"] in gesehen and time.time() - gesehen[m["id"]] < 5:
+                alt = gesehen.get(m["id"])
+                if alt and time.time() - alt["zeit"] < GEDULD:
                     continue                         # schon beantwortet, schließt sich gerade
+                if alt and alt["knopf"] in m["knoepfe"] and alt["mal"] < 4 and alt["was"] == (m["titel"], m["text"], list(m["knoepfe"])):
+                    # Windows verwirft den Klick manchmal, solange das Fenster nicht aktiv ist: derselbe Knopf noch einmal, keine neue Antwort
+                    alt.update(zeit=time.time(), mal=alt["mal"] + 1)
+                    _druecken(m["knoepfe"][alt["knopf"]])
+                    continue
                 if m["id"] not in gesehen:           # Texte sind erst einen Moment nach dem Fenster da
                     time.sleep(0.3)
                     m = next((x for x in _meldungen(eigener) if x["id"] == m["id"]), None)
                     if m is None:
                         continue
-                gesehen[m["id"]] = time.time()
                 k = antwort(m, out["schritt"], knoepfe) if len(out["meldungen"]) < 40 else None
+                gesehen[m["id"]] = {"zeit": time.time(), "knopf": k, "mal": 1, "was": (m["titel"], m["text"], list(m["knoepfe"]))}
                 out["meldungen"].append({"titel": m["titel"], "text": m["text"], "knoepfe": list(m["knoepfe"]), "gedrueckt": k or ""})
                 if k is None:
                     out["abbruch"] = "meldung"
@@ -326,6 +334,18 @@ def lauf(auftrag: dict, sekunden: int, knoepfe=(), halt=lambda: False) -> dict:
     if not out["ergebnisse"] and not out["abbruch"] and fehler and fehler[0]:
         out["ergebnisse"].append({"ergebnis": "fehler", "grund": fehler[0].decode("utf-8", "replace").strip()[:500]})
     return out
+
+
+# ---------------------------------------------------------------- Herkunft
+def aus_dem_internet(pfad: Path) -> bool:
+    """Trägt die Datei die Markierung, mit der Windows Heruntergeladenes kennzeichnet? Office sperrt dann ihre Makros. Beim Kopieren
+    ginge sie verloren, also sieht die App vorher nach."""
+    try:
+        text = Path(f"{pfad}:Zone.Identifier").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    m = re.search(r"(?mi)^\s*ZoneId\s*=\s*(\d+)", text)
+    return not m or int(m[1]) >= 3                    # unlesbar: vorsichtshalber ja
 
 
 # ---------------------------------------------------------------- VBA-Dateien
@@ -456,6 +476,10 @@ def ausfuehren(project, ask, macros, workbook="", modules=None, buttons=None, re
     mappe = project.resolve(workbook) if workbook else None
     if mappe is not None and (not mappe.is_file() or mappe.suffix.lower() not in MAPPEN):
         return ToolResult(f"Error: {workbook} is no Excel workbook in this project.", sprache.t("Arbeitsmappe nicht gefunden"), ok=False)
+    if mappe is not None and aus_dem_internet(mappe):
+        return ToolResult(f"Not run: Windows marks {workbook} as downloaded from the internet, and Office blocks macros in such files. Only the user "
+                          "can lift this, if they trust the source: File Explorer > Properties > Unblock. Never remove the mark or copy the "
+                          "file to get around it. Tell the user.", sprache.t("Die Arbeitsmappe stammt aus dem Internet, ihre Makros sind gesperrt"), ok=False)
     dateien: list[Path] = []
     for m in modules if isinstance(modules, list) else [modules] if modules else []:
         p = project.resolve(str(m))
