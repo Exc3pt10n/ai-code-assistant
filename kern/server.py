@@ -1187,7 +1187,7 @@ class App:
 
     # ---------- Updates ----------
     def _set_update(self, **kw):
-        self.update = {"current": __version__, "freigabe": self.update.get("freigabe"), **kw}
+        self.update = {"current": __version__, "freigabe": self.update.get("freigabe"), "bau": self.update.get("bau"), **kw}
         self.bus.publish({"type": "update", **self.update})
 
     def start_update_check(self, install: bool | None = None):
@@ -1222,14 +1222,15 @@ class App:
 
     # Versionen freigeben: nur für den Herausgeber, siehe freigeben.py
     def freigabe_suchen(self):
-        """Wartet ein Entwurf? Fragt nur auf einem Rechner, auf dem ein Freigabe-Schlüssel liegt."""
+        """Wartet ein Entwurf, oder ist der Bau einer Version gescheitert? Fragt nur auf einem Rechner, auf dem ein Freigabe-Schlüssel liegt."""
         if not freigeben.vorhanden():
             return
         try:
             version = freigeben.wartet(self._gh(), self.settings["update_repo"])
+            bau = freigeben.bau_gescheitert(self._gh(), self.settings["update_repo"])
         except github.GitHubError:
             return
-        self.update["freigabe"] = version
+        self.update |= {"freigabe": version, "bau": bau}
         self.bus.publish({"type": "update", **self.update})
 
     def freigabe(self, was: str = "", b: dict | None = None) -> dict:

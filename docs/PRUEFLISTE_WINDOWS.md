@@ -1,6 +1,6 @@
 # Prüfliste vor einer Veröffentlichung
 
-Stand: Version 0.58.0. Die automatischen Tests decken das meiste ab. Diese Liste nennt, was vor der Freigabe grün sein muss und
+Stand: Version 0.59.0. Die automatischen Tests decken das meiste ab. Diese Liste nennt, was vor der Freigabe grün sein muss und
 was nur ein echter Rechner zeigen kann. Auffälliges mit **Einstellungen → Über und Hilfe → Fehlerbericht speichern** festhalten.
 
 ## Automatisch, muss grün sein
@@ -8,6 +8,7 @@ was nur ein echter Rechner zeigen kann. Auffälliges mit **Einstellungen → Üb
 - [ ] „Tests unter Linux“ auf der letzten Fassung
 - [ ] „Tests unter Windows“ auf der letzten Fassung. An einem Pull-Request startet dieser Lauf nur von Hand.
 - [ ] Bau des Installationsprogramms auf `main`: Er installiert, startet und deinstalliert die App zur Probe und legt den Entwurf an.
+      Scheitert er, zeigt die App das beim Herausgeber oben im Fenster an.
 
 ## Freigabe, nur auf dem Rechner des Herausgebers
 

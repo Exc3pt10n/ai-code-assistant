@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.59.0 – 30.12.2026
+
+**Neu**
+- **Gescheiterter Bau wird angezeigt (nur für den Herausgeber):** Scheitert der Bau einer neuen Version auf GitHub oder wird er abgebrochen, steht das jetzt oben im Fenster und unter „Versionen freigeben“, mit Link zum Lauf. Bisher hieß es dort nur, dass keine Version auf eine Freigabe wartet.
+
 ## 0.58.0 – 30.12.2026
 
 **Neu**

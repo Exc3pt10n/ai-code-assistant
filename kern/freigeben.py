@@ -10,6 +10,7 @@ einem anderen Rechner wieder her.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -20,6 +21,7 @@ from . import geheim, github, sprache, unterschrift, updater
 from .config import data_dir, privat_schreiben
 
 HOECHSTENS = 60        # so viele Änderungen nennt die Übersicht einzeln
+BAU_LAUF = "windows-installer.yml"      # baut auf main jede neue Version und legt den Entwurf an
 
 
 class FreigabeError(Exception):
@@ -121,6 +123,25 @@ def wartet(gh: github.GitHub, repo: str) -> str | None:
     return r["tag_name"].lstrip("v") if r else None
 
 
+def bau_gescheitert(gh: github.GitHub, repo: str) -> dict | None:
+    """Der neueste Bau-Lauf auf main, wenn er scheiterte oder abgebrochen wurde. Dann fehlt der Entwurf, und ohne Hinweis sähe
+    es so aus, als gäbe es keine neue Version. Läuft schon der nächste, ist das überholt. Keine Auskunft von GitHub: None."""
+    try:
+        daten, _ = gh._req("GET", f"/repos/{repo}/actions/workflows/{BAU_LAUF}/runs?branch=main&per_page=1")
+        lauf = next(iter(daten.get("workflow_runs") or []), None) if isinstance(daten, dict) else None
+        if not lauf or lauf.get("status") != "completed" or lauf.get("conclusion") in ("success", "skipped", "neutral"):
+            return None
+        out = {"url": str(lauf.get("html_url") or ""), "abgebrochen": lauf.get("conclusion") == "cancelled", "version": ""}
+    except github.GitHubError:
+        return None
+    try:
+        datei, _ = gh._req("GET", f"/repos/{repo}/contents/kern/__init__.py?ref={lauf.get('head_sha')}")
+        out["version"] = updater.version_in({"kern/__init__.py": base64.b64decode(datei["content"])}) or ""
+    except (github.GitHubError, KeyError, TypeError, ValueError):
+        pass                             # dann eben ohne Nummer
+    return out
+
+
 def _anhang(release: dict, name: str) -> dict | None:
     return next((a for a in release.get("assets") or [] if a.get("name") == name), None)
 
@@ -173,7 +194,8 @@ def uebersicht(gh: github.GitHub, repo: str) -> dict:
     """Alles für die Karte in den Einstellungen."""
     if not darf(gh, repo):
         return {"darf": False}
-    out: dict = {"darf": True, "schluessel": vorhanden(), "aktiv": bool(unterschrift.OEFFENTLICH), "entwurf": None}
+    out: dict = {"darf": True, "schluessel": vorhanden(), "aktiv": bool(unterschrift.OEFFENTLICH), "entwurf": None,
+                 "bau": bau_gescheitert(gh, repo)}
     try:
         if roh := _privat():
             out["oeffentlich"] = unterschrift.oeffentlich(roh).hex()
