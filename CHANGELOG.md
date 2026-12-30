@@ -2,6 +2,11 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.50.0 – 30.12.2026
+
+**Neu**
+- **Seitenleisten in der Breite ändern:** Zieh am Rand der Leiste links oder der Umgebung rechts. AICA merkt sich die Breite auch nach einem Neustart, ein Doppelklick auf den Rand stellt den Standard wieder her. Mit der Tastatur geht es über die Pfeiltasten.
+
 ## 0.47.4 – 30.12.2026
 
 **Behoben**

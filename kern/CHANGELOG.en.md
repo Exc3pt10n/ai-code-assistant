@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.50.0 – December 30, 2026
+
+**New**
+- **Resizable sidebars:** Drag the edge of the sidebar on the left or the environment on the right. AICA remembers the width even after a restart, and a double-click on the edge restores the default. On the keyboard, use the arrow keys.
+
 ## 0.47.4 – December 30, 2026
 
 **Fixed**
