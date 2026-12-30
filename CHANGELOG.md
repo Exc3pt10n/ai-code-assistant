@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.58.0 – 30.12.2026
+
+**Neu**
+- **Pakete in einem Schritt nachschlagen:** Das Modell sieht auf einmal, welche Fassung installiert ist, wer sie verlangt, welche Sicherheitslücken bekannt sind, welche Fassung sie behebt und ob die Lizenz kommerzielle Nutzung erlaubt. Eine unbekannte Lizenz gilt als unklar, nie als erlaubt. Das geht für npm, NuGet, PyPI und Composer. Gefragt werden das Paketverzeichnis und osv.dev, nach den Regeln für das Internet.
+- **Updates von Dependabot und Renovate zusammen mergen:** `/updates` zeigt alle offenen mit Prüfungen und Größe des Sprungs. Du kreuzt an, was gemergt wird. Zur Auswahl stehen nur grün geprüfte ohne Konflikte, deren Commits alle vom Bot stammen.
+- **Schutz für Migrationen:** Will das Modell eine Migration ändern, die schon im Hauptzweig steht, hält AICA es auf und verlangt eine neue Datei. Vor einem Pull-Request sieht AICA noch einmal nach.
+- **Andere Versionen als auf GitHub:** Läuft bei dir zum Beispiel PHP 8.3, während GitHub mit 8.5 prüft, weiß das Modell das und beachtet es.
+
 ## 0.57.0 – 30.12.2026
 
 **Neu**

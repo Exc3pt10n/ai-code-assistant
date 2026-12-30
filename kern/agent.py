@@ -17,7 +17,7 @@ from typing import Callable
 
 from .backends import (WARTEN, WARTEN_ALLEIN, BackendError, Cancelled, ToolsUnsupported, Voruebergehend, abwarten, cancellable_chat,
                        geduldig_chat, is_cloud_model, schnell, viel_platz)
-from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, linux, linuxdatenbank, lint, nachrichten, nachschlagen, nachziehen, notizen, ocr, office, ohneauftrag, ordnerregeln, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testbefehl, testschutz, verlauf, webansicht, website, wirkung, zeilenkommentar, zugaenge, zweig
+from . import absicht, altneu, angebot, antwortcode, attachments, befehle, beweis, checkpoint, codemod, erwaehnung, excel, exceldatei, fassungsvergleich, fehlerstellen, fremdtext, geheimdateien, gitchat, guard, herkunft, hook_ereignisse, hooks, kleinfehler, kosten, lint, linux, linuxdatenbank, nachrichten, nachschlagen, nachziehen, notizen, ocr, office, ohneauftrag, ordnerregeln, paketinfo, plugins, programme, projektregeln, projekttexte, protokoll, prpruefung, pycheck, regeln, review, rollen, schemaorg, selbsttest, skills, sprache, sqldialekt, stillstand, testbefehl, testschutz, updates, verlauf, webansicht, website, wirkung, zeilenkommentar, zugaenge, zweig
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
@@ -1326,6 +1326,7 @@ class Agent:
         self._bilder_ids: dict[str, str] = {}      # angehängte Bilder: Name -> Kennung des Anhangs, zum Hochladen
         self.toolbox.bilder = self._bilder
         self._notizen = notizen.ChatNotizen()       # Notizen zum Projekt: je Chat fester Abschnitt im Systemtext
+        self._pakete_an = False
         self.verteiler: nachziehen.Verteiler | None = None    # andere Projekte für /rollout (setzt der Server)
         self.postfach: nachrichten.Postfach | None = None     # Nachrichten anderer Unterhaltungen (setzt der Server)
         self._rollen = rollen.ChatRollen()          # eigene Helfer-Rollen, Stand vom Beginn des Auftrags
@@ -1628,7 +1629,7 @@ class Agent:
                     getattr(self, "_turn_text", "") or "", self._post_ort()):
                 specs = specs + self._post_specs()
         if specs is not None:
-            specs = specs + self._excel_specs() + self._plugin_specs() + self._review_specs()
+            specs = specs + self._excel_specs() + self._plugin_specs() + self._review_specs() + self._paket_specs()
         if specs:
             specs = specs + nachschlagen.specs(self._quellen)
             specs = self._rollen.specs(specs, int(self.settings["num_ctx"]))
@@ -1676,6 +1677,15 @@ class Agent:
         frei = self.free_chat()
         return excel.specs(anhaenge + ([] if frei else self.project.mappen), not frei and self.settings.get("work_mode") != "chat") \
             + ([] if frei else office.specs(self.project, self.settings))
+
+    def _paket_specs(self) -> list[dict]:
+        """`package_info` in Projekten mit Paketen; bei kleinem Gedächtnis erst, wenn es um Pakete geht."""
+        if self.free_chat() or not self.project:
+            return []
+        self._pakete_an = bool(self._pakete_an or paketinfo.HINT.search(self._turn_text or ""))
+        if int(self.settings.get("num_ctx") or 0) <= SMALL_CTX and not self._pakete_an:
+            return []
+        return paketinfo.specs(self.project.root, self.project.files, self.settings)
 
     def _excel_auftrag(self) -> bool:
         cmd = getattr(self, "_command", None)
@@ -1991,12 +2001,14 @@ class Agent:
         if self._quellen:
             s = s.replace("\n\nEnvironment:", nachschlagen.REGEL + "\n\nEnvironment:", 1)
         s += plugins.anweisungen(self.project.root, self.settings)
+        if not self.settings.get("messlauf"):
+            s += fassungsvergleich.hinweis(self.project.root)
         s += projektregeln.prompt_block(self.project.root, self._skill_root(), num_ctx)
         self._rules_sig = projektregeln.signature(self.project.root, self._skill_root()), testbefehl.eigener(self._skill_root() or self.project.root)
         s += skill_block + notiz_block
         if not self.native_tools:
             s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills)
-                                                               + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._plugin_specs() + self._review_specs() + nachschlagen.specs(self._quellen)))
+                                                               + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._plugin_specs() + self._review_specs() + self._paket_specs() + nachschlagen.specs(self._quellen)))
         self.system = s
         self._map_files = set(self.project.files)
 
@@ -4211,6 +4223,11 @@ class Agent:
             return review.auftrag(self, tid, shown, {"name": eigen[0], "quelle": "eingebaut"}, ablauf=eigen[1])
         if cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == nachziehen.NAME and not self.free_chat():
             return review.auftrag(self, tid, shown, cmd, ablauf=lambda *_: nachziehen.ausfuehren(self, cmd["args"]))
+        if cmd and cmd["quelle"] == "eingebaut" and cmd["name"] == updates.NAME and not self.free_chat():
+            def sammeln(*_):
+                g = self.toolbox._github()
+                return updates.ausfuehren(self, g.repo_name(self.project.root), g)
+            return review.auftrag(self, tid, shown, cmd, ablauf=sammeln)
         issue_text = ""
         if cmd is None and not atts and not self.settings.get("unattended") and not self.free_chat() and (satz := ghissues.verstehen(text)):
             cmd = befehle.expand(f"/issue {satz[0]}", self._skill_root())       # „Behebe Issue 591“: Pull-Request nur auf Wunsch

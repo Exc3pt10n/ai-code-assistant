@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.57.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.58.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -149,6 +149,9 @@ only your user account can open that folder. macOS has not been tested yet.
 - **Pull requests as links:** when an answer mentions a pull request (“PR 12”, “#13”, `owner/name#7`), a click opens it on GitHub. The project's repository is meant, or the one from the task. If more than one is possible, for example with a fork, the number stays plain text. The app does not check whether the pull request exists.
 - **Watch pull requests:** `/watch 12` or `/watch` with the address, also for other people's repositories. A tile in the conversation always shows the current state, new comments get their own card. Once the checks are green it offers “Merge”: AICA shows what will be merged and only does it after you confirm. The app fixes failed checks on your own pull requests in your own repositories by itself (can be turned off), asks before every command and uploads nothing. Comments never trigger anything.
 - **Review a pull request:** `/review 674` or “Review PR 674” reviews exactly this pull request, also one by somebody else, without switching the branch. `/security 674` looks for security vulnerabilities in it. The report also names failed checks and conflicts. “Post the findings on GitHub” publishes the confirmed findings as comments on the lines. You see the whole text first and confirm it, even with “Everything without asking”. The pull request is never approved or rejected this way.
+- **Updates from Dependabot and Renovate:** `/updates` lists the open pull requests of both bots with their checks and the size of the jump. Then you tick which ones AICA should merge. Only those with passed checks, no conflicts and no commits by others can be chosen. If something was added since the list was shown, nothing is merged.
+- **Look up packages:** before a new or changed dependency the model looks up everything in one step: installed version, what requires it, known vulnerabilities, lowest version without them, and licence. Name and version go to the package registry and to osv.dev. The licence rating is a help, not legal advice.
+- **Migrations:** the model does not change files such as `migrations/0012_name.sql` in passing once they are in the main branch. AICA stops it once and points to a new migration. If you explicitly want the old one changed, that works.
 
 ### Work unattended
 
@@ -219,6 +222,7 @@ Type `/` into the input field to see the list.
 | `/issue` | solve an issue from GitHub, without a number list the open ones |
 | `/website` | bring the WordPress pages and documentation of the program up to date |
 | `/rollout` | apply a change to other projects |
+| `/updates` | check open updates from Dependabot and Renovate and merge them together (without a model) |
 | `/watch` | watch a pull request, end with `stop`, list with `list` |
 | `/compact` | summarize the conversation so far and free up context |
 | `/precheck`, `/submit` | **Plugin: ioBroker**, only for adapters: pre-check and request for inclusion |
@@ -439,7 +443,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.57.0` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.58.0` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 
