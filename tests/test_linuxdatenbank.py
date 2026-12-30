@@ -130,8 +130,11 @@ def test_linux_is_replaced_when_databases_arrive(tmp_path, monkeypatch):
 # ---------- Mit echtem Docker ----------
 @pytest.fixture(scope="module")
 def echt():
+    gewollt = os.environ.get("KERN_LINUX_ECHT") == "1"
+    if os.environ.get("GITHUB_ACTIONS") and not gewollt:     # wslc nicht fragen: Dabei bleiben Windows-Rechner stehen (siehe test_linux.py)
+        pytest.skip("braucht KERN_LINUX_ECHT=1")
     motor = linux.motor()
-    if not motor or (os.environ.get("KERN_LINUX_ECHT") != "1" and linux._kurz([motor, "image", "inspect", linuxdatenbank.ABBILD])[0]):
+    if not motor or (not gewollt and linux._kurz([motor, "image", "inspect", linuxdatenbank.ABBILD])[0]):
         pytest.skip("braucht Docker und das Abbild mit den Datenbanken")
     if linux._kurz([motor, "image", "inspect", linuxdatenbank.ABBILD])[0]:
         assert linux.datenbanken_einrichten(print)
