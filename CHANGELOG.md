@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.56.0 – 30.12.2026
+
+**Neu**
+- **Große Sicherheitsprüfung vor einem Release:** `/audit v1.2.3` liest das ganze Projekt an einem festen Commit, prüft jeden Verdacht am Code nach und schreibt den Bericht nach `security/audits/`. Vorher siehst du, wie viele Anfragen das mindestens braucht. Nach einem Abbruch geht es dort weiter. „Bestanden“ setzt AICA nie selbst.
+- **Eine Änderung in mehrere Projekte:** `/rollout` übernimmt deine offenen Änderungen, einen Zweig oder einen Commit in andere Projekte. Projekte, die dieses hier in ihren Regeln oder Workflows nennen, schlägt AICA zuerst vor. Jedes Projekt bekommt einen eigenen Zweig in einer getrennten Kopie, und du übernimmst oder verwirfst jedes Ergebnis einzeln. Hochgeladen wird nichts.
+- **Prüfungen, die deine Projektregeln verlangen:** Steht in den Regeln, dass vor einem Pull-Request `/security-review` oder `/code-review` laufen soll, kann das Modell diese Prüfung selbst starten. Tippst du diese Befehle ein, laufen `/security` und `/review`.
+
 ## 0.55.0 – 30.12.2026
 
 **Neu**

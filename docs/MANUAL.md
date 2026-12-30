@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.55.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.56.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -131,7 +131,8 @@ only your user account can open that folder. macOS has not been tested yet.
 - **Small mistakes without a model:** if an import is missing after a change in Python or TypeScript and there is exactly one source for it, the app adds it itself. In Python it also removes imports at the end that only this change made unnecessary. Files that followed the project's formatting rules before (ruff, black, prettier, ESLint) are formatted that way again. Then it checks once more and takes the fix back if something new fails.
 - **Old against new after restructuring (Python, Windows):** The app calls the old and the new version of changed functions with the same inputs and reports differences with an example. `/snapshot price` records the current behavior of a function as a test. Both only cover functions that calculate and do not read, store or send anything, and they run with write protection. They do not show whether the old behavior was right.
 - **Stop instead of going round in circles:** if the tests keep failing in the same way despite several changes, the model is told to try another approach. If that does not help, the app stops and the model sums up what is still open.
-- **Thorough review:** `/review` checks open changes, files or a branch, `/security` looks for security vulnerabilities. Every finding has a severity, file and line and is verified against the code. Neither changes anything.
+- **Thorough review:** `/review` checks open changes, files or a branch, `/security` looks for security vulnerabilities. Every finding has a severity, file and line and is verified against the code. Neither changes anything. If the rules of your project ask for such a review before a pull request, the model starts it itself.
+- **Full security audit before a release:** `/audit v1.2.3` reads the whole project at a fixed commit and writes the report to `security/audits/v1.2.3.md`. You see beforehand how many requests this takes at least. After an interruption the same audit continues from there. The result stays “offen” (open) until you set it to “bestanden” (passed) yourself.
 - **View and operate web pages:** the model opens local pages of your project in an invisible browser and sees a screenshot, console errors and failed requests. Needs Edge, Chrome, Chromium or Brave. Internet addresses are blocked there. On request it clicks, fills in fields and presses keys; you confirm this first, except with “Everything without asking”. It is blocked with “Read only”.
 
 ### Restructure without a model
@@ -151,6 +152,7 @@ only your user account can open that folder. macOS has not been tested yet.
 
 ### Work unattended
 
+- **One change in several projects:** `/rollout` takes your open changes, the branch or the last commit and asks which projects should get it. Projects that mention this one in their rules or workflows come first. The model then works through one project after another, each in a separate copy on its own branch. You apply or discard each result under “Scheduled tasks”. Nothing is uploaded.
 - **Scheduled tasks:** daily, on weekdays or every few hours while the app is running. Either read only or in a separate copy; changes end up on their own branch and the app uploads nothing. Scripts of the project can still access the network and, except on Windows, other folders. Skills from the project only run if you approved them before.
 - **Night shift:** a scheduled task on its own branch runs regularly or once during the coming night with a fixed end. If you like, it starts afresh up to three times when an attempt stops early, its tests fail, it changes nothing or its tests also pass without the change. You apply or discard the result with one click. The app cannot tell whether a finished solution is correct, so please look at it first.
 - **Without the interface:** `aica.cmd -p "task" --project PATH` for scripts, with the result as text or with `--format json`. The default is read only; `--write` allows changes, `--commands` allows commands. There are also `--model`, `--timeout`, `--max-steps` and `--log-dir` for metrics and history. On Windows, commands run with write protection; `--no-protection` turns it off. Exit code 0 means done, everything else is explained in `--help` and in the result.
@@ -205,6 +207,7 @@ Type `/` into the input field to see the list.
 | Command | Effect |
 |---|---|
 | `/review`, `/security` | review changes, files, a branch or a pull request |
+| `/audit` | full security audit before a release, with a report in the project |
 | `/test` | write and run permanent tests |
 | `/explain` | explain code in plain words |
 | `/impact` | show what depends on something (without a model) |
@@ -213,6 +216,7 @@ Type `/` into the input field to see the list.
 | `/commit` | commit open changes with a fitting message |
 | `/issue` | solve an issue from GitHub, without a number list the open ones |
 | `/website` | bring the WordPress pages and documentation of the program up to date |
+| `/rollout` | apply a change to other projects |
 | `/watch` | watch a pull request, end with `stop`, list with `list` |
 | `/compact` | summarize the conversation so far and free up context |
 | `/precheck`, `/submit` | **Plugin: ioBroker**, only for adapters: pre-check and request for inclusion |
@@ -433,7 +437,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.55.0` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.56.0` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

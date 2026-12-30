@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, angebot, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, notizen, ollama_tuning, plugins, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, testbefehl, updater, wach, warteschlange, web, website, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, angebot, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, nachziehen, notizen, ollama_tuning, plugins, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, testbefehl, updater, wach, warteschlange, web, website, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, SUMMARY_MARK, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -803,6 +803,7 @@ class App:
         agent.nach_kosten = lambda: self.bus.publish({"type": "kosten", **kosten.auszug(agent.session_stats)})
         agent.postfach = nachrichten.Postfach(self.sessions, lambda: self.session_id,
                                               lambda: self.settings.get("recent_projects") or [])
+        agent.verteiler = nachziehen.Verteiler(self)
         if restore:
             agent.history = list(restore.get("history") or [])
             for k, v in (restore.get("stats") or {}).items():

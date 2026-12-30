@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.56.0 – December 30, 2026
+
+**New**
+- **Full security audit before a release:** `/audit v1.2.3` reads the whole project at a fixed commit, checks every suspicion against the code and writes the report to `security/audits/`. You see beforehand how many requests this takes at least. After an interruption it continues from there. AICA never sets the result to “passed” itself.
+- **One change in several projects:** `/rollout` applies your open changes, a branch or a commit to other projects. AICA first suggests projects that mention this one in their rules or workflows. Each project gets its own branch in a separate copy, and you apply or discard each result. Nothing is uploaded.
+- **Reviews your project rules ask for:** if the rules say that `/security-review` or `/code-review` should run before a pull request, the model can start that review itself. If you type these commands, `/security` and `/review` run.
+
 ## 0.55.0 – December 30, 2026
 
 **New**
