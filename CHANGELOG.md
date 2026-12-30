@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.53.0 – 30.12.2026
+
+**Neu**
+- **Prüfungen von GitHub schon auf deinem PC:** Laufen bei Pull-Requests deines Projekts shellcheck, actionlint, osv-scanner oder gitleaks, prüft AICA das vor dem Öffnen selbst, mit derselben Stufe und denselben Dateien wie auf GitHub. So wird ein Pull-Request seltener rot. Bei gitleaks zählen die neuen Commits, gefundene Werte zeigt AICA nie. Für osv-scanner fragt es vorher, weil Namen und Versionen deiner Pakete an osv.dev gehen.
+- **Die Programme dazu auf Klick:** Fehlen sie, bietet AICA sie unter „Einstellungen“ › „Werkzeuge einrichten“ an (etwa 60 MB), aber nur in Projekten, die sie brauchen.
+- **Shell-Skripte und Workflows:** Sind shellcheck und actionlint da, prüft AICA damit nach jeder Änderung an `.sh`-Dateien und an `.github/workflows/`. Es meldet nur neue Fehler.
+
 ## 0.52.0 – 30.12.2026
 
 **Neu**

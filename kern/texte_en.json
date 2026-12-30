@@ -2346,5 +2346,10 @@
  "Label gibt es nicht: {0}": "Label does not exist: {0}",
  "Label soll dazu und weg": "Label is to be added and removed",
  "Labels sind schon so": "Labels are already like this",
- "Labels von #{0} gesetzt": "Labels of #{0} set"
+ "Labels von #{0} gesetzt": "Labels of #{0} set",
+ "Funde von {0}: {1}": "Findings from {0}: {1}",
+ "Lade {0} {1} …": "Downloading {0} {1} …",
+ "{0} ließ sich nicht einrichten: unerwarteter Inhalt im Archiv.": "{0} could not be set up: unexpected content in the archive.",
+ "{0} ist geladen, startet aber nicht: ": "{0} was downloaded but does not start: ",
+ "Prüfprogramme wie auf GitHub (shellcheck, actionlint, osv-scanner, gitleaks)": "Checkers used on GitHub (shellcheck, actionlint, osv-scanner, gitleaks)"
 }

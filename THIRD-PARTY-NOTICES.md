@@ -65,6 +65,10 @@ Funktion ausdrücklich einschaltest, oder nennt dir den Installationsbefehl:
 | WP-CLI | Prüflauf in WordPress, nur im Linux zum Testen | MIT | https://github.com/wp-cli/wp-cli |
 | Node.js | „Werkzeuge einrichten“ | MIT, mit weiteren Bestandteilen | https://github.com/nodejs/node |
 | Bun | „Werkzeuge einrichten“ | MIT, mit weiteren Bestandteilen (JavaScriptCore: LGPL-2.0) | https://github.com/oven-sh/bun |
+| ShellCheck | „Werkzeuge einrichten“, als eigenes Programm geladen und gestartet | GPL-3.0 | https://github.com/koalaman/shellcheck |
+| actionlint | „Werkzeuge einrichten“ | MIT | https://github.com/rhysd/actionlint |
+| OSV-Scanner | „Werkzeuge einrichten“ | Apache-2.0 | https://github.com/google/osv-scanner |
+| gitleaks | „Werkzeuge einrichten“ | MIT | https://github.com/gitleaks/gitleaks |
 | Python (Paket von NuGet) | „Werkzeuge einrichten“ | Python Software Foundation License | https://www.python.org/ |
 | PHP | „Werkzeuge einrichten“ | je nach Fassung PHP License 3.01 oder BSD-3-Clause | https://github.com/php/php-src |
 | .NET SDK | „Werkzeuge einrichten“ | MIT, einzelne Teile unter Microsoft-Bedingungen | https://github.com/dotnet/sdk |

@@ -44,6 +44,7 @@ REGELN = [
     ("kern/werkzeuge.py", rf'"(?P<name>@?[a-z][\w./-]*)@(?P<fassung>{NUMMER})"', "", "npm:{}", "selbst"),
     ("kern/werkzeuge.py", rf'^CSHARP_LS = "(?P<fassung>{NUMMER})"', "csharp-ls", "nuget:{}", "selbst"),
     ("kern/werkzeuge.py", rf'^BUN = "(?P<fassung>{NUMMER})"', "bun", "npm:{}", "selbst"),
+    ("kern/pruefprogramme.py", rf'^    "(?P<name>[\w-]+/[\w-]+)": \("(?P<fassung>{NUMMER})"', "", "github:{}", "hand"),      # Prüfsummen mitändern
     ("kern/schemaorg.py", rf'^VERSION = "(?P<fassung>{NUMMER})"', "schema-dts", "npm:{}", "selbst"),
     ("kern/plugins/sap/ui5.py", rf'^VERSION = "(?P<fassung>{NUMMER})"', "@openui5/types", "npm:{}", "selbst"),
     ("kern/plugins/sap/abapunit.py", rf'^VERSION = "(?P<fassung>{NUMMER})"', "@abaplint/transpiler-cli", "npm:{}", "hand"),   # passt nur zu OAC_COMMIT

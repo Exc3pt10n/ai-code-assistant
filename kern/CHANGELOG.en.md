@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.53.0 – December 30, 2026
+
+**New**
+- **GitHub's checks on your PC first:** If shellcheck, actionlint, osv-scanner or gitleaks run on your project's pull requests, AICA runs the same check before opening one, with the same severity and the same files as on GitHub. Pull requests fail less often this way. For gitleaks the new commits count, and AICA never shows the values it finds. It asks before running osv-scanner, because names and versions of your packages go to osv.dev.
+- **The programs with one click:** If they are missing, AICA offers them under “Settings” › “Set up tools” (about 60 MB), but only in projects that need them.
+- **Shell scripts and workflows:** If shellcheck and actionlint are there, AICA uses them after every change to `.sh` files and to `.github/workflows/`. It only reports new errors.
+
 ## 0.52.0 – December 30, 2026
 
 **New**

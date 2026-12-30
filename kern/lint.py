@@ -600,6 +600,24 @@ def lint_eslint(root: Path, changes: dict, lines: dict, trust_project: bool = Fa
 _GO_RE = re.compile(r"^(?:vet: )?(?:\./)?(.+?\.go):(\d+)(?::\d+)?: (.*)$")
 
 
+def lint_skripte(root: Path, changes: dict) -> list[tuple[str, list[Issue]]]:
+    """Shell-Skripte mit shellcheck, Workflows für GitHub mit actionlint (kern/pruefprogramme.py)."""
+    from . import pruefprogramme
+    out = []
+    for name, passt, pruefe in (("shellcheck", r"\.(?:sh|bash)$", pruefprogramme.shellcheck),
+                                ("actionlint", r"^\.github/workflows/[^/]+\.ya?ml$", pruefprogramme.actionlint)):
+        neu, lief = [], False
+        for rel, (alt, text) in changes.items():
+            if text is None or not re.search(passt, rel) or _is_selftest(rel) or (nachher := pruefe(root, rel, text)) is None:
+                continue
+            lief = True
+            vorher = pruefe(root, rel, alt) or [] if alt is not None and nachher else []
+            neu += _new_only([Issue(name, rel, z, r, t[:300]) for z, r, t in nachher], [Issue(name, rel, z, r, t[:300]) for z, r, t in vorher])
+        if lief:
+            out.append((name, neu))
+    return out
+
+
 def lint_go(root: Path, changes: dict, lines: dict) -> tuple[str, list[Issue]] | None:
     from . import testbefehl
     module = sorted({m for r in changes if r.endswith(".go") and (m := testbefehl.go_modul(root, r)) is not None})
@@ -1059,7 +1077,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
                 lint_mypy(root, changes, lines, t or "mypy" in erlaubt, hinweise), lint_node(root, changes),
                 lint_tsc(root, changes, lines, t), lint_eslint(root, changes, lines, t),
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines, t or "cargo" in erlaubt, hinweise),
-                lint_php(root, changes),
+                lint_php(root, changes), *lint_skripte(root, changes),
                 lint_dotnet(root, changes, t), *plugins.pruefer(root, changes, lines, t, plugins_aus), lint_sql(root, changes),
                 lint_lsp(root, changes, lines, t, ("cs",) if "dotnet" in erlaubt else ()) if lsp else None):
         if res is None:

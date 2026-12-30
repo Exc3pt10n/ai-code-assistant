@@ -24,7 +24,7 @@ def _ohne_kommentare(text: str) -> str:
 
 
 def ablaeufe(root: Path, g) -> list[str]:
-    """Texte der Workflows, die bei Pull-Requests laufen, samt den wiederverwendeten."""
+    """Texte der Workflows, die bei Pull-Requests laufen, samt den wiederverwendeten. g None: nur die aus diesem Projekt."""
     ordner = Path(root) / ".github" / "workflows"
     out: list[str] = []
     try:
@@ -49,6 +49,8 @@ def ablaeufe(root: Path, g) -> list[str]:
             if not repo:
                 if len(out) <= MAX_ABLAEUFE and (t := lies(Path(root) / pfad)) and t not in out + offen:
                     offen.append(t)
+                continue
+            if g is None:
                 continue
             try:
                 out.append(_ohne_kommentare(g.read(repo, pfad, ref).get("text") or ""))

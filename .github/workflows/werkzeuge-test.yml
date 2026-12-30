@@ -41,13 +41,13 @@ jobs:
           import json, os, shutil, sys
           sys.path.insert(0, os.getcwd())
           from kern import werkzeuge
-          ids = [p['id'] for p in werkzeuge.plan() if not p.get('optional')] + ['bun']     # Bun nennt der Plan nur in passenden Projekten
+          ids = [p['id'] for p in werkzeuge.plan() if not p.get('optional')] + ['bun', 'pruefer']     # nennt der Plan nur in passenden Projekten
           res = werkzeuge.install(ids, log=lambda m: print('  |', str(m)[:300]))
           for r in res: print('ERGEBNIS', json.dumps(r, ensure_ascii=False))
           werkzeuge.activate()
           base = str(werkzeuge.base()).lower()
           bad = [r['id'] for r in res if not r['ok']]
-          for exe in ['python', 'node', 'npm', 'bun', 'bunx', 'php', 'git', 'dotnet', 'csharp-ls', 'pyright-langserver', 'intelephense', 'abaplint']:
+          for exe in ['python', 'node', 'npm', 'bun', 'bunx', 'shellcheck', 'actionlint', 'osv-scanner', 'gitleaks', 'php', 'git', 'dotnet', 'csharp-ls', 'pyright-langserver', 'intelephense', 'abaplint']:
               p = shutil.which(exe) or ''
               ours = p.lower().startswith(base)
               print('PROGRAMM', exe, p, 'unser' if ours else 'FREMD')
@@ -69,6 +69,12 @@ jobs:
               r = subprocess.run([shutil.which(cmd[0])] + cmd[1:], capture_output=True, text=True)
               print(cmd[0], r.returncode, (r.stdout + r.stderr).strip()[:300])
               assert r.returncode == 0
+          from pathlib import Path
+          from kern import pruefprogramme as pp
+          for funde in (pp.shellcheck(Path.cwd(), "start.sh", "#!/bin/bash\r\ncd $1\r\n"),
+                        pp.actionlint(Path.cwd(), ".github/workflows/x.yml", "on: push\njobs:\n  a:\n    runs-on: gibtsnicht\n    steps:\n      - run: echo\n")):
+              print("PRUEFER", funde)
+              assert funde
           r = subprocess.run([shutil.which("php"), "-r", php], capture_output=True, text=True)
           assert "kein-" not in r.stdout, r.stdout
           # wie im Projekt vom 30.12.2026: „npm test“ ruft „bun test“ auf
@@ -92,12 +98,12 @@ jobs:
           d = w.veraltet()
           assert d == {"alt": [], "offen": []}, d
           # so, als wären sie älter: gleiche Reihe, erste Fassung
-          alt = {k: v if k in ("sprachserver", "csharp-ls", "abapunit", "bun") else ".".join(v.split(".")[:2]) + ".0" for k, v in w._gemerkt().items() if ":" not in k}
-          alt.update({"csharp-ls": "0.1.0", "bun": "1.0.0", "abapunit": "1.0.0", "sprachserver": "alt", "node": "18.0.0", "git": "2.1.0"})
+          alt = {k: v if k in ("sprachserver", "csharp-ls", "abapunit", "bun", "pruefer") else ".".join(v.split(".")[:2]) + ".0" for k, v in w._gemerkt().items() if ":" not in k}
+          alt.update({"csharp-ls": "0.1.0", "bun": "1.0.0", "pruefer": "alt", "abapunit": "1.0.0", "sprachserver": "alt", "node": "18.0.0", "git": "2.1.0"})
           (w.base() / "fassungen.json").write_text(json.dumps(alt))
           ids = [x["id"] for x in w.veraltet()["alt"]]
           print("ALT", w.veraltet())
-          assert set(ids) >= {"node", "bun", "sprachserver", "git", "csharp-ls", "abapunit"}, ids
+          assert set(ids) >= {"node", "bun", "pruefer", "sprachserver", "git", "csharp-ls", "abapunit"}, ids
           subprocess.run([str(w.base() / "python/tools/python.exe"), "-m", "pip", "install", "-q", "--no-deps", "colorama"], check=True)
           def starten(**k):
               p = subprocess.Popen([str(w.base() / "node/node.exe"), "-e", "console.log('da'); setTimeout(() => {}, 1e8)"], stdout=subprocess.PIPE, text=True, **k)
