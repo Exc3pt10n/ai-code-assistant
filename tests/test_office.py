@@ -3,8 +3,8 @@
 Office selbst gibt es auf den Testrechnern nicht. Unter Windows laufen deshalb das echte PowerShell-Skript, echte Meldungsfenster, der echte
 Build und die echte Registrierung, nur das Objekt „Excel“ ist nachgestellt."""
 import json
-import re
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
