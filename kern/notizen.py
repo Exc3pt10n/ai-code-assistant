@@ -35,7 +35,7 @@ KLEIN = 12288                 # bis zu dieser Gedächtnisgröße gibt es das Wer
 _lock = threading.RLock()
 
 # Werkzeuge, deren Ergebnis fremder Text ist (dazu alle MCP-Werkzeuge)
-FREMDE_WERKZEUGE = {"server_run", "web_search", "web_fetch", "open_repository", "db_query", "login_request", "website_pages", "website_read", "website_edit", "github_clone", "github_read", "github_issue", "github_action",
+FREMDE_WERKZEUGE = {"server_run", "web_search", "web_fetch", "open_repository", "db_query", "login_request", "website_pages", "website_read", "website_edit", "github_clone", "github_read", "github_issue", "github_action", "edit_pull_request",
                     "view_page", "read_excel", "check_excel"}
 # Davon: Nach diesen fragt die App auch bei „Alles ohne Nachfrage“ vor Internet und Hochladen, solange der Chat läuft. Suche und Seiten
 # aus dem Internet zählen nicht (Entscheidung Sebastian 28.12.2026: Internet läuft dort ohne Rückfrage).

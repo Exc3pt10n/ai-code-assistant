@@ -2,11 +2,13 @@
 
 Benutzt die Container von WSL (wslc, Windows) oder ein vorhandenes Docker mit Linux-Containern. Der Container sieht nur eine
 Kopie des Projekts, keine Laufwerke und kein Netz. Internet gibt es je Befehl nur nach Rückfrage, dann in einem zweiten
-Container; was dort installiert wurde, wandert danach in den ohne Netz. Ins Projekt schreibt dieses Modul nie zurück.
+Container; was dort installiert oder geladen wurde, wandert danach in den ohne Netz. Ins Projekt schreibt dieses Modul nie zurück;
+eine einzelne Datei liest `holen`, und die Rückfrage davor stellt Toolbox.t_copy_from_linux.
 Grenzen und Messwerte: docs/LINUX.md"""
 from __future__ import annotations
 
 import atexit
+import base64
 import os
 import re
 import secrets
@@ -34,6 +36,7 @@ RUHE = 15                              # Minuten ohne Befehl, danach beendet sic
 ZEIT_MAX = 600                         # Sekunden je Befehl, muss unter RUHE bleiben
 PROJEKT_MAX = 500 * 1024 * 1024
 UMZUG_MAX = 4 * GB                     # Projektkopie samt installierten Paketen, liegt beim Umziehen kurz auf der Platte
+HOLEN_MAX = 2 * 1024 * 1024             # eine Datei aus dem Linux ins Projekt: größer kann man in der Rückfrage nicht mehr lesen
 BEFEHL_MAX = 20000                     # Zeichen; Windows erlaubt insgesamt 32767 je Aufruf
 
 NICHT_KOPIEREN = {".git", "node_modules", ".venv", "venv", "__pycache__", ".aica", ".mypy_cache", ".pytest_cache"}
@@ -63,6 +66,15 @@ class LinuxFehler(Exception):
 
 class Abgebrochen(Exception):
     """Der Nutzer hat gestoppt."""
+
+
+# Ordner, in die Installationsskripte Programme legen. „bash -c“ liest .bashrc nicht, darin trügen sie sich ein.
+SUCHPFAD = ":".join([*(f"/home/aica/{o}/bin" for o in (".local", ".bun", ".deno", ".cargo")), "/usr/local/bin:/usr/bin:/bin"])
+# /tmp zieht mit um, wenn ein Befehl Internet hatte. Über tar im Container: „cp“ kennt keine Auswahl. Zurück kommt nur, was der Befehl
+# geändert hat (ctime, denn Entpacktes behält sein altes Datum), sonst risse es laufenden Servern das Protokoll unter /tmp weg.
+_TMP_PACKEN = ("cd /tmp && find . -mindepth 1 {nur}! -name lebt ! -name vorher ! -name umzug ! -type s -print0 "
+               "| tar --null --no-recursion -T - -cf ~/.aica-tmp.tar")
+_TMP_AUSPACKEN = "tar --no-overwrite-dir -xf ~/.aica-tmp.tar -C /tmp; rm -f ~/.aica-tmp.tar; touch /tmp/umzug"
 
 
 # ---------------------------------------------------------------- Womit? (wslc oder Docker)
@@ -321,7 +333,7 @@ class Linux:
         args = ["run", "-d", "--name", name, "--label", f"{MARKE}=1", "--user", "1000:1000", "--cap-drop", "ALL",
                 "--memory", SPEICHER, "--cpus", str(min(4, os.cpu_count() or 1)), "--ulimit", "nproc=1024",
                 "--network", "bridge" if netz else "none",
-                "--env", "PATH=/home/aica/.local/bin:/usr/local/bin:/usr/bin:/bin", "--env", "NPM_CONFIG_PREFIX=/home/aica/.local",
+                "--env", f"PATH={SUCHPFAD}", "--env", "NPM_CONFIG_PREFIX=/home/aica/.local",
                 # Sonst nimmt Python nach einer schnellen Änderung gleicher Länge noch die alte Fassung aus __pycache__
                 "--env", "PYTHONDONTWRITEBYTECODE=1", "--env", "PYTHONUNBUFFERED=1", "--env", "CI=1", "--env", "NO_COLOR=1",
                 "--env", "PIP_DISABLE_PIP_VERSION_CHECK=1",
@@ -390,17 +402,24 @@ class Linux:
                 da.pop(n)
         self.kopiert = da
 
-    def _umziehen(self, von: str, nach: str) -> None:
-        """Projektkopie und Installiertes von einem Container in den anderen.
+    def _tmp(self, name: str, befehl: str) -> None:
+        code, text = _kurz([self.programm, "exec", "-u", "1000:1000", name, "bash", "-c", befehl], 120)
+        if code:                                         # eine Datei, die sich gerade ändert, ist kein Grund zum Abbrechen
+            _gescheitert("/tmp mitnehmen", text)
+
+    def _umziehen(self, von: str, nach: str, zurueck: bool = False) -> None:
+        """Projektkopie, Installiertes und /tmp von einem Container in den anderen.
 
         Über eine Datei statt über eine Pipe: wslc fragt vor dem Hineinkopieren nach der Größe der Eingabe, und die kennt
         eine Pipe nicht. Dann kommt nur ein Teil oder gar nichts an (gesehen 27.12.2026, wslc 3.0.5). Die Datei wird nie
         ausgepackt und verschwindet beim Schließen."""
+        self._tmp(von, _TMP_PACKEN.format(nur="-cnewer /tmp/umzug " if zurueck else ""))
         for quelle, ziel in (("/projekt", "/"), ("/home/aica", "/home")):
             with tempfile.TemporaryFile() as f:
                 self._kopieren(f"{von}:{quelle}", "-", stdin=subprocess.DEVNULL, stdout=f, groesse=f)
                 f.seek(0)
                 self._kopieren("-", f"{nach}:{ziel}", stdin=f, stdout=subprocess.DEVNULL)
+        self._tmp(nach, _TMP_AUSPACKEN)
 
     def _kopieren(self, quelle: str, ziel: str, stdin, stdout, groesse=None) -> None:
         with tempfile.TemporaryFile() as fehler:
@@ -438,11 +457,11 @@ class Linux:
         zweiter = self._starten(netz=True)
         try:
             self._umziehen(self.name, zweiter)
-            _kurz([self.programm, "exec", self.name, "touch", "/tmp/vorher"])
+            _kurz([self.programm, "exec", self.name, "bash", "-c", "rm -f /home/aica/.aica-tmp.tar; touch /tmp/vorher"])
             ergebnis = self._ausfuehren(zweiter, text, sekunden, stopp)
             if zweiter in _LEBEND:                       # sonst hing der Befehl und der Container musste weg
                 try:
-                    self._umziehen(zweiter, self.name)
+                    self._umziehen(zweiter, self.name, zurueck=True)
                 except LinuxFehler:
                     self.weg()                           # womöglich halb kopiert: beim nächsten Befehl frisch anfangen
                     raise
@@ -483,6 +502,22 @@ class Linux:
                            "find . \\( -name node_modules -o -name __pycache__ -o -name .pytest_cache -o -name .git \\) -prune "
                            "-o -type f -newer /tmp/vorher -print 2>/dev/null | head -200"])
         return sorted(z[2:] for z in aus.splitlines() if z.startswith("./")) if code == 0 else []
+
+    def holen(self, name: str) -> bytes:
+        """Inhalt einer Datei aus der Projektkopie. Als base64, weil die Ausgabe von wslc und Docker für Text gedacht ist."""
+        if not self.name:
+            raise LinuxFehler(sprache.t("Das Linux läuft nicht mehr, seine Dateien sind weg."))
+        code, aus = _kurz([self.programm, "exec", "-u", "1000:1000", "-w", "/projekt", self.name, "bash", "-c",
+                           'touch /tmp/lebt; [ -f "$1" ] || { echo "<fehlt>"; exit 0; }; [ "$(stat -Lc %s -- "$1")" -le "$2" ] || { echo "<gross>"; exit 0; }; '
+                           'echo "<b64:$(base64 -w0 -- "$1")>"', "aica", f"./{name}", str(HOLEN_MAX)], 120)
+        if "<fehlt>" in aus:
+            raise LinuxFehler(sprache.t("Im Linux gibt es {0} nicht.", name))
+        if "<gross>" in aus:
+            raise LinuxFehler(sprache.t("{0} ist zu groß (mehr als {1} MB).", name, HOLEN_MAX // 1024 ** 2))
+        m = re.search(r"<b64:([A-Za-z0-9+/=]*)>", aus)
+        if code or not m:
+            raise LinuxFehler(sprache.t("{0} ließ sich nicht aus dem Linux lesen: {1}", name, _gescheitert("Datei holen", aus)))
+        return base64.b64decode(m[1], validate=True)
 
 
 def fuer(ordner: Path) -> Linux:

@@ -99,6 +99,65 @@ def test_home_folder_is_never_copied(monkeypatch):
         linux.fuer(linux.Path.home())
 
 
+# ---------------------------------------------------------------- Datei ins Projekt holen
+class MitDatei(Nachgestellt):
+    def __init__(self, inhalt):
+        super().__init__()
+        self.inhalt = inhalt
+
+    def holen(self, name):
+        if isinstance(self.inhalt, Exception):
+            raise self.inhalt
+        return self.inhalt
+
+
+@pytest.mark.parametrize("rechte", ["fragen", "dateien", "alles"])
+def test_file_reaches_the_project_only_after_the_user_saw_it(tmp_path, rechte):
+    tb, fragen = _werkzeug(tmp_path, permission_mode=rechte)
+    lock = tb.project.root / "bun.lock"
+    lock.write_bytes(b"eins\r\nzwei\r\n")
+    tb._linux = MitDatei("eins\ndrei ä\n".encode())
+    r = tb.run("copy_from_linux", {"path": "/projekt/bun.lock"})
+    assert not r.ok and lock.read_bytes() == b"eins\r\nzwei\r\n"
+    (art, d), = fragen
+    assert art == "edit" and d["linux"] and d["path"] == "bun.lock" and "-zwei" in d["diff"] and "+drei ä" in d["diff"]
+    tb.ask = lambda art, d: "ja"
+    r = tb.run("copy_from_linux", {"path": "bun.lock"})
+    assert r.ok and "+1 -1" in r.text and lock.read_bytes() == "eins\r\ndrei ä\r\n".encode()      # Zeilenenden der Datei bleiben
+    assert "bun.lock" in tb.changes.originals                                                      # lässt sich rückgängig machen
+    assert "bun.lock" not in tb.seen_files
+
+
+def test_new_file_is_copied_byte_for_byte(tmp_path):
+    tb, _ = _werkzeug(tmp_path, "ja")
+    tb._linux = MitDatei(b"a\n\n\n")
+    assert tb.run("copy_from_linux", {"path": "neu/x.lock"}).ok
+    assert (tb.project.root / "neu" / "x.lock").read_bytes() == b"a\n\n\n"
+
+
+@pytest.mark.parametrize("pfad, inhalt", [("../weg.txt", b"x"), (".git/config", b"x"), ("a.py", b"\0\1"), ("a.py", b"\xff\xfe"),
+                                          ("a.py", linux.LinuxFehler("gibt es nicht"))])
+def test_what_cannot_be_copied_changes_nothing(tmp_path, pfad, inhalt):
+    tb, fragen = _werkzeug(tmp_path, "ja")
+    tb._linux = MitDatei(inhalt)
+    assert not tb.run("copy_from_linux", {"path": pfad}).ok and not fragen
+    assert (tb.project.root / "a.py").read_text(encoding="utf-8") == "print('hallo')\n" and not (tmp_path / "weg.txt").exists()
+
+
+def test_file_changed_while_asking_is_not_overwritten(tmp_path):
+    tb, _ = _werkzeug(tmp_path)
+    datei = tb.project.root / "a.py"
+    tb._linux = MitDatei(b"neu\n")
+    tb.ask = lambda art, d: datei.write_text("vom Nutzer", encoding="utf-8") and "ja"
+    assert not tb.run("copy_from_linux", {"path": "a.py"}).ok and datei.read_text(encoding="utf-8") == "vom Nutzer"
+
+
+def test_copying_needs_the_linux(tmp_path):
+    assert "copy_from_linux" in _namen({**AN}) and "copy_from_linux" not in _namen({**AN, "linux": False})
+    tb, fragen = _werkzeug(tmp_path, "ja")
+    assert "no Linux yet" in tb.run("copy_from_linux", {"path": "a.py"}).text and not fragen
+
+
 # ---------------------------------------------------------------- Kopie
 def test_copy_leaves_out_secrets_links_and_big_folders(tmp_path):
     p = tmp_path / "p"
@@ -274,6 +333,29 @@ def test_real_installed_packages_move_to_closed_linux(l):
     assert l.befehl("ding; cat node_modules/.bin/x; ls /sys/class/net; touch node_modules/y ~/z && echo darf")[2] == "lief\nx\nlo\ndarf\n"
     ids = subprocess.run([l.programm, "container", "list", "--quiet", "--filter", f"label={linux.MARKE}=1"], capture_output=True, text=True).stdout.split()
     assert len(ids) == 1
+
+
+def test_real_downloads_in_tmp_stay(l):
+    """Gesehen 30.12.2026: Bun lag nach einem Befehl mit Internet unter /tmp, war danach weg und wurde zehnmal geladen."""
+    l.befehl("echo offen > /tmp/vorhanden; (while :; do echo x >> /tmp/log; sleep 0.2; done) > /dev/null 2>&1 &")
+    code, _, aus = l.befehl("cat /tmp/vorhanden; mkdir -p '/tmp/b c' && printf '#!/bin/sh\\necho lief' > '/tmp/b c/ding' && chmod +x '/tmp/b c/ding' "
+                            "&& touch -d 2020-01-01 '/tmp/b c/ding'; mkdir -p ~/.bun/bin && cp '/tmp/b c/ding' ~/.bun/bin/bun", netz=True)
+    assert code == 0 and aus == "offen\n"
+    assert l.befehl("'/tmp/b c/ding'; bun; ls -a ~ | grep aica-tmp")[2] == "lief\nlief\n"
+    a, b = (int(l.befehl("wc -l < /tmp/log; sleep 1")[2]) for _ in range(2))
+    assert b > a                                                     # das Protokoll eines laufenden Servers bleibt seins
+
+
+def test_real_file_comes_back_unchanged(l):
+    l.befehl("printf 'ä\\r\\nb\\n\\n' > 'neu x.lock'; head -c 3000000 /dev/zero > gross; mkdir ordner; head -c 1900000 /dev/urandom > zufall")
+    assert l.holen("neu x.lock") == "ä\r\nb\n\n".encode()
+    assert len(l.holen("zufall")) == 1900000
+    for name in ("gross", "fehlt", "ordner"):
+        with pytest.raises(linux.LinuxFehler):
+            l.holen(name)
+    l.weg()
+    with pytest.raises(linux.LinuxFehler):
+        l.holen("neu x.lock")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Hülle ist ein Shell-Skript")

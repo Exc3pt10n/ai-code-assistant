@@ -1631,11 +1631,13 @@ def test_push_as_pull_request_on_new_branch(tmp_path, monkeypatch):
     (a / "app.py").write_text("x = 99\n", encoding="utf-8")
     from kern import zweigname
     monkeypatch.setattr(zweigname.random, "shuffle", lambda x: None)
+    (a / "pull_request_template.md").write_text("## Geprüft\n- [ ] Tests\n", encoding="utf-8")
     res = gh.push_changes(a, "Fälligkeit über Feiertage", as_pr=True)
     assert res["new_branch"] == "ai/calm-river" and res["branch"] == res["new_branch"]
     assert res["pr"]["number"] == 7 and res["base"] == "main"
     post = [c for c in calls if c[0] == "POST"][0]
     assert post[1] == "/repos/demo/proj/pulls" and post[2]["head"] == res["branch"] and post[2]["base"] == "main"
+    assert post[2]["body"].endswith("\n\n## Geprüft\n- [ ] Tests")          # Vorlage des Projekts, wie auf GitHub im Browser
     # Hauptzweig auf GitHub unverändert, neuer Zweig dort angekommen
     import subprocess
     remote_branches = subprocess.run(["git", "branch", "--list"], cwd=bare, capture_output=True, text=True).stdout

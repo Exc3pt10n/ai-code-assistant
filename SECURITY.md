@@ -56,6 +56,7 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
   Jedem Release liegt `SHA256SUMS.txt` bei; der Updater prüft damit jede Programmdatei und spielt nie eine ältere
   Version ein.
 - **Linux zum Testen (freiwillig):** Programme und Tests laufen in einem Container ohne Netz mit einer Kopie des Projekts.
+  Eine Datei daraus kommt nur nach Ansicht der Änderung und Zustimmung ins Projekt.
   Grenzen: [docs/LINUX.md](docs/LINUX.md).
 - **Plugins:** Die App lädt nur Plugins, die mit ihr ausgeliefert werden.
 - **Unterschrift:** Der Herausgeber unterschreibt jede Version auf seinem eigenen Rechner (Ed25519). Ab 0.30.56 prüft der

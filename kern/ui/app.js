@@ -1930,7 +1930,7 @@ function linuxHtml(d) {
   if (j.running) return setRow({ title: T("Linux zum Testen"), short: T`<span role="status">${esc(j.step || T("Einen Moment …"))} Du kannst dabei weiterarbeiten.</span>`, control: "" });
   if (d.ready) return setSwitch("sLinux", d.on, { title: T("Programme in einem Linux testen"),
       short: T("Das Modell arbeitet dort nur mit einer Kopie. Dein PC und dein Projekt bleiben unberührt."),
-      more: T("Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus. Es sieht dort nur eine Kopie des Projekts, ohne Zugangsdaten wie <code>.env</code>. Dein PC und dein Projekt bleiben unberührt, darum fragt die App vor diesen Befehlen nicht. Ins Internet kommt das Linux nur, wenn du es jedes Mal erlaubst.") })
+      more: T("Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus. Es sieht dort nur eine Kopie des Projekts, ohne Zugangsdaten wie <code>.env</code>. Dein PC und dein Projekt bleiben unberührt, darum fragt die App vor diesen Befehlen nicht. Ins Internet kommt das Linux nur, wenn du es jedes Mal erlaubst. Eine Datei daraus kommt nur ins Projekt, wenn du die Änderung gesehen und bestätigt hast.") })
     + `<div class="set-pad">${msg}${T`<button class="btn small danger" id="linuxWeg">Linux löschen</button>`}</div>`;
   return setRow({ title: T("Linux zum Testen (freiwillig)"),
       short: T`Das Modell kann Programme und Tests dann in einem abgeschotteten Linux ausprobieren statt direkt auf deinem PC. Der Download ist etwa 500 MB groß, auf der Platte werden daraus rund 2 GB. ${d.wsl || d.docker ? ""
@@ -3091,7 +3091,7 @@ function zeigeAntwort(t, offen = false) {
 
 // ---------- Arbeitsblock: alle Schritte eines Abschnitts zusammengeklappt, oben eine Live-Statuszeile ----------
 const READ_TOOLS = /^(read_file|github_read)$/;
-const CHANGE_TOOLS_UI = /^(write_file|edit_file|rename_symbol|move_file|rename_parameter|move_symbol|extract_function|restore_file)$/;
+const CHANGE_TOOLS_UI = /^(write_file|edit_file|rename_symbol|move_file|rename_parameter|move_symbol|extract_function|restore_file|copy_from_linux)$/;
 
 function workOpen(t) {
   if (t.work && !t.work.done) return t.work;
@@ -3607,6 +3607,7 @@ function handle(ev) {
           <ul class="commit-files">${commits}${ev.count > (ev.commits || []).length ? T`<li>… und ${ev.count - ev.commits.length} weitere</li>` : ""}</ul>
           ${(ev.uncommitted || []).length ? T`<div class="explain">Nicht dabei (nicht committet, bleibt lokal): ${ev.uncommitted.map(klar).join(", ")}</div>` : ""}
           ${ev.body ? T`<div class="explain">Beschreibung:</div>${klarBox(ev.body)}` : ""}
+          ${(ev.vorlage || []).length ? T`<div class="explain warn">${ic("alert")} Aus der Vorlage des Projekts fehlt: ${ev.vorlage.map(klar).join(", ")}</div>` : ""}
           <div class="card-actions"><button class="btn primary" data-a="ja">Hochladen und öffnen</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "github_action") {
@@ -3622,6 +3623,17 @@ function handle(ev) {
           ${ev.text ? klarBox(ev.text) : ""}
           <div class="card-actions"><button class="btn ${heikel ? "" : "primary"}" data-a="ja">${m ? (heikel ? T("Trotzdem mergen") : T("Mergen")) : ev.action === "close" ? T("Schließen") : T("Kommentar senden")}</button>
           <button class="btn ${heikel ? "primary" : "danger"}" data-a="nein">Ablehnen</button></div>`;
+        prLinks.bestaetigt(turnCtx(ev.turn), ev.repo, ev.number);
+        prLinks.meldung(c.querySelector(".card-title"), ev.repo);
+      } else if (ev.kind === "pr_text") {
+        c.dataset.what = `#${ev.number}`;
+        c.innerHTML = T`<div class="card-title">${ic("info")} Beschreibung von Pull-Request #${ev.number} ändern?</div>
+          <div style="margin-top:6px"><b>${klar(ev.title)}</b></div>
+          <div class="explain">In <b>${klar(ev.repo)}</b>, mit deinem GitHub-Konto. Auf GitHub sehen das alle, die das Repository sehen.</div>
+          <div class="explain">So steht es danach dort:</div>${klarBox(ev.text)}
+          ${ev.diff ? T`<div class="explain">Das ändert sich:</div><div class="step-detail voll" style="margin-left:0">${diffHtml(ev.diff, klar)}</div>` : ""}
+          <div class="card-actions"><button class="btn primary" data-a="ja">Beschreibung ändern</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
         prLinks.bestaetigt(turnCtx(ev.turn), ev.repo, ev.number);
         prLinks.meldung(c.querySelector(".card-title"), ev.repo);
       } else if (ev.kind === "vorschlag") {
@@ -3739,9 +3751,10 @@ function handle(ev) {
           <button class="btn" data-a="immer" title="${ev.remember ? T("Gilt dauerhaft für dieses Projekt. In der Projektumgebung (Freigaben) wieder löschbar.") : T("Gilt bis zum Neustart der App.")}">${ev.key === ev.command ? T("Genau diesen Befehl immer erlauben") : T`Immer erlauben für „${klar(ev.key)}“`}${ev.remember ? T(" in diesem Projekt") : T(" (bis zum Neustart)")}</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else {
-        c.innerHTML = T`<div class="card-title">${ic("file")} AI Code Assistant möchte <code>${klar(ev.path)}</code> ändern</div>
+        c.innerHTML = T`<div class="card-title">${ic("file")} ${ev.linux ? T`<code>${klar(ev.path)}</code> aus dem Linux ins Projekt übernehmen?` : T`AI Code Assistant möchte <code>${klar(ev.path)}</code> ändern`}</div>
+          ${ev.linux ? T('<div class="explain">Die Datei hat ein Programm im Linux zum Testen erzeugt.</div>') : ""}
           <div class="step-detail voll" style="margin-left:0">${diffHtml(ev.diff, klar)}</div>
-          <div class="card-actions"><button class="btn primary" data-a="ja">Ändern</button>
+          <div class="card-actions"><button class="btn primary" data-a="ja">${ev.linux ? T("Übernehmen") : T("Ändern")}</button>
           <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       }
       if (ev.anlass) {                       // darf es eigentlich, aber niemand hat es verlangt

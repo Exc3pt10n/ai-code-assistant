@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import gitsicher, herkunft, sprache
+from . import gitsicher, herkunft, prvorlage, sprache
 from .config import ersetzen
 
 # Anmelden mit dem GitHub-Konto („Device Flow“): Die App zeigt einen kurzen Code, du bestätigst ihn im Browser
@@ -587,13 +587,13 @@ class GitHub:
 
     # ---------- Kommentieren, schließen, mergen (jeder Schritt mit Rückfrage, siehe Toolbox.t_github_action) ----------
     def vorgang(self, full_name: str, number: int) -> dict:
-        """Issue oder Pull-Request → {pr, number, title, state, merged, url}."""
+        """Issue oder Pull-Request → {pr, number, title, state, merged, url, text}."""
         if not re.fullmatch(r"[\w-][\w.-]*/[\w-][\w.-]*", full_name or ""):
             raise GitHubError(sprache.t("Repository bitte als besitzer/name angeben."))
         d, _ = self._req("GET", f"/repos/{full_name}/issues/{int(number)}")
         pr = d.get("pull_request")
         return {"pr": pr is not None, "number": d["number"], "title": d.get("title") or "", "state": d.get("state") or "",
-                "merged": bool((pr or {}).get("merged_at")), "url": d.get("html_url") or ""}
+                "merged": bool((pr or {}).get("merged_at")), "url": d.get("html_url") or "", "text": d.get("body") or ""}
 
     def pr_stand(self, full_name: str, number: int) -> dict:
         """Was man vor dem Mergen wissen muss: Zweige, Stand (sha), Konflikte, Entwurf, Prüfungen, Art des Merges."""
@@ -708,6 +708,9 @@ class GitHub:
         d, _ = self._req("POST", f"/repos/{full_name}/issues/{int(number)}/comments", {"body": text})
         return d.get("html_url") or ""
 
+    def pr_text_setzen(self, full_name: str, number: int, text: str) -> None:
+        self._req("PATCH", f"/repos/{full_name}/pulls/{int(number)}", {"body": text})
+
     def schliessen(self, full_name: str, number: int, grund: str = "") -> None:
         self._req("PATCH", f"/repos/{full_name}/issues/{int(number)}",
                   {"state": "closed", **({"state_reason": grund} if grund else {})})
@@ -810,6 +813,8 @@ class GitHub:
                     text = sprache.t("Von AI Code Assistant hochgeladen. Bitte prüfen, bevor du zusammenführst.")
                     extra = befund(files) if befund else ""       # Befund der Beweisprüfung (Sprint 24)
                     text = f"{text}\n\n{extra}" if extra else text
+                    if vorlage := prvorlage.finden(root):         # wie auf GitHub im Browser: unausgefüllt darunter
+                        text = f"{text}\n\n{vorlage[1]}"
                     if modelle and (commits := herkunft.aus_commits(root, base)):
                         text = herkunft.unter_pr(text, [m for c in commits for m in c])
                     res["pr"] = self.create_pr(full, branch, base, title[:120], text)
