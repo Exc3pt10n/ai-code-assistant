@@ -1,0 +1,15 @@
+# Den Rechnern von GitHub fehlt die Laufzeit für Office-Add-ins, ohne sie lässt sich keines vollständig bauen
+# (tests/test_office.py). Gemeinsam für windows-tests.yml und windows-installer.yml: Fehlt sie nur im zweiten,
+# sind die Prüfungen am Pull-Request grün, und erst nach dem Mergen scheitert die neue Version.
+name: Laufzeit für Office-Add-ins
+description: Visual Studio Tools for Office Runtime mit Prüfsumme einrichten
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: |
+        $f = "$env:RUNNER_TEMP\vstor_redist.exe"
+        Invoke-WebRequest https://download.microsoft.com/download/5/d/2/5d24f8f8-efbb-4b63-aa33-3785e3104713/vstor_redist.exe -OutFile $f -MaximumRetryCount 3 -RetryIntervalSec 10
+        if ((Get-FileHash $f).Hash -ne "CFE1A40BBE4A50022DB2164ABDB0154984E2CECB761A23CDC81CB5754F6E0A18") { throw "Prüfsumme stimmt nicht" }
+        $p = Start-Process $f -ArgumentList "/q","/norestart" -Wait -PassThru
+        if ($p.ExitCode -notin 0, 3010) { throw "Einrichten gescheitert: $($p.ExitCode)" }

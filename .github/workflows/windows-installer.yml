@@ -39,6 +39,8 @@ jobs:
         with:
           npm: pyright@1.1.414 typescript-language-server@6.1.0 typescript@5.9.3
 
+      - uses: ./.github/actions/office-laufzeit
+
       - name: Tests
         shell: bash
         env:
