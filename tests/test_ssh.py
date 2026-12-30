@@ -314,8 +314,7 @@ def server(tmp_path):
         Path("/run/sshd").mkdir(exist_ok=True)
     d = tmp_path / "sshd"
     d.mkdir(mode=0o700)
-    with socket.create_server(("127.0.0.1", 0)) as s:
-        port = s.getsockname()[1]
+    port = 0
     pub = ssh.schluessel_anlegen()
     (d / "auth").write_text(pub + "\n")
     laufend = []
@@ -323,27 +322,38 @@ def server(tmp_path):
     def starten(schluessel="host"):
         if not (d / schluessel).exists():
             subprocess.run([ssh.programm("ssh-keygen"), "-q", "-t", "ed25519", "-N", "", "-f", str(d / schluessel)], check=True)
+        (d / "log").write_text("")
         (d / "conf").write_text(f"Port {port}\nListenAddress 127.0.0.1\nHostKey {(d / schluessel).as_posix()}\n"
                                 f"AuthorizedKeysFile {(d / 'auth').as_posix()}\nStrictModes no\nPasswordAuthentication no\nPermitRootLogin yes\n"
                                 + ("" if os.name == "nt" else "PidFile none\nUsePAM no\n"))
         p = subprocess.Popen([_sshd(), "-D", "-e", "-f", str(d / "conf")], stderr=open(d / "log", "w"))
         laufend.append(p)
-        for _ in range(100):
-            try:
-                socket.create_connection(("127.0.0.1", port), 1).close()
-                return
-            except OSError:
-                time.sleep(0.05)
-        pytest.fail((d / "log").read_text())
+        for _ in range(200):
+            if "listening on 127.0.0.1" in (d / "log").read_text():     # nur dieser sshd, nicht ein anderer Dienst auf dem Port
+                return True
+            if p.poll() is not None:
+                break
+            time.sleep(0.05)
+        return False
 
     def stoppen():
         for p in laufend:
             p.terminate()
             p.wait()
         laufend.clear()
-    starten()
+
+    def neu(schluessel):
+        stoppen()
+        assert starten(schluessel), (d / "log").read_text()
+    for _ in range(5):                      # den freien Port kann bis zum Start ein anderer Test belegen
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            port = s.getsockname()[1]
+        if starten():
+            break
+    else:
+        pytest.fail((d / "log").read_text())
     ssh.upsert({"name": "echt", "host": "127.0.0.1", "port": port, "user": getpass.getuser()})
-    yield {"d": d, "neu": lambda k: (stoppen(), starten(k)), "stoppen": stoppen}
+    yield {"d": d, "neu": neu, "stoppen": stoppen}
     stoppen()
 
 
