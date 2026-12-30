@@ -3880,12 +3880,34 @@ class Agent:
                     return fehlt
         return None
 
-    def _pakete_hinweis(self, cmd: str) -> str:
+    def _was_hilft(self, cmd: str, miss: str) -> dict:
+        """Wie kommt das fehlende Testwerkzeug auf den Rechner? {name} und dazu „baustein“ (lädt die App selbst), „befehl“
+        (Pakete, holt das Modell auf Klick) oder „selbst“ (Befehl oder Adresse für den Nutzer).
+        Gesehen 30.12.2026: „npm test“ rief „bun test“ auf, die App bot nur an, dieselben Tests noch einmal zu starten."""
+        from . import sprachen, werkzeuge
+        teile = (cmd or "").replace('"', " ").split()
+        tool = teile[0].lower().removesuffix(".cmd") if teile else ""
+        d, name = {"name": miss}, miss.lower()
+        pkg = self.project._package_json()
+        pkg = pkg if isinstance(pkg, dict) else {}
+        im_projekt = any(name in (pkg.get(k) or {}) for k in ("dependencies", "devDependencies"))
+        if not im_projekt and (b := werkzeuge.baustein_zu(name)):
+            return {**d, "baustein": b}
+        if not im_projekt and name in ("pnpm", "yarn"):
+            return {**d, "selbst": f"npm install -g {name}"}
+        if not im_projekt and name in sprachen.TOOLS:
+            return {**d, "selbst": sprache.t(sprachen.TOOLS[name][1])}
+        if "-m" in teile[1:-1]:                                   # python -m pytest
+            return {**d, "befehl": f"{teile[0]} -m pip install {miss}"}
+        if tool in ("npm", "yarn", "pnpm", "bun", "composer") and tool != name:
+            return {**d, "befehl": f"{tool} install", "pakete": True}
+        return d
+
+    def _pakete_hinweis(self, cmd: str, miss: str) -> str:
         """Startet npm, yarn … das fehlende Werkzeug, fehlen meist nur die Pakete des Projekts."""
-        tool = (cmd or "").split()[0].lower() if (cmd or "").split() else ""
-        if tool not in ("npm", "yarn", "pnpm", "bun", "composer"):
-            return ""
-        return sprache.t(" Vermutlich fehlen nur die Pakete des Projekts: „{0} install“ im Projektordner holt sie.", tool)
+        hilft = self._was_hilft(cmd, miss)
+        return sprache.t(" Vermutlich fehlen nur die Pakete des Projekts: „{0} install“ im Projektordner holt sie.",
+                         hilft["befehl"].split()[0]) if hilft.get("pakete") else ""
 
     def _pretest(self, tid: str, text: str, test_cmd: str | None, tool_stats: list) -> tuple[str, bool]:
         """Bei Fehler-Aufträgen erst selbst die Tests laufen lassen und dem Modell das echte Ergebnis zeigen.
@@ -3906,7 +3928,7 @@ class Agent:
             self._no_runner = miss
             self.emit({"type": "notice", "turn": tid, "text":
                        sprache.t("Das Testwerkzeug „{0}“ ist auf diesem Rechner nicht installiert – die Tests laufen nicht. "
-                         "AI Code Assistant prüft stattdessen mit einem eigenen Prüfskript.", miss) + self._pakete_hinweis(test_cmd)})
+                         "AI Code Assistant prüft stattdessen mit einem eigenen Prüfskript.", miss) + self._pakete_hinweis(test_cmd, miss)})
             self._no_runner_cmd = test_cmd
             return "", False
         self._vorher_bekannt = True
@@ -5283,7 +5305,7 @@ class Agent:
                             test_cmd, check_kind, by_tests = None, None, False
                             self.emit({"type": "notice", "turn": tid, "text":
                                        sprache.t("Das Testwerkzeug „{0}“ ist auf diesem Rechner nicht installiert – AI Code Assistant prüft "
-                                         "stattdessen mit einem eigenen Prüfskript.", miss) + self._pakete_hinweis(ran)})
+                                         "stattdessen mit einem eigenen Prüfskript.", miss) + self._pakete_hinweis(ran, miss)})
                             self.history.append({"role": "user", "content": pending_note +
                                                  f"[AI Code Assistant ran `{ran}` but the test tool `{miss}` "
                                                  "is not installed on this computer, so the tests did not run. "
@@ -5847,6 +5869,8 @@ class Agent:
             if files and not result.get("check"):       # ungeprüft: den wahren Grund nennen
                 result["limit"] = getattr(self, "_hit_limit", False)
                 result["has_tests"] = (self.project.verify_command(self.settings) or ("", ""))[1] == "tests"
+                if result["has_tests"] and self._no_runner:
+                    result["fehlt"] = self._was_hilft(self._no_runner_cmd or "", self._no_runner)
             if files:     # für „Test schreiben lassen“ in der nächsten Runde
                 self._prev_changed = [p for p in (f.get("path", "") if isinstance(f, dict) else str(f)
                                                   for f in files) if p and not is_selftest_name(p)]

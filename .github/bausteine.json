@@ -110,6 +110,7 @@
   {"name": "pywebview", "fassung": "6.2.1", "stelle": "kern/updater.py", "quelle": "pypi:pywebview", "erneuert": "selbst"},
   {"name": "sqlglot", "fassung": "30.40.0", "stelle": "kern/updater.py", "quelle": "pypi:sqlglot", "erneuert": "selbst"},
   {"name": "@abaplint/cli", "fassung": "2.120.146", "stelle": "kern/werkzeuge.py", "quelle": "npm:@abaplint/cli", "erneuert": "selbst"},
+  {"name": "bun", "fassung": "1.4.5", "stelle": "kern/werkzeuge.py", "quelle": "npm:bun", "erneuert": "selbst"},
   {"name": "csharp-ls", "fassung": "0.30.0", "stelle": "kern/werkzeuge.py", "quelle": "nuget:csharp-ls", "erneuert": "selbst"},
   {"name": "intelephense", "fassung": "1.18.5", "stelle": "kern/werkzeuge.py", "quelle": "npm:intelephense", "erneuert": "selbst"},
   {"name": "pyright", "fassung": "1.1.414", "stelle": "kern/werkzeuge.py", "quelle": "npm:pyright", "erneuert": "selbst"},
