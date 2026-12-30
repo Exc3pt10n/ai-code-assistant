@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.58.0 – December 30, 2026
+
+**New**
+- **Look up packages in one step:** the model sees at once which version is installed, what requires it, which vulnerabilities are known, which version fixes them and whether the licence allows commercial use. An unknown licence counts as unclear, never as allowed. This works for npm, NuGet, PyPI and Composer. AICA asks the package registry and osv.dev, following your internet settings.
+- **Merge updates from Dependabot and Renovate together:** `/updates` shows all open ones with their checks and the size of the jump. You tick what gets merged. Only updates with passed checks and no conflicts, whose commits all come from the bot, can be chosen.
+- **Protection for migrations:** if the model wants to change a migration that is already in the main branch, AICA stops it and asks for a new file. It checks again before a pull request.
+- **Other versions than on GitHub:** if you run PHP 8.3, for example, while GitHub checks with 8.5, the model knows and takes it into account.
+
 ## 0.57.0 – December 30, 2026
 
 **New**

@@ -70,6 +70,12 @@ BUILTIN: dict[str, dict] = {
         "modus": "antwort",
         "text": "(wird von AI Code Assistant selbst ausgeführt)",
     },
+    "updates": {
+        "beschreibung": "Offene Updates von Dependabot und Renovate prüfen und fertige zusammen mergen (ohne Modell)",
+        "argumente": "",
+        "modus": "antwort",
+        "text": "(wird von AI Code Assistant selbst ausgeführt)",
+    },
     "test": {
         "beschreibung": "Bleibende Tests schreiben und ausführen",
         "argumente": "[Datei oder Funktion]",
