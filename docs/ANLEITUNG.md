@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.49.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.51.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -158,7 +158,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 ### Zusätzlicher Schutz
 
 - **Schutz vor Versehen (Versuch, nur Windows, anfangs aus):** Befehle des Modells können außerhalb des Projektordners nichts ändern oder löschen. Lesen und Internet bleiben offen, es ist also kein Schutz gegen gezielte Angriffe. Grenzen und Messwerte: [docs/ABSCHOTTUNG.md](ABSCHOTTUNG.md).
-- **Linux zum Testen (freiwillig):** Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus statt direkt auf deinem PC. Es sieht dort nur eine Kopie des Projekts und kommt nur ins Internet, wenn du es jedes Mal erlaubst. Einrichten mit einem Klick in den Einstellungen; Windows braucht dafür WSL, vorhandenes Docker geht auch. Grenzen: [docs/LINUX.md](LINUX.md).
+- **Linux zum Testen (freiwillig):** Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus statt direkt auf deinem PC. Es sieht dort nur eine Kopie des Projekts und kommt nur ins Internet, wenn du es jedes Mal erlaubst. Eine dort erzeugte Textdatei, etwa eine neue Lock-Datei, kommt nur ins Projekt, nachdem du die Änderung gesehen und bestätigt hast. Einrichten mit einem Klick in den Einstellungen; Windows braucht dafür WSL, vorhandenes Docker geht auch. Grenzen: [docs/LINUX.md](LINUX.md).
 
 ### Fachgebiete (Plugins)
 
@@ -300,6 +300,8 @@ Danach findest du alles im **GitHub-Fenster** (Knopf „GitHub“ oben neben dem
 - **Issues lösen (`/issue`):** `/issue 591` oder „Behebe Issue 591 und öffne einen PR“ liest das Issue samt Kommentaren und gibt es dem Modell als Auftrag. Es prüft das Problem zuerst am Code. Trifft es zu, ändert es den Code auf einem eigenen Zweig und öffnet einen Pull-Request, den du vorher bestätigst. „Fixes #591“ ergänzt die App selbst. Hinter der Nummer kannst du einen Wunsch angeben, zum Beispiel `/issue 591 ändere die Einstellungen nicht`. `/issue` allein zeigt die offenen Issues, ohne Modell. Vor Internet-Zugriffen und Hochladen fragt die App dabei auch bei „Alles ohne Nachfrage“. Bei einem Fork gelten die Issues des ursprünglichen Repositorys, wenn es im Fork keine passenden gibt. In geplanten Aufträgen geht das nicht, denn der Text der Issues kommt von Fremden.
 - **Issues und Pull-Requests lesen:** „Welche Issues sind offen?“ oder „Worum geht es in PR 13?“ beantwortet das Modell mit deinem GitHub-Konto, auch in privaten Repositories. Gehört das private Repository nicht zum offenen Projekt, fragt die App vorher.
 - **Kommentieren, schließen, mergen:** „Schließ Issue 9 mit einer kurzen Begründung“ oder „Merge PR 13“ erledigt AI Code Assistant mit deinem GitHub-Konto. Jeder einzelne Schritt fragt vorher und zeigt Titel und vollen Text, auch bei „Alles ohne Nachfrage“. Vor dem Mergen siehst du den Autor und ob Prüfungen rot, übersprungen oder noch nicht fertig sind. Gemergt wird genau der Stand, den du bestätigt hast. Entwürfe und Pull-Requests mit Konflikten werden nicht gemergt.
+- **Beschreibung eines Pull-Requests ändern:** „Ergänze in PR 65 den Abschnitt zur Durchsicht“ ändert den Text des Pull-Requests. AICA zeigt vorher den vollen neuen Text und was sich ändert, auch bei „Alles ohne Nachfrage“.
+- **Vorlage für Pull-Requests:** Liegt im Projekt eine `pull_request_template.md` (in `.github`, im Hauptordner oder in `docs`), füllt das Modell ihre Abschnitte aus. Fehlt einer, steht das in der Rückfrage vor dem Öffnen.
 - **Hinweis auf App und Modell:** Unter Commits und Pull-Requests, an denen ein Modell gearbeitet hat, steht eine Zeile mit dem Namen des Modells und einem Link zu AI Code Assistant. Commits, die du ohne die App machst, bleiben unverändert. Abschaltbar in den Einstellungen.
 - **Neuesten Stand holen** und **Auf GitHub ansehen**.
 - **Auf GitHub veröffentlichen**, wenn das Projekt noch kein Repository hat.
@@ -511,7 +513,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.49.0` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.51.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

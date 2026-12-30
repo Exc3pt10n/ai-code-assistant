@@ -17,7 +17,7 @@ MAX_CHARS_BIG = 24000         # … bei großem Gedächtnis (ab 32.768 Token wä
 MAX_READ = 200_000
 PATH_ARGS = ("path", "source", "target")
 TOOLS = {"read_file", "search", "edit_file", "write_file", "restore_file", "move_file", "rename_symbol",
-         "rename_parameter", "move_symbol", "extract_function"}
+         "rename_parameter", "move_symbol", "extract_function", "copy_from_linux"}
 
 
 def is_rule_file(rel: str) -> bool:

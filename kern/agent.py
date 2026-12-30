@@ -636,7 +636,7 @@ PROGRAM_RULE = ("\n- For programs that keep running (window/GUI programs, web se
                 "done). Use run_command for everything that finishes on its own (tests, scripts, builds).")
 LINUX_RULE = ("\n- A throwaway Linux is available (run_in_linux). Prefer it over run_command for trying out programs, scripts and "
               "tests: it cannot damage anything on the user's computer. Use run_command for what needs this computer: Windows "
-              "programs, git, packages that are already installed here. In your answer, say when something was only tested in Linux.")
+              "programs, git, packages that are already installed here. Files created there reach the project only with copy_from_linux. In your answer, say when something was only tested in Linux.")
 READ_NOTE = "[Already read: "       # Rest eines gekürzten Leseergebnisses
 SHORT_NOTE = "\n[… shortened to save context]"
 
@@ -921,7 +921,7 @@ ANSEHEN = {"view_page"} | {n for n in plugins.namen() if n.startswith("view_page
 KEIN_LESEN = {"run_command", "run_in_linux", "server_run", "server_copy", "ask_user", "offer_file"} | PROGRAM_TOOLS | plugins.namen("testlauf")
 # Schreiben Dateien im Projekt
 DATEI_TOOLS = {"edit_file", "write_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function",
-               "restore_file"} | plugins.namen("aendert")
+               "restore_file", "copy_from_linux"} | plugins.namen("aendert")
 STUCK_HINT = 3          # Q1: so viele Prüfläufe ohne Verbesserung → ebenfalls umlenken
 NEUE_FEHLER_MAX = 6     # so oft darf ein anderer roter Test an die Stelle des vorigen treten, ohne als Stillstand zu zählen
 NACHPRUEFEN = 3         # Schritte, um eine noch ungeprüfte Änderung zu testen, bevor wegen Stillstand Schluss ist
@@ -1437,6 +1437,7 @@ class Agent:
         """Zu Beginn eines Auftrags merken, was auf dem Hauptzweig schon offen war."""
         self._zweig = None
         self.toolbox.offen_vorher, self.toolbox.pr_gemahnt, self.toolbox.pr_vorgeprueft = None, set(), set()
+        self.toolbox.vorlage_gemahnt = set()
         if (read_only or self.queued or self._zweig_stay or self.free_chat() or getattr(self, "_repo", None)
                 or self.settings.get("unattended") or not self.settings.get("task_branch", True)
                 or zweig.NO_BRANCH.search(text or "")):
@@ -1962,7 +1963,7 @@ class Agent:
                     else "GitHub: not connected (the user can connect it in the settings).")
                    + ("\nGit: use git_status, git_diff and git_log to look at changes; git_commit, git_branch and "
                       "create_pull_request only when the user asks for a commit, branch or pull request (the user "
-                      "confirms each). github_action comments on, closes or merges issues and pull requests, also only on request." if (self.project.root / ".git").exists() else "")
+                      "confirms each). edit_pull_request changes the description of a pull request, github_action comments on, closes or merges issues and pull requests, also only on request." if (self.project.root / ".git").exists() else "")
                    + ("\nBig project: for broad questions (where is X used, which files are affected, how does Y "
                       "work) call delegate_task – a helper with fresh memory searches and returns a short report, "
                       "so your memory stays free for the change." if self.native_tools
@@ -5515,7 +5516,7 @@ class Agent:
                             if r.ok and guard.GIT_ERLEDIGT.search(str(c["arguments"].get("command", ""))):
                                 acted = True             # gepusht, gemergt …: Der Auftrag ist umgesetzt, auch ohne Edit
                         if r.ok and c["name"] in ("github_create_repo", "github_clone", "git_commit", "git_branch",
-                                                  "create_pull_request", "github_action", angebot.TOOL):
+                                                  "create_pull_request", "edit_pull_request", "github_action", angebot.TOOL):
                             acted = True
                         if c["name"] in (zugaenge.TOOL, "server_run", "server_copy", *website.TOOLS):
                             acted = True                 # Der Auftrag betrifft eine Website oder einen Server: nicht auf Code im Projekt drängen

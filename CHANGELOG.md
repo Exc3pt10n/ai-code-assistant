@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.51.0 – 30.12.2026
+
+**Neu**
+- **Beschreibung eines Pull-Requests ändern:** „Ergänze die Durchsicht im PR-Text“ erledigt AICA jetzt selbst. Vorher siehst du den vollen neuen Text und was sich ändert, auch bei „Alles ohne Nachfrage“. Bisher konnte AICA nur einen Kommentar schreiben.
+- **Vorlage für Pull-Requests:** Hat dein Projekt eine `pull_request_template.md`, füllt das Modell ihre Abschnitte aus. Fehlt danach noch einer, steht das in der Rückfrage. Lädst du selbst über „Hochladen“ hoch, steht die Vorlage unausgefüllt in der Beschreibung, wie auf GitHub.
+- **Dateien aus dem Linux zum Testen übernehmen:** Eine dort erzeugte Textdatei, zum Beispiel eine neue `bun.lock`, kommt unverändert in dein Projekt. AICA zeigt dir vorher die Änderung und fragt immer. Bisher musste das Modell solche Dateien abtippen.
+
+**Behoben**
+- **Linux zum Testen vergaß Downloads:** Was ein Befehl mit Internet unter `/tmp` ablegte, war danach weg, und das Modell lud es immer wieder neu. Jetzt bleibt es bis zum Ende des Linux erhalten. Programme, die Installationsskripte von Bun, Deno und Rust im persönlichen Ordner ablegen, findet es jetzt ohne Umweg.
+- **Pull-Request war schon offen:** Lädt AICA in einen Zweig hoch, zu dem es schon einen Pull-Request gibt, meldet es ihn nicht mehr als neu geöffnet.
+
 ## 0.49.0 – 30.12.2026
 
 **Neu**

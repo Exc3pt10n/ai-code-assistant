@@ -20,12 +20,15 @@ nichts davon mit.
    Windows-Zeilenenden ablegt, kommen mit den Zeilenenden aus dem Repository an.
 2. Der Befehl läuft dort ohne Verwalterrechte und ohne Netz.
 3. Was er an Dateien anlegt oder ändert, bleibt im Linux. Das Modell bekommt nur die Namen genannt.
+4. Braucht das Projekt eine davon, zum Beispiel eine neu erzeugte Lock-Datei, holt das Modell sie mit `copy_from_linux`. Du siehst die
+   Änderung vorher und wirst immer gefragt, auch bei „Alles ohne Nachfrage“. Das geht mit Textdateien bis 2 MB.
 
 Der Container bleibt zwischen den Befehlen bestehen, damit Installiertes und gestartete Server erhalten bleiben. Er endet
 mit der App. Nach 15 Minuten ohne Befehl beendet er sich selbst, auch wenn die App abgestürzt ist.
 
 **Internet** gibt es nur für einzelne Befehle, zum Beispiel `npm ci`, und nur nach Rückfrage, auch bei „Alles ohne Nachfrage“.
-Ein solcher Befehl läuft in einem zweiten Container. Das Installierte wandert danach in den ohne Netz.
+Ein solcher Befehl läuft in einem zweiten Container. Das Projekt, das persönliche Verzeichnis und `/tmp` wandern danach in den ohne
+Netz. Programme in `~/.local/bin` findet jeder Befehl. Auch was die Installationsskripte von Bun, Deno und Rust ablegen, liegt im Suchpfad.
 
 ## ioBroker-Adapter
 

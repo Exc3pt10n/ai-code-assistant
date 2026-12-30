@@ -1705,7 +1705,7 @@
  " Öffnest du während eines Auftrags Programme, die viel Grafikspeicher brauchen, lass mehr frei. Das Gedächtnis wird dann kleiner, aber nicht kleiner als die Standardgröße.": " If you open programs that need a lot of graphics memory during a task, keep more free. The memory then gets smaller, but not smaller than the default size.",
  "Einen Moment …": "One moment …",
  "{0} Du kannst dabei weiterarbeiten.": "{0} You can keep working in the meantime.",
- "Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus. Es sieht dort nur eine Kopie des Projekts, ohne Zugangsdaten wie <code>.env</code>. Dein PC und dein Projekt bleiben unberührt, darum fragt die App vor diesen Befehlen nicht. Ins Internet kommt das Linux nur, wenn du es jedes Mal erlaubst.": "The model tries out programs and tests in an isolated Linux. It only sees a copy of the project there, without credentials such as <code>.env</code>. Your PC and your project stay untouched, so the app does not ask before these commands. The Linux only gets internet access if you allow it each time.",
+ "Das Modell probiert Programme und Tests in einem abgeschotteten Linux aus. Es sieht dort nur eine Kopie des Projekts, ohne Zugangsdaten wie <code>.env</code>. Dein PC und dein Projekt bleiben unberührt, darum fragt die App vor diesen Befehlen nicht. Ins Internet kommt das Linux nur, wenn du es jedes Mal erlaubst. Eine Datei daraus kommt nur ins Projekt, wenn du die Änderung gesehen und bestätigt hast.": "The model tries out programs and tests in an isolated Linux. It only sees a copy of the project there, without credentials such as <code>.env</code>. Your PC and your project stay untouched, so the app does not ask before these commands. The Linux only gets internet access if you allow it each time. A file from it only reaches the project after you have seen and confirmed the change.",
  "Linux löschen": "Delete Linux",
  "Das Modell kann Programme und Tests dann in einem abgeschotteten Linux ausprobieren statt direkt auf deinem PC. Der Download ist etwa 500 MB groß, auf der Platte werden daraus rund 2 GB. {0}": "The model can then try out programs and tests in an isolated Linux instead of directly on your PC. The download is about 500 MB, which becomes roughly 2 GB on disk. {0}",
  "Dafür richtet Windows zuerst WSL ein, den Linux-Teil von Microsoft. Das braucht einmal Administratorrechte und einen Neustart.": "Windows first sets up WSL for this, the Linux part from Microsoft. This needs administrator rights once and a restart.",
@@ -2111,5 +2111,14 @@
  "Hier wartet nichts mehr auf deine Freigabe.": "Nothing is waiting for your approval here any more.",
  "Skills aus diesem Projekt": "Skills from this project",
  "Helfer-Rollen aus diesem Projekt": "Helper roles from this project",
- "Sie stammen aus dem Projektordner <b>{0}</b>. Das Modell befolgt diese Texte – nur freigeben, wenn du ihnen vertraust. Die Freigabe gilt ab deinem nächsten Auftrag. Ändert sich etwas daran, fragt AI Code Assistant wieder.": "They come from the project folder <b>{0}</b>. The model follows these texts – only approve them if you trust them. The approval applies from your next task. If anything in them changes, AI Code Assistant asks again."
+ "Sie stammen aus dem Projektordner <b>{0}</b>. Das Modell befolgt diese Texte – nur freigeben, wenn du ihnen vertraust. Die Freigabe gilt ab deinem nächsten Auftrag. Ändert sich etwas daran, fragt AI Code Assistant wieder.": "They come from the project folder <b>{0}</b>. The model follows these texts – only approve them if you trust them. The approval applies from your next task. If anything in them changes, AI Code Assistant asks again.",
+ "{0} Aus der Vorlage des Projekts fehlt: {1}": "{0} Missing from the project's template: {1}",
+ "{0} Beschreibung von Pull-Request #{1} ändern?": "{0} Change the description of pull request #{1}?",
+ "In <b>{0}</b>, mit deinem GitHub-Konto. Auf GitHub sehen das alle, die das Repository sehen.": "In <b>{0}</b>, with your GitHub account. Everyone who can see the repository sees this on GitHub.",
+ "So steht es danach dort:": "This is how it will read afterwards:",
+ "Das ändert sich:": "What changes:",
+ "Beschreibung ändern": "Change description",
+ "<code>{0}</code> aus dem Linux ins Projekt übernehmen?": "Copy <code>{0}</code> from the Linux into the project?",
+ "AI Code Assistant möchte <code>{0}</code> ändern": "AI Code Assistant wants to change <code>{0}</code>",
+ "Die Datei hat ein Programm im Linux zum Testen erzeugt.": "A program in the Linux for testing created this file."
 }

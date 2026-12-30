@@ -2320,5 +2320,22 @@
  "Die gespeicherten Server lassen sich nicht lesen: {0}": "The saved servers cannot be read: {0}",
  "Die gespeicherten Datenbanken lassen sich nicht lesen: {0}": "The saved databases cannot be read: {0}",
  "Die verknüpften Seiten lassen sich nicht lesen: {0}": "The linked pages cannot be read: {0}",
- "Den Ordner {0} gibt es auf dem Server nicht.": "The folder {0} does not exist on the server."
+ "Den Ordner {0} gibt es auf dem Server nicht.": "The folder {0} does not exist on the server.",
+ "Das Linux läuft nicht mehr, seine Dateien sind weg.": "The Linux is no longer running, its files are gone.",
+ "Im Linux gibt es {0} nicht.": "{0} does not exist in the Linux.",
+ "{0} ist zu groß (mehr als {1} MB).": "{0} is too big (more than {1} MB).",
+ "{0} ließ sich nicht aus dem Linux lesen: {1}": "{0} could not be read from the Linux: {1}",
+ "Hole {0} aus dem Linux ins Projekt": "Copy {0} from the Linux into the project",
+ "GitHub: Beschreibung von #{0} ändern": "GitHub: change the description of #{0}",
+ "Das ist ein Ordner": "This is a folder",
+ "Das Linux läuft noch nicht": "The Linux is not running yet",
+ "keine Textdatei – bleibt im Linux": "not a text file – stays in the Linux",
+ "Datei hat sich inzwischen geändert": "File has changed in the meantime",
+ "noch nicht geöffnet – Vorlage {0} ausfüllen": "not opened yet – fill in the template {0}",
+ "Text enthält einen gespeicherten Schlüssel – nicht gesendet": "Text contains a stored key – not sent",
+ "Text ist schon so": "Text is already like this",
+ "Text ist zu lang für GitHub": "Text is too long for GitHub",
+ "Stelle nicht eindeutig gefunden": "Passage not found unambiguously",
+ "Beschreibung von #{0} geändert": "Description of #{0} changed",
+ "neu, ": "new, "
 }

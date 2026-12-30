@@ -2,6 +2,17 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.51.0 – December 30, 2026
+
+**New**
+- **Change the description of a pull request:** AICA can now do “Add the review to the PR text” itself. You first see the full new text and what changes, even with “Everything without asking”. Until now AICA could only write a comment.
+- **Pull request templates:** If your project has a `pull_request_template.md`, the model fills in its sections. If one is still missing after that, the confirmation says so. If you upload with “Upload” yourself, the template is in the description, not filled in, as on GitHub.
+- **Copy files from the Linux for testing:** A text file created there, for example a new `bun.lock`, reaches your project unchanged. AICA shows you the change first and always asks. Until now the model had to retype such files.
+
+**Fixed**
+- **Linux for testing forgot downloads:** Whatever a command with internet access put into `/tmp` was gone afterwards, and the model downloaded it again and again. Now it stays until the Linux ends. Programs that the install scripts of Bun, Deno and Rust put into the home folder are now found directly.
+- **Pull request was already open:** If AICA uploads to a branch that already has a pull request, it no longer reports it as newly opened.
+
 ## 0.49.0 – December 30, 2026
 
 **New**

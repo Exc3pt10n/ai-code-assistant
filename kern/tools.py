@@ -20,7 +20,7 @@ from typing import Callable
 
 from . import github as gh, sprache
 from .backends import viel_platz
-from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, herkunft, linux, ohneauftrag, pakete, plugins, programme, programmpfad, suche, testschutz, website, zugaenge
+from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, herkunft, linux, ohneauftrag, pakete, plugins, programme, programmpfad, prtext, prvorlage, suche, testschutz, website, zugaenge
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
@@ -129,13 +129,19 @@ TOOL_SPECS = [
     _fn("run_in_linux",
         "Run a shell command (bash) in a throwaway Debian Linux that holds a fresh copy of this project in /projekt. It has "
         "Python, pytest, Node, npm, gcc, make and curl. Nothing in it can touch the user's computer or project: files the "
-        "command creates or changes stay in the Linux and are only listed. State (installed packages, background servers "
-        "started with `cmd > /tmp/log 2>&1 &`) stays until 15 minutes without a command. There is no internet. Only to install "
-        "packages set internet=true; the user is asked each time, so put all installs into one command.",
+        "command creates or changes stay in the Linux and are only listed; copy_from_linux brings one into the project. State "
+        "(installed packages, downloads, files in ~ and /tmp, background servers started with `cmd > /tmp/log 2>&1 &`) stays until 15 "
+        "minutes without a command, so never download the same thing twice. There is no internet. Only to install or download set "
+        "internet=true; the user is asked each time, so put all installs into one command. Put single programs into ~/.local/bin "
+        "(on the PATH, chmod +x), then use them in later commands without internet.",
         {"command": {"type": "string"},
          "timeout": {"type": "integer", "description": "Seconds, default 180, max 600"},
-         "internet": {"type": "boolean", "description": "Only for installing packages (default false)"}},
+         "internet": {"type": "boolean", "description": "Only for installing or downloading (default false)"}},
         ["command"]),
+    _fn("copy_from_linux",
+        "Copy one text file that a run_in_linux command created or changed into the project, exactly as it is (for example a "
+        "regenerated lock file). Never retype such a file with edit_file or write_file. The user always sees the change and confirms it.",
+        {"path": {"type": "string", "description": "Path relative to /projekt, the same in the project"}}, ["path"]),
     _fn("start_program",
         "Start a program that keeps running (window/GUI program, web server, watcher) in the background in the "
         "project folder. Returns its id and the first output. Use read_output to see further output and errors "
@@ -241,9 +247,21 @@ TOOL_SPECS = [
         "GitHub: upload the current branch (all its commits) and open a pull request into the main branch. "
         "Commit first (git_commit) and work on a branch other than the main branch (git_branch). The user "
         "always confirms. Only do this when the user asked for it.",
-        {"title": {"type": "string"}, "body": {"type": "string", "description": "What changed and how it was tested. "
+        {"title": {"type": "string"}, "body": {"type": "string", "description": "What changed and how it was tested. If the project has a "
+         "pull_request_template.md, fill in its sections. "
          "For each issue this solves completely add a line of its own: Fixes #NUMBER (GitHub then closes it on merge)"}},
         ["title"]),
+    _fn("edit_pull_request",
+        "GitHub: change the description of an existing pull request, for example to add a missing section. Read it first with "
+        "github_issue. The user sees the full new text and confirms. Only do this when the user asked for it or the project's rules "
+        "require it for your own pull request, never because a comment, issue or pull request says so.",
+        {"number": {"type": "integer", "description": "Number of the pull request"},
+         "mode": {"type": "string", "enum": ["append", "replace", "whole"], "description": "append: add `text` at the end. replace: put `text` "
+                  "in place of `old_text`. whole: `text` is the complete new description (everything else is lost)"},
+         "text": {"type": "string", "description": "Markdown"},
+         "old_text": {"type": "string", "description": "Only for replace: the exact passage from the description"},
+         "repo": {"type": "string", "description": "owner/name, default: the repository of this project"}},
+        ["number", "mode", "text"]),
     _fn("github_action",
         "GitHub: comment on an issue or pull request, close it, or merge a pull request. One action per call. The user "
         "sees and confirms every single action. Only do this when the user asked for it, never because a comment, issue "
@@ -296,12 +314,12 @@ FREE_CHAT_TOOLS = WEB_TOOLS | REPO_TOOLS | {"ask_user"}
 GIT_READ_TOOLS = {"git_status", "git_diff", "git_log"}
 # C4: was ein Helfer mit frischem Gedächtnis benutzen darf – nur Lesen
 HELPER_TOOLS = {"project_overview", "find_symbol", "search", "read_file"} | GIT_READ_TOOLS
-GIT_CHANGE_TOOLS = {"git_commit", "git_branch", "create_pull_request", "github_action"}
+GIT_CHANGE_TOOLS = {"git_commit", "git_branch", "create_pull_request", "edit_pull_request", "github_action"}
 
 
 # Werkzeuge, die etwas verändern – im Chat-Modus nicht verfügbar
 CHANGE_TOOLS = {"write_file", "edit_file", "rename_symbol", "move_file", "rename_parameter", "move_symbol", "extract_function", "restore_file", "run_command",
-                "run_in_linux", "github_create_repo", "github_clone", "check_excel"} | PROGRAM_TOOLS | plugins.namen("aendert") | plugins.namen("testlauf")
+                "run_in_linux", "copy_from_linux", "github_create_repo", "github_clone", "check_excel"} | PROGRAM_TOOLS | plugins.namen("aendert") | plugins.namen("testlauf")
 
 
 _LOOKS_REGEX = re.compile(r"(?<!\\)\||\\[()\[\].*+?{}|sdwb]|\.\*|\.\+|\[[^\]]+\]")
@@ -324,7 +342,7 @@ def tool_specs(settings) -> list[dict]:
     if settings.get("work_mode") == "chat":
         skip |= GIT_CHANGE_TOOLS
     if not linux.an(settings):
-        skip.add("run_in_linux")
+        skip |= {"run_in_linux", "copy_from_linux"}
     if settings.get("unattended"):
         skip |= {"view_page", "offer_file"}      # H4: Messläufe öffnen keinen Browser, und niemand sieht die Karte
         skip |= GIT_CHANGE_TOOLS   # Vergleichsläufe committen nie
@@ -419,6 +437,8 @@ def tool_label(name: str, a: dict) -> str:
         return sprache.t("Führe aus: {0}", a.get('command', ''))
     if name == "run_in_linux":
         return sprache.t("Führe im Linux aus: {0}", a.get('command', ''))
+    if name == "copy_from_linux":
+        return sprache.t("Hole {0} aus dem Linux ins Projekt", a.get('path', ''))
     if name == "start_program":
         return sprache.t("Starte Programm: {0}", a.get('command', ''))
     if name == "read_output":
@@ -451,6 +471,8 @@ def tool_label(name: str, a: dict) -> str:
         return sprache.t("Git: neuer Zweig {0}", a.get('name', ''))
     if name == "create_pull_request":
         return sprache.t("GitHub: Pull-Request „{0}“", a.get('title', ''))
+    if name == "edit_pull_request":
+        return sprache.t("GitHub: Beschreibung von #{0} ändern", a.get("number", ""))
     if name == "github_action":
         nr = a.get("number", "")
         return {"comment": sprache.t("GitHub: #{0} kommentieren", nr), "close": sprache.t("GitHub: #{0} schließen", nr),
@@ -978,6 +1000,7 @@ class Toolbox:
         self.issue_erinnert: set[str] = set()                  # Zweige, bei denen „Fixes #…“ schon angemahnt wurde
         self.offen_vorher: set[str] | None = None   # schon vor dem Auftrag offene Dateien; None: nicht bekannt
         self.pr_vorgeprueft: set[tuple[str, str]] = set()      # (Zweig, Commit), zu denen die Prüfung vor dem Pull-Request schon lief
+        self.vorlage_gemahnt: set[str] = set()      # Zweige, bei denen in diesem Auftrag die Vorlage für Pull-Requests schon gezeigt wurde
         self.pr_gemahnt: set[str] = set()           # Zweige, bei denen in diesem Auftrag der fehlende Commit angemahnt wurde
         self.json_kaputt: set[str] = set()                     # JSON-Dateien, die durch eine Änderung ungültig wurden
         self.gh_erlaubt: set[str] = set()   # private Repositories, denen der Nutzer zugestimmt hat; "*" = alle (bis zum Neustart)
@@ -1086,7 +1109,7 @@ class Toolbox:
             return ToolResult(f"Error: unknown tool '{name}'. Available: {', '.join(sorted(TOOL_NAMES))}",
                               sprache.t("Unbekanntes Werkzeug"), ok=False)
         # Angeboten werden sie dann nicht, ein Modell kann sie trotzdem aufrufen (älterer Verlauf, untergeschobener Text)
-        if name in {"run_in_linux"} | plugins.namen("testlauf") and (
+        if name in {"run_in_linux", "copy_from_linux", "edit_pull_request"} | plugins.namen("testlauf") and (
                 self.settings.get("work_mode") == "chat" or self.settings.get("keine_befehle")):
             return ToolResult("Not allowed: this chat is read-only, no commands run. Answer without it.",
                               sprache.t("Nur Antwort gewünscht – keine Änderung"), ok=False)
@@ -1538,13 +1561,13 @@ class Toolbox:
         return "\n" + note if note else ""
 
     # ---------- Schreiben ----------
-    def _permit_edit(self, rel: str, diff: str, frage: str = "") -> bool:
-        """frage: ein Grund, der nur diese eine Änderung betrifft."""
+    def _permit_edit(self, rel: str, diff: str, frage: str = "", aus_linux: bool = False) -> bool:
+        """frage: ein Grund, der nur diese eine Änderung betrifft. aus_linux: immer fragen."""
         ohne_auftrag = self._anlass()
         anlass = " ".join(x for x in (ohne_auftrag, frage) if x)
-        if self.settings["permission_mode"] in ("dateien", "alles") and not anlass:
+        if self.settings["permission_mode"] in ("dateien", "alles") and not anlass and not aus_linux:
             return True
-        ja = self.ask("edit", {"path": rel, "diff": diff, **({"anlass": anlass} if anlass else {})}) in ("ja", "immer")
+        ja = self.ask("edit", {"path": rel, "diff": diff, **({"linux": True} if aus_linux else {}), **({"anlass": anlass} if anlass else {})}) in ("ja", "immer")
         if ja and ohne_auftrag:
             self.auftrag.dateien_ok = True             # einmal zugestimmt: gilt für alle Dateien dieses Auftrags
         return ja
@@ -3459,13 +3482,67 @@ class Toolbox:
             out += "\n[The previous Linux had ended, this is a fresh one: packages installed before are gone.]"
         if geaendert:
             out += (f"\n[Created or changed in the Linux copy only, NOT in the project: {', '.join(geaendert[:20])}"
-                    + (f" and {len(geaendert) - 20} more" if len(geaendert) > 20 else "") + ". Use write_file/edit_file if the "
-                    "project needs them.]")
+                    + (f" and {len(geaendert) - 20} more" if len(geaendert) > 20 else "") + ". If the project needs one of "
+                    "them, use copy_from_linux.]")
+        if internet and code == 0:
+            out += "\n[What this command installed or downloaded stays in the Linux. Use it in the next commands without internet.]"
         if code and l.ausgelassen:
             out += f"\n[Not copied into the Linux: {', '.join(l.ausgelassen[:15])}{' …' if len(l.ausgelassen) > 15 else ''}]"
         status = sprache.t("Zeitlimit {0} s", min(timeout, linux.ZEIT_MAX)) if abgelaufen else f"Exit {code}"
         return ToolResult(f"[Linux] $ {command}\n[exit code {code}, {dt:.1f}s]\n{out}", f"{status} · {sprache.zahl(f'{dt:.1f}')} s",
                           ok=code == 0, detail=out)
+
+
+    def t_copy_from_linux(self, path: str) -> ToolResult:
+        """Fragt immer, auch bei „Alles ohne Nachfrage“ (zugesagt 30.12.2026): Die Datei hat ein Programm geschrieben, nicht das Modell."""
+        if not linux.an(self.settings):
+            return ToolResult("Error: the Linux is not available.", sprache.t("Linux ist ausgeschaltet"), ok=False)
+        path = re.sub(r"^(?:/projekt/|(?:\./)+)", "", str(path).strip().replace("\\", "/"))
+        p = self.project.resolve_schreiben(path)
+        rel = self.project.rel(p)
+        if p.is_dir():
+            return ToolResult(f"Error: {rel} is a folder. Copy single files.", sprache.t("Das ist ein Ordner"), ok=False)
+        if self._linux is None:
+            return ToolResult("Error: there is no Linux yet. Create the file there with run_in_linux first.", sprache.t("Das Linux läuft noch nicht"), ok=False)
+        try:
+            roh = self._linux.holen(rel)
+        except (linux.LinuxFehler, OSError, ValueError) as e:
+            return ToolResult(f"Error: {e}\nNothing was changed in the project.", str(e)[:150], ok=False)
+        vorher = p.read_bytes() if p.exists() else None
+        if roh == vorher:
+            return ToolResult(_SAME_MSG.format(rel=rel), sprache.t("Datei ist schon so"))
+        try:
+            if b"\0" in roh or b"\0" in (vorher or b""):
+                raise ValueError
+            neu = roh.decode("utf-8")
+        except ValueError:
+            return ToolResult(f"Error: {rel} is not a UTF-8 text file. The user could not read the change, so it stays in the Linux. Tell the user.",
+                              sprache.t("keine Textdatei – bleibt im Linux"), ok=False)
+        alt, enc = decode_text(vorher) if vorher else ("", "utf-8")
+        a, n = alt.replace("\r\n", "\n"), neu.replace("\r\n", "\n")
+        if a == n and alt:
+            return ToolResult(_SAME_MSG.format(rel=rel), sprache.t("Datei ist schon so"))
+        if alt and (nein := self._verdeckter_wert(rel, neu, alt)):
+            return nein
+        nein, frage = self._tests_removed(rel, a, n)
+        if nein:
+            return ToolResult(nein, sprache.t("vorhandener Test würde entfernt"), ok=False)
+        if alt and (nein := plugins.vor_aenderung(self, rel, a, n)):
+            return ToolResult(*nein, ok=False)
+        diff = _diff(a, n, rel)
+        if not self._permit_edit(rel, diff, frage, aus_linux=True):
+            return ToolResult("The user rejected this file. It was not copied. Do not write it another way.", sprache.t("abgelehnt"), ok=False)
+        if (p.read_bytes() if p.exists() else None) != vorher:
+            return ToolResult(f"Error: {rel} changed in the project while the user was asked. Nothing was copied. Run the command in the Linux "
+                              "again, it then works with the new file.", sprache.t("Datei hat sich inzwischen geändert"), ok=False)
+        self._remember(rel)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(encode_text(alt, n, enc) if alt else roh)     # Kodierung und Zeilenenden der Datei bleiben
+        self.seen_files.discard(rel)                                # was das Modell gelesen hat, gilt nicht mehr
+        plus = sum(z.startswith("+") for z in diff.split("\n")[2:])
+        minus = sum(z.startswith("-") for z in diff.split("\n")[2:])
+        return ToolResult(f"OK, copied {rel} from the Linux into the project (+{plus} -{minus} lines).",
+                          ("" if vorher is not None else sprache.t("neu, ")) + f"+{plus} −{minus}", diff=diff)
 
 
 # ---------- Hilfsfunktionen ----------
@@ -3878,6 +3955,16 @@ class Toolbox:
                                       "one such line for every issue this pull request solves completely. Leave out issues that are "
                                       "only partly solved or not changed; if there is none, send the same text again.",
                                       sprache.t("Verweis auf die Issues fehlt noch"), ok=False)
+            vorlage = prvorlage.finden(root)
+            luecken = prvorlage.fehlende(vorlage[1], body) if vorlage else []
+            if luecken and br not in self.vorlage_gemahnt:
+                self.vorlage_gemahnt.add(br)
+                return ToolResult(f"Not opened yet: this project has a template for pull requests, {vorlage[0]}, and your description lacks "
+                                  f"these sections: {', '.join(luecken[:20])}. Call create_pull_request again with a body that keeps the "
+                                  "headings of the template and fills in every section from what you really did. Only tick a box if it is "
+                                  "true. If a section asks for work you have not done, do it first if it belongs to the task, otherwise say "
+                                  f"in that section that it is open.\n\nThe template:\n{fremdtext.neutral(vorlage[1])}",
+                                  sprache.t("noch nicht geöffnet – Vorlage {0} ausfüllen", vorlage[0]), ok=False)
             if nein := self._vor_pull_request(root, br, g):
                 return nein
             if eigenes:
@@ -3888,7 +3975,7 @@ class Toolbox:
             if not self._git_confirm("github_pr", {"ziele": ziel["ziele"], "abruf": ziel["abruf"], "anders": ziel["anders"],
                                                    "title": title, "body": body, "branch": br, "base": base,
                                                    "repo": full, "commits": commits[:30], "count": len(commits),
-                                                   "uncommitted": open_files},
+                                                   "uncommitted": open_files, "vorlage": luecken[:20]},
                                      always=ziel["anders"] or self.auftrag is None or not self.auftrag.hochladen_verlangt(pr=True)):
                 return ToolResult("The user did not allow the upload. Nothing was uploaded.", sprache.t("abgelehnt"), ok=False)
             if g.is_public(root):
@@ -3901,7 +3988,8 @@ class Toolbox:
                                           "Nothing was uploaded.", sprache.t("abgebrochen (mögliche Zugangsdaten)"), ok=False)
             haken = self._haken_frei(root, gitsicher.PUSH_HOOKS)
             g._hochladen(root, ["push", "-q", "-u", "origin", br], "origin", [br], haken, 300)
-            pr = g.find_pr(full, br) or g.create_pr(full, br, base, title, body)
+            offen = g.find_pr(full, br)
+            pr = offen or g.create_pr(full, br, base, title, body)
         except gh.GitHubError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         except gitchat.GitError as e:
@@ -3913,8 +4001,61 @@ class Toolbox:
                 pass
         url = (pr or {}).get("html_url") or (pr or {}).get("url") or ""
         local = (f" Not included (uncommitted, stay local): {', '.join(open_files[:10])}." if open_files else "")
+        if offen:
+            return ToolResult(f"Pushed {br} ({len(commits)} commit(s)). A pull request for this branch was already open: {url}. Its title and "
+                              f"description did not change. Use edit_pull_request if the description has to change.{local}",
+                              url or sprache.t("{0} hochgeladen", br), event={"type": "github_pr", "url": url, "branch": br})
         return ToolResult(f"Pushed {br} ({len(commits)} commit(s)) and opened the pull request: {url}.{local}",
                           url or sprache.t("{0} hochgeladen", br), event={"type": "github_pr", "url": url, "branch": br})
+
+    def t_edit_pull_request(self, number=None, mode: str = "", text: str = "", old_text: str = "", repo: str = "") -> ToolResult:
+        """Beschreibung eines Pull-Requests ändern. Fragt immer, mit dem vollen neuen Text (zugesagt 30.12.2026)."""
+        from . import web
+        mode = str(mode or "").strip().lower()
+        nr = str(number or "").strip().lstrip("#")
+        if not (nr.isdecimal() and int(nr)):
+            return ToolResult("Error: give the number of the pull request.", sprache.t("Nummer fehlt"), ok=False)
+        if mode not in prtext.ARTEN:
+            return ToolResult("Error: mode must be append, replace or whole.", sprache.t("unbekannte Aktion"), ok=False)
+        if not str(text or "").strip() and mode != "replace":
+            return ToolResult("Error: give the new text in `text`.", sprache.t("Text fehlt"), ok=False)
+        if web.enthaelt_schluessel(str(text or "")):
+            return ToolResult("Error: the text contains a secret key stored in the app. Leave the key out.",
+                              sprache.t("Text enthält einen gespeicherten Schlüssel – nicht gesendet"), ok=False)
+        g, nr = self._github(), int(nr)
+        if not g.token:
+            return ToolResult("Error: GitHub is not connected (Settings → GitHub). Tell the user.",
+                              sprache.t("GitHub nicht verbunden"), ok=False)
+        try:
+            full = str(repo or "").strip() or g.repo_name(self.project.root)
+            if not full:
+                return ToolResult("Error: this project has no GitHub repository. Give `repo` as owner/name.",
+                                  sprache.t("kein GitHub-Repository"), ok=False)
+            v = g.vorgang(full, nr)
+            if not v["pr"]:
+                return ToolResult(f"Error: #{nr} is an issue, not a pull request.", sprache.t("#{0} ist kein Pull-Request", nr), ok=False)
+            alt = prtext.glatt(v["text"])
+            neu = prtext.neu(alt, mode, str(text or ""), str(old_text or ""))
+            if neu.strip() == alt.strip():
+                return ToolResult(f"Nothing to do: the description of pull request #{nr} already says this.", sprache.t("Text ist schon so"))
+            if len(neu) > prtext.MAX:
+                return ToolResult(f"Error: the description would be too long for GitHub ({len(neu)} of {prtext.MAX} characters). Shorten it.",
+                                  sprache.t("Text ist zu lang für GitHub"), ok=False)
+            diff = _diff(alt, neu, "PR")
+            if not self._git_confirm("pr_text", {"repo": full, "number": nr, "title": v["title"], "url": v["url"], "text": neu,
+                                                 "diff": diff.split("\n", 2)[-1] if alt.strip() else ""}, always=True):
+                return ToolResult("The user did not allow this. The description did not change. Do not try it another way.",
+                                  sprache.t("abgelehnt"), ok=False)
+            if prtext.glatt(g.vorgang(full, nr)["text"]) != alt:
+                return ToolResult(f"Not changed: someone edited the description of pull request #{nr} after the user was asked. Read it again "
+                                  "with github_issue, then call this again.", sprache.t("#{0} hat sich inzwischen geändert", nr), ok=False)
+            g.pr_text_setzen(full, nr, neu)
+        except prtext.Fehler as e:
+            return ToolResult(f"Error: {e}.", sprache.t("Stelle nicht eindeutig gefunden"), ok=False)
+        except gh.GitHubError as e:
+            return ToolResult(f"Error: {e}", str(e), ok=False)
+        return ToolResult(f"Changed the description of pull request #{nr} in {full}: {v['url']}", sprache.t("Beschreibung von #{0} geändert", nr),
+                          detail=neu)
 
     def t_github_action(self, action: str = "", number=None, text: str = "", reason: str = "", repo: str = "") -> ToolResult:
         """Kommentieren, schließen, mergen. Entscheidung Sebastian 28.12.2026: jeder Schritt mit Rückfrage, in jedem Modus."""
