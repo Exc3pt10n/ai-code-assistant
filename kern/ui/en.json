@@ -2106,5 +2106,10 @@
  "{0} Diese Seite ist nicht mit dem Projekt verknüpft.": "{0} This page is not linked to the project.",
  "{0} weitere wurden übersprungen.": "{0} more {0|was|were} skipped.",
  "{0}Zweig <code>{1}{2}</code>{3} → <code>{4}</code>, Stand <code>{5}</code>, Art: {6}. Das lässt sich nicht einfach zurücknehmen und kann eine Veröffentlichung auslösen.": "{0}Branch <code>{1}{2}</code>{3} → <code>{4}</code>, commit <code>{5}</code>, method: {6}. This cannot easily be undone and may trigger a release.",
- "Änderungen verlangt: {0}": "Changes requested by: {0}"
+ "Änderungen verlangt: {0}": "Changes requested by: {0}",
+ "Freigegeben. Gilt ab deinem nächsten Auftrag.": "Approved. Applies from your next task.",
+ "Hier wartet nichts mehr auf deine Freigabe.": "Nothing is waiting for your approval here any more.",
+ "Skills aus diesem Projekt": "Skills from this project",
+ "Helfer-Rollen aus diesem Projekt": "Helper roles from this project",
+ "Sie stammen aus dem Projektordner <b>{0}</b>. Das Modell befolgt diese Texte – nur freigeben, wenn du ihnen vertraust. Die Freigabe gilt ab deinem nächsten Auftrag. Ändert sich etwas daran, fragt AI Code Assistant wieder.": "They come from the project folder <b>{0}</b>. The model follows these texts – only approve them if you trust them. The approval applies from your next task. If anything in them changes, AI Code Assistant asks again."
 }

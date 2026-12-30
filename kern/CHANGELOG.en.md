@@ -11,6 +11,11 @@ Newest version first. The “What's new” window in the app shows the sections 
 **Fixed**
 - **Wrong advice for missing programs:** If `npm test` starts a program such as Bun that is not one of the project's packages, AICA no longer suggests `npm install`.
 
+## 0.48.0 – December 30, 2026
+
+**New**
+- **Approve skills right in the chat:** If a project brings skills or helper roles that are still waiting for your approval, the notice now has a “View and approve” button. You read the text and approve it there, without going to the settings. The approval applies from your next task.
+
 ## 0.47.4 – December 30, 2026
 
 **Fixed**

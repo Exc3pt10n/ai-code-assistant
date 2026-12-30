@@ -191,7 +191,7 @@ only your user account can open that folder. macOS has not been tested yet.
 - **Rules per subfolder:** `AGENTS.md` and `CLAUDE.md` also apply in subfolders as soon as something is read or changed there. The deeper folder wins.
 - **Your own commands:** a file `.aica/befehle/changelog.md` becomes `/changelog`. It contains the task, and `$ARGUMENTS` stands for the text after the command. In the folder `befehle` of the data folder they apply to all projects.
 - **Automatic commands:** under “Environment” you define commands that run after every change (`.aica/nach_aenderung.txt`), before a command of the model (`.aica/vor_befehl.txt`, can reject it) or at the end of a task (`.aica/auftragsende.txt`). They only apply after you approve them, and again after every change to the file.
-- **Skills:** folders with instructions (`SKILL.md`) from `.claude/skills`, `.agents/skills`, `.aica/skills` or for all projects. The model loads them when needed, you call them with `/name`. Skills from a project only apply after you approve them.
+- **Skills:** folders with instructions (`SKILL.md`) from `.claude/skills`, `.agents/skills`, `.aica/skills` or for all projects. The model loads them when needed, you call them with `/name`. Skills from a project only apply after you approve them. If one is waiting, a notice in the chat has the button “View and approve”.
 - **Your own helper roles:** a Markdown file with `name`, `description` and a task in `.aica/agents`, `.claude/agents` or the folder for all projects. Helpers only read. Roles from a project only apply after you approve them.
 - **MCP servers on the network:** with a fixed key or sign-in through the browser (OAuth). The credentials stay on this PC, encrypted on Windows.
 

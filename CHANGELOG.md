@@ -11,6 +11,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Behoben**
 - **Falscher Rat bei fehlenden Programmen:** Startet `npm test` ein Programm wie Bun, das nicht zu den Paketen des Projekts gehört, rät AICA nicht mehr zu `npm install`.
 
+## 0.48.0 – 30.12.2026
+
+**Neu**
+- **Skills direkt im Chat freigeben:** Bringt ein Projekt Skills oder Helfer-Rollen mit, die noch auf deine Freigabe warten, steht im Hinweis jetzt der Knopf „Ansehen und freigeben“. Du liest den Text und gibst ihn dort frei, ohne in die Einstellungen zu gehen. Die Freigabe gilt ab deinem nächsten Auftrag.
+
 ## 0.47.4 – 30.12.2026
 
 **Behoben**

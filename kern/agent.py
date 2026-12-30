@@ -1883,7 +1883,7 @@ class Agent:
             self.emit({"type": "notice", "turn": tid, "text":
                        sprache.t("Dieses Projekt enthält Skills, die auf deine Freigabe warten: ") + ", ".join(new[:8])
                        + (sprache.t(" und {0} weitere", len(new) - 8) if len(new) > 8 else "")
-                       + sprache.t(". Ansehen und freigeben: Einstellungen › Erweiterungen › Skills.")})
+                       + sprache.t(". Bis dahin benutzt das Modell sie nicht."), "act": "skills"})
 
     def _text_hint(self, tid: str) -> None:
         """Einmal je Inhalt: Projektregeln oder Befehle aus dem Projekt warten auf die Freigabe des Nutzers."""
@@ -4295,7 +4295,7 @@ class Agent:
             self._rollen.laden(self._skill_root(), self.settings)
             rollen_hinweis = self._rollen.hinweis()
             if rollen_hinweis:
-                self.emit({"type": "notice", "turn": tid, "text": rollen_hinweis})
+                self.emit({"type": "notice", "turn": tid, "text": rollen_hinweis, "act": "rollen"})
             # Nachrichten anderer Unterhaltungen. Aufträge der Warteschlange laufen auf einem eigenen Zweig und lassen sie
             # liegen; was die App selbst startet (rote Prüfungen beheben), ebenso: Darüber entscheidet der Nutzer
             post = nachrichten.wartend(self.postfach.sid()) if self.postfach and not self.queued and not self.selbst else []

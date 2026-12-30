@@ -134,7 +134,10 @@ def _fortschritt(ev: dict) -> None:
     elif t == "step_end" and not ev.get("ok"):
         _fehlertext("  → " + protokoll.redact(str(ev.get("summary") or "")))
     elif t == "notice" and ev.get("text"):
-        _fehlertext("  " + protokoll.redact(str(ev["text"])))
+        # In der App steht daneben der Knopf zum Freigeben, hier der Weg dorthin
+        weg = {"skills": sprache.t(" Freigeben in der App: Einstellungen › Erweiterungen › Skills."),
+               "rollen": sprache.t(" Freigeben in der App: Einstellungen › Erweiterungen › Helfer-Rollen.")}.get(ev.get("act"), "")
+        _fehlertext("  " + protokoll.redact(str(ev["text"])) + weg)
 
 
 def _einrichten() -> None:
