@@ -1,0 +1,78 @@
+name: Diagnose Office-Build
+on:
+  push:
+    branches: [claude/project-thread-rbl10k]
+    paths: [".github/workflows/diag.yml"]
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false        # immer alle Fehler zeigen, nicht nur die des ersten Teils
+      matrix:
+        teil: [1, 2]
+        nr: [1, 2, 3, 4, 5]
+        ohne: [""]
+        include:
+          - {teil: 1, nr: 6, ohne: "--ignore=tests/test_office.py"}
+          - {teil: 1, nr: 7, ohne: "--ignore=tests/test_office.py"}
+          - {teil: 1, nr: 8, ohne: "--ignore=tests/test_office.py"}
+          - {teil: 2, nr: 6, ohne: "--ignore=tests/test_office.py"}
+          - {teil: 2, nr: 7, ohne: "--ignore=tests/test_office.py"}
+          - {teil: 2, nr: 8, ohne: "--ignore=tests/test_office.py"}
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.14"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9  # v4.3.1
+        with:
+          dotnet-version: "8.0.x"
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a  # 2.41.0
+        with:
+          php-version: "8.3"
+
+      - uses: ./.github/actions/pakete
+        with:
+          npm: "@abaplint/cli@2.120.138 intelephense@1.18.5"
+
+      # Den Rechnern von GitHub fehlt die Laufzeit für Office-Add-ins, ohne sie lässt sich keines vollständig bauen
+      - name: Laufzeit für Office-Add-ins
+        shell: pwsh
+        run: |
+          $f = "$env:RUNNER_TEMP\vstor_redist.exe"
+          Invoke-WebRequest https://download.microsoft.com/download/5/d/2/5d24f8f8-efbb-4b63-aa33-3785e3104713/vstor_redist.exe -OutFile $f
+          if ((Get-FileHash $f).Hash -ne "CFE1A40BBE4A50022DB2164ABDB0154984E2CECB761A23CDC81CB5754F6E0A18") { throw "Prüfsumme stimmt nicht" }
+          $p = Start-Process $f -ArgumentList "/q","/norestart" -Wait -PassThru
+          if ($p.ExitCode -notin 0, 3010) { throw "Einrichten gescheitert: $($p.ExitCode)" }
+
+      - name: Werkzeuge zeigen
+        shell: bash
+        run: |
+          dotnet --version
+          php --version
+
+      - name: Tests
+        shell: bash
+        env:
+          KERN_TEIL: ${{ matrix.teil }}/4
+          NR: ${{ matrix.nr }}
+          OHNE: ${{ matrix.ohne }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (while true; do sleep 20; t=$(grep -E "PASSED|FAILED|SKIPPED" lauf.txt | wc -l); l=$(tail -c 200 lauf.txt | tr -d '\r"\\' | tr '\n' ' ' | tail -c 90); m=$(powershell -NoProfile -Command "[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1024)" | tr -d '\r')
+            gh api -X POST repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA -f state=pending -f context="diag-$NR-$KERN_TEIL" -f description="$(date -u +%T) $t frei=$m $l" > /dev/null; done) &
+          B=$!
+          python -m pytest -v -n 4 -o faulthandler_timeout=300 $OHNE tests > lauf.txt 2>&1; c=$?
+          kill $B; tail -40 lauf.txt; exit $c
