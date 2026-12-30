@@ -107,6 +107,10 @@ main { flex: 1; overflow: hidden; display: flex; }
 
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 12px 14px; margin: 10px 0; }
 .card-title { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+/* Titel mit Link oder Dateiname darin: als fließender Text, sonst wird jedes Stück eine eigene Spalte */
+.card.permission > .card-title { display: block; position: relative; }
+.card.permission > .card-title:has(> .ic:first-child) { padding-left: 24px; }
+.card.permission > .card-title > .ic:first-child { position: absolute; left: 0; top: .22em; }
 .card-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .card.permission { border-color: var(--warn); }
 .card.permission code { font: 13px var(--mono); background: var(--code-bg); padding: 2px 6px; border-radius: 4px; word-break: break-all; white-space: pre-wrap; }

@@ -2128,7 +2128,7 @@ class Agent:
         """Textprotokoll: Schreibt das Modell seine Aufrufe in der eigenen Schreibweise, liest sie die App selbst."""
         if self.native_tools or res.tool_calls or "<atem:invoke" not in (res.content or ""):
             return
-        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._plugin_specs() + self._review_specs()
+        specs = tool_specs(self.settings) + skills.specs(self._skills) + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._plugin_specs() + self._review_specs() + self._paket_specs()
         calls, rest = parse_atem_calls(res.content, {
             t["function"]["name"]: (t["function"].get("parameters") or {}).get("properties") or {} for t in specs})
         # Steht der Block wörtlich in einer Datei oder einem Ergebnis, hat ihn das Modell nur wiedergegeben

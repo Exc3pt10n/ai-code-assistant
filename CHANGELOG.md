@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.59.2 – 30.12.2026
+
+**Behoben**
+- **Pakete nachschlagen:** AICA meldete Pakete als „nicht installiert“, obwohl das Projekt sie nutzt. Jetzt liest AICA auch `poetry.lock`, `uv.lock`, `Pipfile.lock`, `yarn.lock` und `pnpm-lock.yaml`, Versionsbereiche wie `flask>=2.0` und Versionen, die in einer Projektdatei von .NET in einer eigenen Zeile stehen.
+- **SQL für Supabase:** Dateien im Ordner `supabase` prüft AICA jetzt immer als PostgreSQL. Bisher galten manche davon als SQLite.
+- **Rückfragen mit Link oder Dateiname im Titel:** Der Titel läuft jetzt als normaler Text um. In schmalen Fenstern zerfiel er in mehrere Spalten.
+- **Nachricht an eine andere Unterhaltung:** Nennt das Modell die Unterhaltung falsch, gilt der Name aus deinem Auftrag. Bisher musstest du sie noch einmal auswählen.
+- **Modelle, die Werkzeuge in eigener Schreibweise aufrufen:** Auch das Nachschlagen von Paketen wird jetzt erkannt.
+
 ## 0.59.1 – 30.12.2026
 
 **Sicherheit**
