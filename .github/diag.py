@@ -27,7 +27,7 @@ def laden():
     t.write_text('<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><UsingTask TaskName="Vor" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\\Microsoft.Build.Tasks.Core.dll"><Task><Code Type="Fragment" Language="cs"><![CDATA[' + dateien + ']]></Code></Task></UsingTask><Target Name="VorOffice" BeforeTargets="VisualStudioForApplicationsBuild"><Vor/></Target></Project>', encoding="utf-8")
     return [f"-p:CustomAfterMicrosoftCommonTargets={t}"]
 import time
-for name, mehr in (("Hosting daneben", kopie("*Applications.Hosting.dll")), ("alle daneben", kopie("*.dll")), ("vorher laden", laden()), ("nichts", [])):
+for name, mehr in (("nichts", []), ("Hosting daneben", kopie("*Applications.Hosting.dll"))):
     root = _vorlage(Path(tempfile.mkdtemp()) / "Mein Add-in")
     f = root / "Demo.csproj"
     t = f.read_text(encoding="utf-8-sig")
