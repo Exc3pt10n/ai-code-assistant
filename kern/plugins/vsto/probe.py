@@ -69,13 +69,21 @@ def spuren_weg(pfad: str, marke: str) -> None:
     def meint(x) -> bool:
         return marke.casefold() in str(x).replace("/", "\\").replace("%20", " ").casefold()
     stand = merken(pfad)
-    for n, u in (stand or {"unter": {}})["unter"].items():
-        if u and any(meint(name) or meint(wert) for name, wert, _ in u["werte"]):
-            loeschen(f"{pfad}\\{n}")
-    if namen := [name for name, wert, _ in (stand or {"werte": []})["werte"] if meint(name) or meint(wert)]:
+    if stand is None:
+        return
+    namen = [name for name, wert, _ in stand["werte"] if meint(name) or meint(wert)]
+    # SolutionMetadata: Der Wert nennt den Ordner und zeigt auf einen Unterschlüssel, in dem der Ordner nicht mehr vorkommt
+    andere = {str(wert).casefold() for name, wert, _ in stand["werte"] if name not in namen}
+    verwaist = {str(wert).casefold() for name, wert, _ in stand["werte"] if name in namen} - andere
+    weg = [n for n, u in stand["unter"].items() if n.casefold() in verwaist or u and any(meint(name) or meint(wert) for name, wert, _ in u["werte"])]
+    for n in weg:
+        loeschen(f"{pfad}\\{n}")
+    if namen:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, pfad, 0, winreg.KEY_SET_VALUE) as k:
             for name in namen:
                 winreg.DeleteValue(k, name)
+    if (namen or weg) and merken(pfad) == {"werte": [], "unter": {}}:
+        loeschen(pfad)
 
 
 def _sicherung() -> Path:

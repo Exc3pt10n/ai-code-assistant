@@ -245,6 +245,14 @@ def test_registry_is_restored_exactly():
         probe.spuren_weg(spuren, r"C:\temp\aica 1")
         rest = probe.merken(spuren)
         assert list(rest["unter"]) == ["b"] and [w[0] for w in rest["werte"]] == ["anderes"]
+        beschreibung = {"werte": [("addInName", "Demo", winreg.REG_SZ)], "unter": {}}      # nennt den Ordner nicht, nur der Wert darüber
+        probe.herstellen(spuren, {"werte": [("file:///C:/Temp/aica%201/Demo.vsto", "{A}", winreg.REG_SZ), ("file:///C:/Eigenes/Demo.vsto", "{B}", winreg.REG_SZ),
+                                            ("file:///C:/Temp/aica%201/Zwei.vsto", "{B}", winreg.REG_SZ)], "unter": {"{A}": beschreibung, "{B}": beschreibung}})
+        probe.spuren_weg(spuren, r"C:\temp\aica 1")
+        rest = probe.merken(spuren)
+        assert list(rest["unter"]) == ["{B}"] and [w[0] for w in rest["werte"]] == ["file:///C:/Eigenes/Demo.vsto"]
+        probe.spuren_weg(spuren, r"C:\Eigenes")
+        assert probe.merken(spuren) is None                                        # leer geworden: weg, wie vor der Probe
     finally:
         probe.loeschen(r"Software\AICA-Test")
 
