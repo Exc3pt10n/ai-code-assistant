@@ -173,7 +173,7 @@ class ChatRollen:
             return ""
         return (sprache.t("Dieses Projekt enthält Helfer-Rollen, die auf deine Freigabe warten: ") + ", ".join(neu[:8])
                 + (sprache.t(" und {0} weitere", len(neu) - 8) if len(neu) > 8 else "")
-                + sprache.t(". Ansehen und freigeben: Einstellungen › Erweiterungen › Helfer-Rollen."))
+                + sprache.t(". Bis dahin benutzt das Modell sie nicht."))
 
     def specs(self, specs: list[dict], num_ctx: int) -> list[dict]:
         """`delegate_task` um die Rollen ergänzen. Ohne Rollen bleibt die Werkzeugliste unverändert."""

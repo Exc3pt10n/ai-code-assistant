@@ -7,6 +7,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Neu**
 - **Seitenleisten in der Breite ändern:** Zieh am Rand der Leiste links oder der Umgebung rechts. AICA merkt sich die Breite auch nach einem Neustart, ein Doppelklick auf den Rand stellt den Standard wieder her. Mit der Tastatur geht es über die Pfeiltasten.
 
+## 0.48.0 – 30.12.2026
+
+**Neu**
+- **Skills direkt im Chat freigeben:** Bringt ein Projekt Skills oder Helfer-Rollen mit, die noch auf deine Freigabe warten, steht im Hinweis jetzt der Knopf „Ansehen und freigeben“. Du liest den Text und gibst ihn dort frei, ohne in die Einstellungen zu gehen. Die Freigabe gilt ab deinem nächsten Auftrag.
+
 ## 0.47.4 – 30.12.2026
 
 **Behoben**

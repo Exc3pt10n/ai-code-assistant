@@ -121,6 +121,7 @@ def test_not_approved_role_is_unknown_and_announced_once(root, tmp_path):
     assert len(be.seen) == 2 and not any("KENNWORT" in json.dumps(m) for m, _ in be.seen)
     ag.run_turn("Noch etwas?")
     assert sum("auf deine Freigabe warten: sicherheit" in e.get("text", "") for e in ev if e["type"] == "notice") == 1
+    assert [e["act"] for e in ev if "Helfer-Rollen" in e.get("text", "")] == ["rollen"]
 
 
 def test_without_roles_nothing_changes(root, tmp_path):
