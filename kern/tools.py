@@ -1003,6 +1003,7 @@ class Toolbox:
         self.gelesene_issues: set[tuple[str, int]] = set()     # (repo, Nummer): offene Issues, die das Modell gelesen hat
         self.issue_erinnert: set[str] = set()                  # Zweige, bei denen „Fixes #…“ schon angemahnt wurde
         self.offen_vorher: set[str] | None = None   # schon vor dem Auftrag offene Dateien; None: nicht bekannt
+        self.pr_ungeprueft: dict[str, list[str]] = {}         # Zweig → Prüfprogramme von GitHub, die hier nicht laufen konnten
         self.pr_vorgeprueft: set[tuple[str, str]] = set()      # (Zweig, Commit), zu denen die Prüfung vor dem Pull-Request schon lief
         self.vorlage_gemahnt: set[str] = set()      # Zweige, bei denen in diesem Auftrag die Vorlage für Pull-Requests schon gezeigt wurde
         self.pr_gemahnt: set[str] = set()           # Zweige, bei denen in diesem Auftrag der fehlende Commit angemahnt wurde
@@ -3888,9 +3889,9 @@ class Toolbox:
         if self.issue and not self.issue["zweig"]:
             self.issue["zweig"] = zweig
 
-    def _vor_pull_request(self, root, zweig: str, g) -> ToolResult | None:
+    def _vor_pull_request(self, root, zweig: str, g, base: str = "main") -> ToolResult | None:
         """Was GitHub gleich prüft, schon hier prüfen (kern/ghpruefung.py). Je Commit einmal: Ein zweiter Aufruf öffnet trotzdem."""
-        from . import ghpruefung
+        from . import ghpruefung, pruefprogramme
         try:
             stand = (zweig, gitchat.git(root, "rev-parse", "HEAD").strip())
         except (gitchat.GitError, OSError):
@@ -3907,6 +3908,18 @@ class Toolbox:
                 funde.append((f"GitHub runs `{befehl}` on pull requests, and it fails here too:\n{r.text[-3000:]}\nTry `npm audit fix` "
                               "(never with --force), run the tests and commit the change. If there is no fix without a new major "
                               "version, leave it.", sprache.t("npm audit meldet Sicherheitslücken")))
+        lauf = pruefprogramme.lesen(ablaeufe)
+        if lauf.programme and not self.should_stop():
+            basis = next((b for ref in (f"origin/{base}", base)
+                          if (b := gitchat.git(root, "merge-base", ref, "HEAD", check=False).strip())), "")
+            neu = gitchat.git(root, "diff", "--name-only", "-z", basis, "HEAD", check=False).split("\0") if basis else []
+
+            def osv(befehl: str) -> str:
+                self._letzte_ausgabe = ""
+                r = self.t_run_command(befehl, timeout=120)
+                return self._letzte_ausgabe or r.text
+            mehr, self.pr_ungeprueft[zweig] = pruefprogramme.pruefen(root, lauf, basis, neu, osv)
+            funde += mehr
         if not funde:
             return None
         return ToolResult("Not opened yet, because the checks on GitHub would fail:\n\n" + "\n\n".join(f[0] for f in funde)
@@ -3969,7 +3982,7 @@ class Toolbox:
                                   "true. If a section asks for work you have not done, do it first if it belongs to the task, otherwise say "
                                   f"in that section that it is open.\n\nThe template:\n{fremdtext.neutral(vorlage[1])}",
                                   sprache.t("noch nicht geöffnet – Vorlage {0} ausfüllen", vorlage[0]), ok=False)
-            if nein := self._vor_pull_request(root, br, g):
+            if nein := self._vor_pull_request(root, br, g, base):
                 return nein
             if eigenes:
                 body = issues.mit_verweis(body, ("" if self.issue["repo"].lower() == full.lower() else self.issue["repo"]) + f"#{self.issue['number']}")
@@ -4005,6 +4018,9 @@ class Toolbox:
                 pass
         url = (pr or {}).get("html_url") or (pr or {}).get("url") or ""
         local = (f" Not included (uncommitted, stay local): {', '.join(open_files[:10])}." if open_files else "")
+        if ohne := self.pr_ungeprueft.get(br):
+            local += (f" GitHub also runs {', '.join(ohne)} on this pull request. That was not checked here, because the program is missing "
+                      "or gave no result. Tell the user in one sentence, and that Settings → Tools can set up these programs.")
         if offen:
             return ToolResult(f"Pushed {br} ({len(commits)} commit(s)). A pull request for this branch was already open: {url}. Its title and "
                               f"description did not change. Use edit_pull_request if the description has to change.{local}",

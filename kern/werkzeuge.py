@@ -28,7 +28,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from . import sprache
+from . import pruefprogramme, sprache
 
 WIN = os.name == "nt"
 NO_WINDOW = 0x08000000 if WIN else 0
@@ -66,6 +66,7 @@ def _dirs(b: Path | None = None) -> dict[str, Path]:
     return {"node": b / "node" if WIN else b / "node" / "bin",
             "npm": b / "npm" if WIN else b / "npm" / "bin",
             "bun": b / "bun" / "bin",
+            "pruefer": b / "pruefer",
             "php": b / "php",
             "python": b / "python" / "tools",
             "python-scripts": b / "python" / "tools" / "Scripts",
@@ -142,6 +143,7 @@ COMPONENTS = [
     ("node", "Node.js", 35, False),
     ("sprachserver", "Sprachserver (TypeScript, PHP, Python) und abaplint", 70, False),
     ("bun", "Bun", 55, False),
+    ("pruefer", "Prüfprogramme wie auf GitHub (shellcheck, actionlint, osv-scanner, gitleaks)", pruefprogramme.MB, False),
     ("python", "Python", 60, True),
     ("php", "PHP", 32, True),
     ("git", "Git (MinGit)", 40, True),
@@ -157,6 +159,8 @@ def _have(cid: str) -> bool:
         return all(_which(b) for b in NPM_BINS)
     if cid in ("bun", "php", "git", "dotnet", "csharp-ls"):
         return bool(_which(cid))
+    if cid == "pruefer":
+        return all(_which(p) for p in pruefprogramme.NAMEN)
     if cid == "python":
         return bool(real_python())
     return False
@@ -164,7 +168,7 @@ def _have(cid: str) -> bool:
 
 # Fehlt eines dieser Programme, richtet es dieser Baustein ein
 PROGRAMME = {"node": "node", "npm": "node", "npx": "node", "bun": "bun", "bunx": "bun", "python": "python", "python3": "python",
-             "py": "python", "php": "php", "git": "git", "dotnet": "dotnet"}
+             "py": "python", "php": "php", "git": "git", "dotnet": "dotnet", **dict.fromkeys(pruefprogramme.NAMEN, "pruefer")}
 
 
 def baustein_zu(programm: str) -> dict | None:
@@ -185,6 +189,12 @@ def braucht_bun(root) -> bool:
             re.search(r"(?:^|[\s;&|])bunx?(?:\s|$)", str(s)) for s in (pkg.get("scripts") or {}).values())
     except (OSError, ValueError, AttributeError):
         return False
+
+
+def braucht_pruefer(root) -> bool:
+    """Laufen die Prüfprogramme bei Pull-Requests dieses Projekts? Nur dann bietet die App sie an."""
+    from . import ghpruefung
+    return bool(pruefprogramme.lesen(ghpruefung.ablaeufe(Path(root), None)).programme)
 
 
 # Bausteine für einzelne Sprachen: nur vorausgewählt, wenn das geöffnete Projekt solche Dateien hat
@@ -209,7 +219,9 @@ def plan(files=(), root=None, plugins_aus=frozenset()) -> list[dict]:
         have = _have(cid)
         if cid == "bun" and not have and not (root is not None and braucht_bun(root)):
             continue
-        path = {"bun": "bun", "python": "python", "node": "node", "sprachserver": "typescript-language-server", "php": "php", "git": "git",
+        if cid == "pruefer" and not have and not (root is not None and braucht_pruefer(root)):
+            continue
+        path = {"bun": "bun", "pruefer": "actionlint", "python": "python", "node": "node", "sprachserver": "typescript-language-server", "php": "php", "git": "git",
                 "dotnet": "dotnet", "csharp-ls": "csharp-ls"}.get(cid)
         out.append({"id": cid, "label": label, "mb": mb, "have": have,
                     "ours": bool(have and path and _ours(_which(path))),
@@ -405,6 +417,43 @@ def install_bun(log, progress) -> str:
     return f"Bun {r.stdout.strip()}"
 
 
+def install_pruefer(log, progress) -> str:
+    """shellcheck, actionlint, osv-scanner und gitleaks, je ein einzelnes Programm."""
+    dest = base() / "pruefer"
+    neu = dest.with_name("pruefer.laden")
+    shutil.rmtree(neu, ignore_errors=True)
+    neu.mkdir(parents=True)
+    ext = ".exe" if WIN else ""
+    try:
+        for i, repo in enumerate(pruefprogramme.FASSUNGEN):
+            name = repo.split("/")[1]
+            ver, url, sha = pruefprogramme.quelle(repo)
+            log(sprache.t("Lade {0} {1} …", name, ver))
+            f = download(url, sha, (lambda x, i=i: progress((i + x) / len(pruefprogramme.FASSUNGEN))) if progress else None)
+            exe = neu / (name + ext)
+            try:
+                if url.endswith((".zip", ".gz", ".xz")):
+                    extract(f, neu / "teil")
+                    da = next((p for p in (neu / "teil").rglob(name + ext) if p.is_file()), None)
+                    if da is None:
+                        raise ToolError(sprache.t("{0} ließ sich nicht einrichten: unerwarteter Inhalt im Archiv.", name))
+                    shutil.move(da, exe)
+                    shutil.rmtree(neu / "teil", ignore_errors=True)
+                else:
+                    shutil.move(f, exe)
+            finally:
+                f.unlink(missing_ok=True)
+            exe.chmod(0o755)
+            r = _run([str(exe), "--version" if name != "actionlint" else "-version"], timeout=60)
+            if r.returncode != 0:
+                raise ToolError(sprache.t("{0} ist geladen, startet aber nicht: ", name) + (r.stderr or r.stdout).strip()[-300:])
+        shutil.rmtree(dest, ignore_errors=True)
+        neu.rename(dest)
+    finally:
+        shutil.rmtree(neu, ignore_errors=True)
+    return pruefprogramme.FASSUNG
+
+
 def php_source(index: dict, reihe: str = "") -> tuple[str, str, str]:
     """(Version, Dateiname, sha256) der neuesten PHP-Version (NTS, x64). reihe: möglichst in derselben bleiben, etwa „8.4“."""
     def key(v):
@@ -577,14 +626,14 @@ def install_csharp_ls(log, progress) -> str:
     raise ToolError(sprache.t("csharp-ls ließ sich nicht installieren: ") + last)
 
 
-INSTALLERS = {"node": install_node, "bun": install_bun, "sprachserver": install_npm, "php": install_php, "python": install_python,
+INSTALLERS = {"node": install_node, "bun": install_bun, "pruefer": install_pruefer, "sprachserver": install_npm, "php": install_php, "python": install_python,
               "git": install_git, "dotnet": install_dotnet, "csharp-ls": install_csharp_ls}
 ORDER = [c[0] for c in COMPONENTS]
 NEEDS = {"sprachserver": "node", "csharp-ls": "dotnet"}
 
 
 # --------------------------------------------------------------------------------------------- Fassungen und Erneuern
-ORDNER = {"node": "node", "bun": "bun", "sprachserver": "npm", "python": "python", "php": "php", "git": "git", "dotnet": "dotnet",
+ORDNER = {"node": "node", "bun": "bun", "pruefer": "pruefer", "sprachserver": "npm", "python": "python", "php": "php", "git": "git", "dotnet": "dotnet",
           "csharp-ls": "dotnet-tools"}
 # Eigene Skripte und Pakete des Nutzers überleben nur innerhalb derselben Reihe (3.14, 8.4 …)
 MIT_REIHE = ("python", "php", "dotnet")
@@ -618,6 +667,8 @@ def _fest(cid: str) -> str:
         return CSHARP_LS
     if cid == "bun":
         return BUN
+    if cid == "pruefer":
+        return pruefprogramme.FASSUNG
     b = _plugin_bausteine().get(cid)
     return b.fassung if b else ""
 
@@ -675,7 +726,7 @@ def veraltet() -> dict:
             offen.append(label)
             continue
         if neu not in (jetzt, gemerkt.get(cid + VERSUCHT)) and (_fest(cid) or _nr(neu) > _nr(jetzt)):
-            kurz = cid != "sprachserver"                # dort stünden fünf Pakete
+            kurz = cid not in ("sprachserver", "pruefer")      # dort stünden mehrere Namen
             alt.append({"id": cid, "label": label, "mb": mb, "version": jetzt if kurz else "", "neu": neu if kurz else ""})
     return {"alt": alt, "offen": offen}
 
@@ -685,6 +736,7 @@ def _programme(cid: str) -> list[list[str]]:
     return {"node": [[str(d["node"] / f"node{ext}"), "--version"]],
             "sprachserver": [[str(d["npm"] / f"{p}{cmd}"), "--version"] for p in ("pyright", "typescript-language-server", "abaplint")],
             "bun": [[str(d["bun"] / f"bun{ext}"), "--version"]],
+            "pruefer": [[str(d["pruefer"] / f"{p}{ext}"), "-version" if p == "actionlint" else "--version"] for p in pruefprogramme.NAMEN],
             "python": [[str(d["python"] / "python.exe"), "-c", "import ssl, sqlite3, pip"]],
             "php": [[str(d["php"] / "php.exe"), "-v"]],
             "git": [[str(d["git"] / "git.exe"), "--version"]],
