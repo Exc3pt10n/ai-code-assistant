@@ -2022,6 +2022,23 @@ class App:
         return bool(self.agent and self.settings.get("work_mode") == "chat" and not self.agent.free_chat()
                     and needs_write_access(zeilenkommentar.ohne_ausschnitte(text)))
 
+    def einlesen_abwarten(self, sekunden: float = 120) -> None:
+        """Gleich nach dem Öffnen gibt es noch keinen Agenten, bis das Projekt eingelesen ist. Ein Auftrag wartet so lange,
+        statt mit „Bitte zuerst ein Projekt öffnen“ zu scheitern. Nie unter einer Sperre aufrufen."""
+        with self.lock:
+            sid, wartet = self.session_id, self.project is not None and self.agent is None and self.indexing
+        if not wartet:
+            return
+        ende = time.monotonic() + sekunden
+        while time.monotonic() < ende:
+            with self.lock:
+                if self.session_id != sid:           # sonst liefe der Auftrag in einem anderen Projekt
+                    raise ValueError(sprache.t("Inzwischen ist eine andere Unterhaltung offen. Bitte sende den Auftrag dort noch einmal."))
+                if self.agent is not None:
+                    return
+            time.sleep(0.05)
+        raise ValueError(sprache.t("Das Projekt wird noch eingelesen. Bitte versuche es gleich noch einmal."))
+
     def chat(self, text: str, attachment_ids: list[str] | None = None, selbst: bool = False):
         """selbst: Die App startet den Auftrag, nicht der Nutzer. Nachrichten anderer Unterhaltungen warten dann weiter."""
         if not self.agent:
@@ -2559,6 +2576,7 @@ def make_handler(app: App):
                         text = sprache.t("Sieh dir den Anhang an.")
                     if not text:
                         raise ValueError(sprache.t("Leere Nachricht"))
+                    app.einlesen_abwarten()          # vor der Frage nach den Rechten: Ohne Agenten entfiele sie
                     if not b.get("read_ok") and app.write_access_missing(text):
                         return self._json({"ok": True, "need_access": True})
                     app.chat(text, ids)
@@ -2701,6 +2719,7 @@ def make_handler(app: App):
                 elif p == "/api/fenster":
                     app.melder.fokus(str(b.get("id", ""))[:40], b.get("aktiv") is True)
                 elif p == "/api/queue/add":
+                    app.einlesen_abwarten()
                     return self._json({"ok": True, "item": {k: v for k, v in app.queue_add(str(b.get("text", "")), str(b.get("sid") or "")).items()
                                                             if k in ("id", "title", "status", "nr")}})
                 elif p == "/api/queue/remove":

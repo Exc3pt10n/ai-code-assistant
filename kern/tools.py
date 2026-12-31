@@ -1269,7 +1269,9 @@ class Toolbox:
         if note and not treffer:
             return ToolResult("Error: " + note, sprache.t("Suche abgebrochen"), ok=False)
         if not treffer:
-            return ToolResult(f"No matches for '{pattern}'" + (" (as a regular expression)." if auto_rx else "."),
+            gleich = [f for f in [*self.project.files, *self.project.andere] if pattern.lower() in f.lower()][:10]
+            return ToolResult(f"No matches for '{pattern}'" + (" (as a regular expression)." if auto_rx else ".")
+                              + (f" But these files have it in their name: {', '.join(gleich)}" if gleich else ""),
                               sprache.t("keine Treffer"))
         text = auto_rx + suche.ausgabe(self.project, treffer, suche.gesuchte_namen(pattern, regex), 4 if viel_platz(self.settings) else 1)
         text += alias_note(pattern if not regex else "", [f"{t.rel}:{t.nr}:{t.text}" for t in treffer])

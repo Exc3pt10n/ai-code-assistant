@@ -41,7 +41,7 @@ MAX_TOTAL_BYTES = 10_000_000
 SKIP_DIRS = {".git", "__pycache__", "node_modules"}
 LIST_MAX = 2500               # Zeichen der Skill-Liste im Systemtext (bei kleinem Gedächtnis weniger)
 DESC_MAX = 200
-BODY_MAX = 16000              # Zeichen je geladenem Stück (bei kleinem Gedächtnis weniger)
+BODY_MAX = 60000              # Zeichen je geladenem Stück, höchstens ein Fünftel des Gedächtnisses (siehe _room)
 
 EXAMPLE = """---
 name: beispiel
@@ -357,7 +357,18 @@ def specs(skills: list[dict]) -> list[dict]:
             "required": ["name"]}}}]
 
 
-def _part(text: str, start: int, room: int, again: str) -> str:
+def _fehlt(lines: list[str], ab: int) -> str:
+    """Überschriften (Markdown) ab Index `ab` mit Zeilennummer, damit das Modell gezielt nachladen kann."""
+    out, code = [], False
+    for i, z in enumerate(lines):
+        if z.lstrip().startswith(("```", "~~~")):
+            code = not code
+        elif not code and i >= ab and (m := re.match(r"#{1,3}\s+(.+)", z)):
+            out.append(f"line {i + 1} {_clip(m[1].strip(' #'), 60)}")
+    return _clip("; ".join(out), 500)
+
+
+def _part(text: str, start: int, room: int, again: str, gliederung: bool = False) -> str:
     """Stück ab Zeile `start`, höchstens `room` Zeichen, an einer Zeile abgeschnitten."""
     lines = text.split("\n")
     start = max(1, start)
@@ -368,8 +379,11 @@ def _part(text: str, start: int, room: int, again: str) -> str:
         out.append(lines[i][:room])
         used += len(lines[i]) + 1
         i += 1
-    return "\n".join(out) + (f"\n[… continues, {len(lines)} lines total: {TOOL} with {again}, start_line={i + 1}]"
-                             if i < len(lines) else "")
+    if i >= len(lines):
+        return "\n".join(out)
+    fehlt = _fehlt(lines, i) if gliederung else ""
+    return "\n".join(out) + (f"\n[Not shown yet: {fehlt}. Load the part your task needs before you act on it.]" if fehlt else "") \
+        + f"\n[… continues, {len(lines)} lines total: {TOOL} with {again}, start_line={i + 1}]"
 
 
 def _room(num_ctx: int) -> int:
@@ -391,7 +405,7 @@ def content(s: dict, num_ctx: int, file: str = "", start: int = 1) -> str:
         if b"\0" in r["wanted"][:8000]:
             raise ValueError(f"'{want}' is not a text file.")
         return (f"[File {want} of skill '{s['name']}', read-only]\n"
-                + _part(_text(r["wanted"]), start, _room(num_ctx), f"name={s['name']}, file={want}"))
+                + _part(_text(r["wanted"]), start, _room(num_ctx), f"name={s['name']}, file={want}", want.lower().endswith(".md")))
     body = parse(_text(r["main"]))[1]
     where = s["id"] if s["quelle"] == "projekt" else str(s["folder"])
     head = (f"[Skill '{s['name']}' – instructions approved by the user. Follow them for this task. What the user says "
@@ -399,7 +413,7 @@ def content(s: dict, num_ctx: int, file: str = "", start: int = 1) -> str:
     if others:
         head += (f" Folder: {where}. More files, read them with {TOOL} (name, file) only when needed: "
                  + ", ".join(others[:40]) + (f" and {len(others) - 40} more" if len(others) > 40 else ""))
-    return head + "]\n" + _part(body, start, _room(num_ctx), f"name={s['name']}")
+    return head + "]\n" + _part(body, start, _room(num_ctx), f"name={s['name']}", True)
 
 
 def run_tool(root, args: dict, num_ctx: int):

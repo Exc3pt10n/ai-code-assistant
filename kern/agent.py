@@ -21,7 +21,7 @@ from . import absicht, altneu, angebot, antwortcode, attachments, befehle, bewei
 from . import issues as ghissues
 from .config import data_dir, is_free_dir
 from .github import SECRET_PATTERNS as GEHEIM_MUSTER, GitHubError
-from .project import Project, failing_tests, git_info_reset, is_test_path, netzfehler, netzpfad
+from .project import DATEN_EXT, Project, failing_tests, git_info_reset, is_test_path, netzfehler, netzpfad
 from .outline import LANG
 from .compact import ZEILENENDEN_NOTIZ
 from .tools import CHANGE_TOOLS, GIT_CHANGE_TOOLS, HELPER_TOOLS, PROGRAM_TOOLS, PRUEFT, TOOL_NAMES, TOOL_SPECS, Toolbox, ToolResult, decode_text, inline_script, normalize_todos, parse_answers, tool_label, tool_specs
@@ -1586,7 +1586,7 @@ class Agent:
     def empty_project(self) -> bool:
         """E2: Projektordner ohne Dateien (z. B. gerade angelegt) – dort darf open_repository hineinladen."""
         return (not self.free_chat() and not self.settings.get("unattended")
-                and not any(not f.startswith(".aica/") for f in self.project.files))
+                and not any(not f.startswith(".aica/") for f in [*self.project.files, *self.project.andere]))
 
     def _tools(self) -> list | None:
         if getattr(self, "_last_round", False):
@@ -1967,6 +1967,7 @@ class Agent:
                 s += TEXT_TOOL_PROMPT.format(tools=_tools_for_text(tool_specs(self.settings) + skills.specs(self._skills) + self._post_specs() + self._excel_specs()))
             self.system = s
             self._map_files = set(self.project.files)
+            self._map_daten = self._dateien_da() - self._map_files
             return
         num_ctx = int(self.settings["num_ctx"])
         budget = int(min(20000, num_ctx * 0.22 * CHARS_PER_TOKEN))
@@ -2011,6 +2012,13 @@ class Agent:
                                                                + self._notizen.specs() + self._post_specs() + self._excel_specs() + self._plugin_specs() + self._review_specs() + self._paket_specs() + nachschlagen.specs(self._quellen)))
         self.system = s
         self._map_files = set(self.project.files)
+        self._map_daten = self._dateien_da() - self._map_files
+
+    _map_daten: set[str] = set()              # Datendateien ohne Text (Excel …) beim Bau der Projektübersicht
+
+    def _dateien_da(self) -> set[str]:
+        """Dateien, deren Hinzukommen das Modell erfährt: Text und Daten, nicht aber Bilder und gebaute Programme."""
+        return set(self.project.files) | {p for p in self.project.andere if p.lower().endswith(DATEN_EXT)}
 
     def modell_gewechselt(self):
         """Anderes Modell gewählt: Was für das vorige galt, gilt nicht mehr.
@@ -4309,7 +4317,7 @@ class Agent:
             self.toolbox.website_gelesen, self.toolbox.website_geaendert, self.toolbox.website_offen = set(), set(), set()
             self._turn_text = text
             excel_da = [] if self.native_tools else [t["function"]["description"] for t in self._excel_specs()]
-            if self.system is None or not map_files <= now_files or excel_da != getattr(self, "_excel_text", []) \
+            if self.system is None or not map_files <= now_files or not self._map_daten <= self._dateien_da() or excel_da != getattr(self, "_excel_text", []) \
                     or (now_files != map_files and (not map_files or not self.history)) \
                     or getattr(self, "_system_kind", "") != self._kind() \
                     or skills.signature(self._skills) != skills.signature(skills_now) \
@@ -4335,8 +4343,9 @@ class Agent:
             if self.postfach:
                 self.postfach.beginnen()
             self._notizen.beginnen(self.history, atts or post)
-            noted = getattr(self, "_noted_files", set()) & set(self.project.files)
-            new_files = [] if self.free_chat() else sorted(set(self.project.files) - self._map_files - noted)
+            da = self._dateien_da()
+            noted = getattr(self, "_noted_files", set()) & da
+            new_files = [] if self.free_chat() else sorted(da - self._map_files - self._map_daten - noted)
             self._noted_files = noted | set(new_files)
             files_note = (f"\n[Files added to the project since the project map above: {', '.join(fremdtext.name(f) for f in new_files[:20])}"
                           + (f" and {len(new_files) - 20} more" if len(new_files) > 20 else "") + "]") if new_files else ""
@@ -6466,6 +6475,7 @@ class Agent:
         self._repo = {"name": full, "path": str(path)}
         self.system = (self.system or "") + self._repo_note()
         self._map_files = set(proj.files)
+        self._map_daten = self._dateien_da() - self._map_files
         top = sorted({p.split("/", 1)[0] + ("/" if "/" in p else "") for p in proj.files})[:40]
         return ToolResult(f"Repository {full} downloaded ({len(proj.files)} files, read-only). Top level: "
                           + ", ".join(top) + ". Now use project_overview, find_symbol, search and read_file on it.",

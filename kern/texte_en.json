@@ -709,6 +709,8 @@
  "Bitte warten, bis die aktuelle Aufgabe fertig ist.": "Please wait until the current task is finished.",
  "Das Projekt ließ sich nicht ganz einlesen (Nr. {0}, Details im Fehlerprotokoll).": "The project could not be read completely (No. {0}, details in the error log).",
  "Bitte zuerst ein Projekt öffnen.": "Please open a project first.",
+ "Inzwischen ist eine andere Unterhaltung offen. Bitte sende den Auftrag dort noch einmal.": "Another chat has been opened in the meantime. Please send the task again there.",
+ "Das Projekt wird noch eingelesen. Bitte versuche es gleich noch einmal.": "The project is still being read. Please try again in a moment.",
  "Projektregeln gibt es nur, wenn ein Projekt geöffnet ist.": "Project rules are only available when a project is open.",
  "Kein Ordner geöffnet, in dem ein Projektordner angelegt werden kann.": "No folder is open in which a project folder could be created.",
  "Bitte einen gültigen Ordnernamen angeben (ohne / \\ : * ? \" < > |).": "Please enter a valid folder name (without / \\ : * ? \" < > |).",

@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.1 – December 31, 2026
+
+**Fixed**
+- **Excel and other files without readable text:** the project overview now lists them by name, including very large text files. Until now they were missing there, and the model sometimes took an existing file for missing. If the search finds nothing in the contents, it names files with a matching name. Closed folders stay hidden.
+- **Task right after opening a project:** AICA now waits until the project has been read and then starts. Until now you got the message “Please open a project first”.
+- **Long skills:** a skill may now load up to 60,000 instead of 16,000 characters into memory at once, but at most about a fifth of it. If it does not fit completely, AICA tells the model the headings of the missing parts so that it can load them as needed.
+
 ## 0.60.0 – December 31, 2026
 
 **New**
