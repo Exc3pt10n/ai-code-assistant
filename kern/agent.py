@@ -2625,8 +2625,9 @@ class Agent:
         """SQL-Dialekt und Sprachregeln der Plugins für die Systemanweisung (Sprint 10, D1)."""
         files = list(self.project.files)
         out, d = "", None
-        if any(sqldialekt.is_sql_file(f) for f in files):
-            d = sqldialekt.project_dialect(self.project.root, files)
+        weg = plugins.aus(self.settings)
+        if sql := [f for f in files if sqldialekt.is_sql_file(f) and not plugins.nur_eigene_pruefung(self.project.root, f, weg)]:
+            d = sqldialekt.project_dialect(self.project.root, sql + [f for f in files if not sqldialekt.is_sql_file(f)])
             if d:
                 out += (f" SQL dialect of this project: {sqldialekt.NAMES[d]} – write SQL for exactly this dialect "
                         "(its data types, functions and procedure syntax).")
@@ -2808,6 +2809,7 @@ class Agent:
         # Hilfsdateien, die das Modell angelegt und wieder gelöscht hat, zählen nicht (gesehen 25.12.2026: Wegen einer
         # gelöschten inspect_tmp.py verlangte die App in einem PHP-Projekt einen Selbsttest in Python).
         changed = self._ohne_geloeschte_hilfsdateien() if files is None else files
+        changed = [r for r in changed if not plugins.nur_eigene_pruefung(self.project.root, r, plugins.aus(self.settings))]
         exts = {rel.rsplit(".", 1)[-1].lower() for rel in changed
                 if "." in rel and not is_selftest_name(rel)}
         if exts & {"py"}:

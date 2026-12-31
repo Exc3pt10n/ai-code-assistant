@@ -59,6 +59,9 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
   Eine Datei daraus kommt nur nach Ansicht der Änderung und Zustimmung ins Projekt.
   Grenzen: [docs/LINUX.md](docs/LINUX.md).
 - **Plugins:** Die App lädt nur Plugins, die mit ihr ausgeliefert werden.
+- **Gesperrte Ordner:** Ordner mit Zugangsdaten oder einer Datenbank, bisher `zugang` und `datenbank` in JSSDB-Projekten, sind für
+  das Modell zu: für Dateiwerkzeuge, Suche, Befehle, das Linux zum Testen und Rückgängig. Inhalte daraus streicht die App aus
+  Ausgaben. Befehle erkennt sie am Text. Ein Skript, das das Modell selbst schreibt und startet, hält sie nicht auf.
 - **Unterschrift:** Der Herausgeber unterschreibt jede Version auf seinem eigenen Rechner (Ed25519). Ab 0.30.56 prüft der
   Updater das mit dem öffentlichen Schlüssel in `kern/unterschrift.py` und installiert nur noch unterschriebene
   Versionen. Der private Schlüssel liegt weder im Repository noch bei GitHub.

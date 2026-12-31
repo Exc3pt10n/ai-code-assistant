@@ -20,7 +20,7 @@ gefunden (heißt nicht sicher „gibt es nicht“).
 | Skills (`SKILL.md`), vom Modell selbst gewählt | ✅ | ✅ | ✅ |
 | Befehle bei Ereignissen (Hooks) | ✅ nach Änderungen, vor Befehlen, bei Auftragsende | ✅ viele Ereignisse | ✅ viele Ereignisse |
 | Fremde Werkzeuge (MCP) | ✅ lokal und im Netz, mit Schlüssel oder Anmeldung | ✅ | ✅ auch über HTTP mit Anmeldung |
-| Plugins | 🟡 fünf mitgelieferte Fachgebiete, keine fremden | ✅ | ✅ |
+| Plugins | 🟡 sechs mitgelieferte Fachgebiete, keine fremden | ✅ | ✅ |
 
 ## Änderungen, Git und GitHub
 

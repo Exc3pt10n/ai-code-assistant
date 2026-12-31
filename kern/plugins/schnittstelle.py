@@ -163,6 +163,9 @@ class Plugin:
     # Befehle auf einem Server (Einstellungen › Server), die nur lesen und deshalb ohne Rückfrage laufen: Programm → reguläre Ausdrücke,
     # von denen einer auf alles dahinter passen muss. Nichts aufnehmen, was etwas ändert oder Zugangsdaten zeigt
     server_liest: dict[str, tuple[str, ...]] = {}
+    # Ordner (klein geschrieben), die das Modell nie sehen oder ändern darf, weil Zugangsdaten oder eine Datenbank darin liegen. Die App
+    # sperrt sie für Dateien, Befehle, Ausgaben und Rückgängig, auch bei ausgeschaltetem Plugin. Wo sie gelten, sagt `sperrt`
+    sperrordner: tuple[str, ...] = ()
     # Nennt die App dem Modell auch Funde von `dateifehler`, die schon vor dem Auftrag da waren? Nur, wenn davon kaum eine Datei welche hat
     alte_fehler = True
 
@@ -177,6 +180,15 @@ class Plugin:
     def passt(self, root: Path) -> bool:
         """Gehört das geöffnete Projekt zu diesem Gebiet? Läuft oft, muss also schnell sein."""
         raise NotImplementedError
+
+    def sperrt(self, ordner: Path) -> bool:
+        """Gelten die `sperrordner` direkt in diesem Ordner? Ein Anzeichen muss genügen, auch wenn der Rest des Projekts fehlt."""
+        return False
+
+    def befehlsregel(self, teil: str, settings) -> tuple[str, str] | None:
+        """Ein Teil eines Befehls, getrennt an && ; | und Zeilen: („fragen“ oder „sperren“, übersetzter Grund), wenn er immer eine Rückfrage
+        braucht, auch bei „Alles ohne Nachfrage“, oder nie laufen darf. `passt` wird nicht gefragt."""
+        return None
 
     def angebot(self, root: Path, settings) -> list[dict]:
         """Beschreibungen (`funktion`) der Werkzeuge, die gerade gehen."""
@@ -233,6 +245,11 @@ class Plugin:
         """Probleme als (Datei, Zeile, englischer Text). Dateien nur über lies(rel) lesen (`Stand`): Die App ruft das für den Stand vor
         und nach der Änderung auf und meldet, was neu ist. Der Text darf keine anderen Zeilennummern nennen, sie verschieben sich."""
         return []
+
+    def nur_eigene_pruefung(self, root: Path, rel: str) -> bool:
+        """Versteht nur das Programm des Plugins diese Datei? Dann lässt die App ihren Selbsttest und ihre SQL-Prüfungen (SQLite, sqlglot)
+        dafür weg. Nur für Dateien, die `befunde` oder `pruefprogramm` prüft."""
+        return False
 
     def vor_aenderung(self, app: App, rel: str, vorher: str, nachher: str) -> tuple[str, str] | None:
         """Bevor das Modell eine vorhandene Datei von Hand ändert: (englischer Text fürs Modell, Kurztext) hält die Änderung auf, etwa

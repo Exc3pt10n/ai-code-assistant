@@ -447,11 +447,12 @@ def sql_dialekt(root: Path, rel: str, text: str) -> str | None:
         root, list(_sources(root, (".sql",) + sqldialekt.HANA_EXT, 80)) + [r for r in os.listdir(root) if r.endswith((".db", ".sqlite"))])
 
 
-def lint_sql(root: Path, changes: dict) -> tuple[str, list[Issue]] | None:
+def lint_sql(root: Path, changes: dict, plugins_aus=frozenset()) -> tuple[str, list[Issue]] | None:
     """SQL-Syntax im erkannten Dialekt (sqlglot, Sprint 10, D2). SQLScript für HANA prüft ein Plugin.
     Nur neue Fehler – der Parser kennt nicht jede Besonderheit, alter Code soll keinen Alarm auslösen."""
     from . import sqldialekt
-    files = [r for r in changes if changes[r][1] is not None and not _is_selftest(r) and sqldialekt.is_sql_file(r)]
+    files = [r for r in changes if changes[r][1] is not None and not _is_selftest(r) and sqldialekt.is_sql_file(r)
+             and not plugins.nur_eigene_pruefung(root, r, plugins_aus)]
     names, new = [], []
     for rel in files:
         old, text = changes[rel]
@@ -1099,7 +1100,7 @@ def check(root: Path, changes: dict[str, tuple[str | None, str | None]],
                 lint_go(root, changes, lines), lint_cargo(root, changes, lines, t or "cargo" in erlaubt, hinweise),
                 lint_cpp(root, changes, lines, t or "cmake" in erlaubt, hinweise),
                 lint_php(root, changes), *lint_skripte(root, changes),
-                lint_dotnet(root, changes, t), *plugins.pruefer(root, changes, lines, t, plugins_aus), lint_sql(root, changes),
+                lint_dotnet(root, changes, t), *plugins.pruefer(root, changes, lines, t, plugins_aus), lint_sql(root, changes, plugins_aus),
                 lint_lsp(root, changes, lines, t, ("cs",) if "dotnet" in erlaubt else ()) if lsp else None):
         if res is None:
             continue

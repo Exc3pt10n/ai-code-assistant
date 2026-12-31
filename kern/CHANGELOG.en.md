@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.0 – December 31, 2026
+
+**New**
+- **Plugin for JSSDB:** in projects of the database JSSDB, AICA checks the whole data model after every change. The model can propose a data model from a CSV, Excel or Parquet file, show a preview, load data and look at reports. AICA asks before every load, even with “Everything without asking”.
+- **Closed folders:** in JSSDB projects the model does not get to see the folders `zugang` and `datenbank` and cannot change them through tools and commands. Undo leaves them alone too. This also applies when the plugin is turned off. A script that the model writes and starts itself is not stopped by this.
+
 ## 0.59.2 – December 30, 2026
 
 **Fixed**

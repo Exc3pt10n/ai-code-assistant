@@ -80,7 +80,7 @@ Automatische Prüfungen, die das Modell nicht sieht, bewerten das Ergebnis.
 | 🖼️ **Bilder und Dateien** | Screenshots, Logs und Code in den Chat ziehen |
 | 📊 **Excel** | `/excel` erklärt Formeln und Makros als Regeln oder schreibt sie als Python |
 | 🏢 **SAP** | ABAP-Unit ohne SAP-System, SQLScript angenähert, Nachschlagen von SAP-Namen |
-| 🧰 **Weitere Fachgebiete** | Mitgelieferte Plugins für ioBroker-Adapter, WordPress, HTML/CSS und Office-Add-ins (VSTO) |
+| 🧰 **Weitere Fachgebiete** | Mitgelieferte Plugins für ioBroker-Adapter, WordPress, HTML/CSS, Office-Add-ins (VSTO) und JSSDB |
 | 🐧 **Linux zum Testen** | Probiert Programme in einem abgeschotteten Container aus statt auf deinem PC (freiwillig) |
 | 🧩 **Erweiterbar** | Skills, MCP-Server, eigene Helfer-Rollen, `AGENTS.md` und `CLAUDE.md` |
 | ⌨️ **Ohne Oberfläche** | `aica.cmd -p "Auftrag"` für Skripte |

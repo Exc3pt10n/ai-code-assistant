@@ -80,7 +80,7 @@ Automatic checks that the model never sees score the results.
 | 🖼️ **Images and files** | Drag screenshots, logs and code into the chat |
 | 📊 **Excel** | `/excel` explains formulas and macros as rules or writes them as Python |
 | 🏢 **SAP** | ABAP Unit without an SAP system, approximated SQLScript, SAP name lookup |
-| 🧰 **More special fields** | Built-in plugins for ioBroker adapters, WordPress, HTML/CSS and Office add-ins (VSTO) |
+| 🧰 **More special fields** | Built-in plugins for ioBroker adapters, WordPress, HTML/CSS, Office add-ins (VSTO) and JSSDB |
 | 🐧 **Linux for testing** | Tries programs in an isolated container instead of on your PC (optional) |
 | 🧩 **Extensible** | Skills, MCP servers, your own helper roles, `AGENTS.md` and `CLAUDE.md` |
 | ⌨️ **Headless** | `aica.cmd -p "task"` for scripts |

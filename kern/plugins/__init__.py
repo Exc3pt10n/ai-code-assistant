@@ -14,7 +14,7 @@ from pathlib import Path
 from .. import sprache
 from .schnittstelle import Abbruch, Ablauf, App, Baustein, Lage, Nachschlagewerk, Plugin, Pruefung, Stand, Testwerk, Werkzeug, lies_datei  # noqa: F401
 
-ORDNER = ("iobroker", "sap", "vsto", "wordpress", "web")
+ORDNER = ("iobroker", "sap", "vsto", "wordpress", "web", "jssdb")
 
 
 @lru_cache(maxsize=1)
@@ -78,6 +78,21 @@ def specs(root, settings) -> list[dict]:
 def server_liest(settings) -> dict[str, tuple[str, ...]]:
     """Lesende Befehle auf Servern, unabhängig vom offenen Projekt: Der Server hat damit nichts zu tun."""
     return {name: muster for p in angeschaltet(aus(settings)) for name, muster in p.server_liest.items()}
+
+
+def befehlsregel(command: str, settings) -> tuple[str, str] | None:
+    """Strengste Regel eines Plugins für diesen Befehl, auch für Befehle in Anführungszeichen und in $(…)."""
+    from .. import guard
+    win = guard.os.name == "nt"
+    texte = {command, guard.normal(command, win)}
+    texte |= {i for t in list(texte) for i in guard._eingesetzt(t, win)}
+    funde = [r for p in angeschaltet(aus(settings)) if type(p).befehlsregel is not Plugin.befehlsregel
+             for t in sorted(texte) for teil, _ in guard._teile(t, win) if (r := p.befehlsregel(teil, settings))]
+    return next((r for r in funde if r[0] == "sperren"), funde[0] if funde else None)
+
+
+def nur_eigene_pruefung(root, rel: str, weg=frozenset()) -> bool:
+    return any(p.nur_eigene_pruefung(Path(root), rel.replace("\\", "/")) for p in angeschaltet(weg))
 
 
 # ---------------------------------------------------------------- Befehle mit „/“

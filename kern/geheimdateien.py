@@ -19,7 +19,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import geheim
+from . import geheim, sperre
 from .backends import is_cloud_model
 
 MASKE = geheim.MASKE
@@ -170,7 +170,7 @@ class Verdecker:
                                 self._genannt.add(t)
 
     def _dateien(self, bekannt) -> list[str]:
-        return sorted({r for r in bekannt if ist_geheimdatei(r)} | self._suchen() | self._genannt)
+        return sorted({r for r in bekannt if ist_geheimdatei(r)} | self._suchen() | self._genannt | set(sperre.textdateien(self.root)))
 
     def _werte(self, bekannt) -> dict[str, tuple[set, set]]:
         neu = {}
@@ -204,7 +204,8 @@ class Verdecker:
                 regeln += [(rel, r, re.compile(re.escape(r)), MASKE) for r in roh]
             for k, v in schwach:
                 regeln.append((rel, v, re.compile(rf"({re.escape(k)}[\"']?\s*(?:=>|[=:])\s*[\"']?){re.escape(v)}(?![\w-])"), r"\1" + MASKE))
-        if not regeln:
+        zu = bool(sperre.finden(self.root))
+        if not regeln and not zu:
             return messages
         regeln.sort(key=lambda r: -len(r[1]))         # das längste zuerst
 
@@ -215,7 +216,7 @@ class Verdecker:
                         wert, n = rx.subn(ersatz, wert)
                         if n:
                             self.getroffen.add(rel)
-                return wert
+                return sperre.verdecke(self.root, wert) if zu else wert
             if isinstance(wert, dict):
                 return {k: sauber(v) if k not in ("images", "_images") else v for k, v in wert.items()}
             return [sauber(v) for v in wert] if isinstance(wert, list) else wert
