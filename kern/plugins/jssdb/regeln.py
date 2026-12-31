@@ -1,0 +1,60 @@
+"""Welche Befehle von jssdb immer eine Rückfrage brauchen und welche nur der Nutzer selbst eingibt."""
+from __future__ import annotations
+
+import re
+
+from ... import geheimdateien, sprache
+
+_AUFRUF = re.compile(r"\bjssdb(?:\.exe)?[\"']?[\s\"',]+(?:--\s+)?([^;&|\n]*)", re.I)
+_MIT_WERT = {"--data", "--name", "--blatt", "--quelle", "--port", "--rollen", "--nutzer", "--ca", "--ja", "--sicherungen", "--adresse",
+             "--zertifikat", "--schluessel"}
+
+
+def nach_aussen(settings) -> bool:
+    """Verlässt das, was das gewählte Modell liest, den PC?"""
+    url = settings.get("openai_url") if settings.get("backend") == "openai" else settings.get("ollama_url")
+    return geheimdateien.geht_nach_aussen(settings.get("model"), url or "")
+
+
+def _angaben(text: str) -> tuple[list[str], set[str]]:
+    """(Angaben ohne Schalter, Schalter)"""
+    frei, schalter, woerter = [], set(), [w for w in re.split(r"[\s\"',()\[\]]+", text) if w]
+    i = 0
+    while i < len(woerter):
+        w = woerter[i]
+        if w.startswith("--"):
+            schalter.add(w)
+            i += w in _MIT_WERT
+        else:
+            frei.append(w)
+        i += 1
+    return frei, schalter
+
+
+def regel(teil: str, settings) -> tuple[str, str] | None:
+    out = None
+    for m in _AUFRUF.finditer(teil):
+        frei, schalter = _angaben(m[1])
+        if not frei:
+            continue
+        if frei[0] != "app":
+            if "--data" in schalter:
+                out = out or ("fragen", sprache.t("greift direkt auf eine Datenbank von JSSDB zu"))
+            continue
+        befehl, rest = (frei[1] if len(frei) > 1 else ""), frei[2:]
+        if befehl == "nutzer" or befehl == "quelle" and (len(rest) != 2 or "--loeschen" in schalter):
+            return "sperren", sprache.t("Zugänge zu JSSDB richtet nur der Nutzer selbst ein")
+        if befehl == "ausfuehren":
+            out = out or ("fragen", sprache.t("lädt Daten und ändert die gespeicherten Tabellen in JSSDB"))
+        elif befehl == "starten":
+            out = out or ("fragen", sprache.t("startet die Seite von JSSDB, über die sich Daten laden und Planwerte ändern lassen"))
+        elif befehl == "ausliefern":
+            out = out or ("fragen", sprache.t("bringt das Modell auf einen Server von JSSDB"))
+        elif befehl in ("sichern", "wiederherstellen"):
+            out = out or ("fragen", sprache.t("kopiert die ganze Datenbank mit allen Zugängen"))
+        elif befehl == "quelle":
+            out = out or ("fragen", sprache.t("fragt eine deiner Datenbanken nach ihren Tabellen"))
+        elif befehl == "mcp" and "--rollen" in schalter or befehl == "bericht" and nach_aussen(settings):
+            out = out or ("fragen", sprache.t("zeigt dem Modell echte Daten, und es läuft nicht auf deinem PC") if nach_aussen(settings) else
+                          sprache.t("zeigt dem Modell echte Daten"))
+    return out

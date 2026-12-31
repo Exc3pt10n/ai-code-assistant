@@ -1,6 +1,6 @@
 # Roadmap AI Code Assistant
 
-Stand: Version 0.59.2 (30.12.2026). Umgesetzte Änderungen stehen in [CHANGELOG.md](CHANGELOG.md), die Arbeit bis 0.30.0 im
+Stand: Version 0.60.0 (31.12.2026). Umgesetzte Änderungen stehen in [CHANGELOG.md](CHANGELOG.md), die Arbeit bis 0.30.0 im
 [Arbeitsprotokoll](SPRINT.md). Termine gibt es nicht.
 
 ## Leitlinien
@@ -20,7 +20,7 @@ Stand: Version 0.59.2 (30.12.2026). Umgesetzte Änderungen stehen in [CHANGELOG.
 | Präzision | Linter und Typprüfer nach jeder Änderung, Projektregeln, Plan zuerst, Selbsttest, Nachschlagen von Namen, kleine Fehler ohne Modell |
 | Verstehen | Sprachserver, Index der Abhängigkeiten, `/impact`, eigene Aufträge als Prüfaufgabe, Aufgaben aus der Git-Historie |
 | Arbeitsablauf | Änderungen je Abschnitt ablehnen, Warteschlange, geplante Aufträge und Nachtschicht, Issues und Pull-Requests, `/watch`, Linux zum Testen |
-| Fachgebiete | Plugins für ioBroker, SAP, VSTO, WordPress und Web, mit [Anleitung](docs/PLUGINS.md) für weitere |
+| Fachgebiete | Plugins für ioBroker, SAP, VSTO, WordPress, Web und JSSDB, mit [Anleitung](docs/PLUGINS.md) für weitere |
 | Sicherheit | mehrere Prüfungen, unterschriebene Updates, keine Telemetrie |
 
 ## Offen

@@ -22,7 +22,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Callable
 
-from . import gitsicher, linuxdatenbank, programme, programmpfad, protokoll, sprache
+from . import gitsicher, linuxdatenbank, programme, programmpfad, protokoll, sperre, sprache
 from .config import broad_folder
 from .project import NO_WINDOW
 
@@ -289,7 +289,9 @@ def dateien(ordner: Path) -> tuple[dict[str, tuple[int, int]], list[str]]:
                 ausgelassen.append(name)
                 continue
             da[name] = (st.st_mtime_ns, st.st_size)
-    return da, ausgelassen
+    offen = set(sperre.ohne(ordner, da))
+    ausgelassen += [n for n in da if n not in offen]
+    return {n: v for n, v in da.items() if n in offen}, ausgelassen
 
 
 def windows_zeilenenden(ordner: Path) -> set[str]:

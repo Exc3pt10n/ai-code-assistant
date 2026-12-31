@@ -101,6 +101,9 @@ Alles, was eine Zustimmung braucht, geht über die `App`. Sie fragt den Nutzer. 
 | `sprachzeilen` | Einträge unter Einstellungen › Programmiersprachen |
 | `messumgebung` | Umgebungsvariablen für die Messaufgaben |
 | `vor_aenderung` | Eine Änderung von Hand aufhalten und auf ein eigenes Werkzeug verweisen |
+| `sperrordner`, `sperrt` | Ordner mit Zugangsdaten oder einer Datenbank, die das Modell nie sehen oder ändern darf. Der Kern sperrt sie überall, auch bei ausgeschaltetem Plugin. |
+| `befehlsregel` | Befehle eines Programms, die immer eine Rückfrage brauchen (`fragen`) oder nie laufen (`sperren`) |
+| `nur_eigene_pruefung` | Dateien, die nur das Programm des Plugins versteht. Selbsttest und SQL-Prüfungen der App entfallen dafür. |
 | `vor_pull_request` | Vor dem Öffnen melden, was die Prüfungen auf GitHub bemängeln würden |
 | `nach_hochladen` | Ein eigenes Werkzeug nach `git push` oder einem neuen Pull-Request starten |
 

@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import gitsicher, sprache
+from . import gitsicher, sperre, sprache
 from .config import data_dir
 from .outline import outline, render_outline
 
@@ -168,7 +168,7 @@ class Project:
         t0 = time.perf_counter()
         changed = added = removed = 0
         anders: list[str] = []
-        alle = self._list_paths()
+        alle = sperre.ohne(self.root, self._list_paths())
         self.mappen = sorted((p for p in alle if p.lower().endswith((".xlsx", ".xlsm"))
                               and not p.rsplit("/", 1)[-1].startswith("~$")), key=lambda p: (p.count("/"), p))[:200]
         paths = [p for p in alle if self._wanted(p)]
@@ -255,6 +255,8 @@ class Project:
         p = (self.root / rel).resolve()
         if p != self.root and self.root not in p.parents:
             raise ValueError(sprache.t("Pfad liegt außerhalb des Projekts: {0}", rel))
+        if sperre.gesperrt(self.root, rel) or sperre.ordner_von(p):      # auch über eine Verknüpfung
+            raise ValueError(sperre.meldung())
         return p
 
     def _innen(self, rel: str, bekannt: dict[str, bool], tiefe: int = 0) -> bool:

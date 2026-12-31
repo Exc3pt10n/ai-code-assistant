@@ -8,7 +8,7 @@ eigenes .git) wird dabei nicht angefasst.
 
 Git speichert nur, was sich geändert hat; ein Sicherungspunkt kostet nach dem ersten Mal meist
 nur Millisekunden. Dateien, die per .gitignore ausgeschlossen sind, und typische Bau-/Paketordner
-werden nicht gesichert und beim Wiederherstellen auch nicht angefasst – maßgeblich ist, was beim Anlegen
+werden nicht gesichert und beim Wiederherstellen auch nicht angefasst, ebenso gesperrte Ordner (sperre.py) – maßgeblich ist, was beim Anlegen
 ausgeschlossen war, auch wenn sich die .gitignore danach geändert hat.
 
 Dateien werden Byte für Byte gesichert. Bis 0.27.2 wandelte git sie dabei nach .gitattributes um (Zeilenenden …);
@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import gitsicher, sprache
+from . import gitsicher, sperre, sprache
 from .config import data_dir
 
 KEEP = 120                    # (zwei je Auftrag: davor und danach) so viele Sicherungspunkte je Projekt behalten
@@ -139,7 +139,10 @@ def _snapshot(root: Path) -> list[str]:
                 lock.unlink()
         except OSError:
             pass
-    add = ["add", "-A", "--ignore-errors", "--", "."]
+    zu = sperre.namen(root)                          # Zugangsdaten und Datenbanken gehören in keinen Sicherungspunkt
+    add = ["add", "-A", "--ignore-errors", "--", ".", *(":(exclude,literal)" + o for o in zu)]
+    if zu:                                           # aus der Zeit, bevor AICA sie als gesperrt erkannte
+        _git(root, "rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", "--", *(":(literal)" + o for o in zu))
     try:
         _git(root, *add)
         return []
@@ -149,19 +152,19 @@ def _snapshot(root: Path) -> list[str]:
     leer = [f for f in _liste(_git(root, "ls-files", "-o", "--exclude-standard", "-z")) if f.endswith("/")]
     if leer:
         _git(root, *add, *(":(exclude,literal)" + f for f in leer), check=False)
-    return sorted(set(_liste(_git(root, "ls-files", "-o", "-m", "--exclude-standard", "-z"))))
+    return sorted(set(sperre.ohne(root, _liste(_git(root, "ls-files", "-o", "-m", "--exclude-standard", "-z")))))
 
 
 def _auch(root: Path, files) -> None:
     """Diese Dateien vormerken, auch wenn sie ausgeschlossen sind."""
-    da = [":(literal)" + f for f in files if os.path.lexists(root / f)]
+    da = [":(literal)" + f for f in sperre.ohne(root, files) if os.path.lexists(root / f)]
     for i in range(0, len(da), 50):                  # Windows: Befehlszeile höchstens 32.000 Zeichen
         _git(root, "add", "-f", "--ignore-errors", "--", *da[i:i + 50], check=False)
 
 
 def _unterschiede(root: Path, cp: str) -> list[str]:
     """Vorgemerkter Stand gegen einen Sicherungspunkt."""
-    return _liste(_git(root, "diff", "--cached", "--name-only", "--no-renames", "-z", cp))
+    return sperre.ohne(root, _liste(_git(root, "diff", "--cached", "--name-only", "--no-renames", "-z", cp)))
 
 
 def _inhalt(root: Path, cp: str) -> set[str]:
@@ -312,7 +315,7 @@ def diff(root: Path, a: str, b: str | None) -> set[str]:
             if cp:
                 _vorhanden(root, cp)
         if b is not None:
-            return set(_liste(_git(root, "diff", "--name-only", "--no-renames", "-z", a, b)))
+            return set(sperre.ohne(root, _liste(_git(root, "diff", "--name-only", "--no-renames", "-z", a, b))))
         _modus(root, a)
         _snapshot(root)
         files = set(_unterschiede(root, a))

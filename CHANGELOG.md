@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.60.0 – 31.12.2026
+
+**Neu**
+- **Plugin für JSSDB:** In Projekten der Datenbank JSSDB prüft AICA nach jeder Änderung das ganze Datenmodell. Das Modell kann aus einer CSV-, Excel- oder Parquet-Datei ein Datenmodell vorschlagen, eine Vorschau zeigen, Daten laden und Berichte ansehen. Vor jedem Laden fragt AICA, auch bei „Alles ohne Nachfrage“.
+- **Gesperrte Ordner:** In JSSDB-Projekten bekommt das Modell die Ordner `zugang` und `datenbank` nicht zu sehen und kann sie über Werkzeuge und Befehle nicht ändern. Auch Rückgängig fasst sie nicht an. Das gilt auch bei ausgeschaltetem Plugin. Ein Skript, das das Modell selbst schreibt und startet, hält dieser Schutz nicht auf.
+
 ## 0.59.2 – 30.12.2026
 
 **Behoben**

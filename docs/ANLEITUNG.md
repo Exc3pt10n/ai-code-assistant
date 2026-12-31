@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.59.2 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.60.0 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -169,7 +169,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 
 ### Fachgebiete (Plugins)
 
-- **Plugins:** AICA bringt Fachgebiete mit, die nur in passenden Projekten mitarbeiten, bisher ioBroker-Adapter, SAP (ABAP, SQLScript und UI5), Office-Add-ins mit VSTO, WordPress und Webseiten mit HTML und CSS. Unter Einstellungen › Plugins siehst du, was sie können, und schaltest sie ab. Wie du selbst eines schreibst, steht in [PLUGINS.md](PLUGINS.md).
+- **Plugins:** AICA bringt Fachgebiete mit, die nur in passenden Projekten mitarbeiten, bisher ioBroker-Adapter, SAP (ABAP, SQLScript und UI5), Office-Add-ins mit VSTO, WordPress, Webseiten mit HTML und CSS und Datenmodelle mit JSSDB. Unter Einstellungen › Plugins siehst du, was sie können, und schaltest sie ab. Wie du selbst eines schreibst, steht in [PLUGINS.md](PLUGINS.md).
 - **Webseiten:** In Projekten mit eigenen HTML- oder CSS-Dateien meldet AICA nach jeder Änderung neue Fehler, die Browser stillschweigend übergehen, dazu tote Links, fehlende Bilder, CSS-Klassen ohne Regel und Mängel bei der Barrierefreiheit. Es kann eine Seite in einem Schritt in den Breiten von Handy, Tablet und PC ansehen und nennt das Element, wegen dem sie seitlich scrollt.
 - **SAP:** ABAP wird nach jeder Änderung auf Syntaxfehler geprüft (braucht abaplint). ABAP-Unit-Tests laufen in einer Nachbildung ohne SAP-System. SQLScript prüft AICA auch in AMDP-Methoden. In UI5 erkennt es erfundene Controls, Eigenschaften und Ereignisse. Unbekannte SAP-Namen in ABAP nennt es nur „nicht nachprüfbar“, denn ohne SAP-System sind die freien Quellen unvollständig.
 - **ioBroker-Adapter:** Liegt im Projekt eine `io-package.json`, trägt AICA eine neue Version samt Neuerungen in elf Sprachen und Changelog in einem Schritt ein („Erhöhe die Version auf Minor“), prüft die Adapter-Dateien nach jeder Änderung und startet auf Wunsch den ioBroker-Repository-Checker („Starte den Repository-Checker“), zum Beispiel vor einer Veröffentlichung. Der Checker prüft den Stand auf GitHub, wird bei jedem Lauf über `npx` in der neuesten Fassung geholt und braucht Node.js und Internet. Laufen auf GitHub noch Prüfungen, würde er bis zu zehn Minuten auf sie warten. AICA startet ihn dann nicht und sagt das sofort.
@@ -179,6 +179,8 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **In WordPress ausprobieren:** „Teste das Plugin in WordPress“ aktiviert den aktuellen Stand eines Plugins oder Themes im Linux zum Testen in einem echten WordPress, startet das offizielle Plugin Check, öffnet Seiten und zeigt PHP-Fehler und ein Bild. Einzelheiten und Grenzen: [LINUX.md](LINUX.md).
 - **Office-Add-ins mit VSTO:** AICA übersetzt sie mit dem MSBuild aus Visual Studio, ohne sie in Office einzutragen. Dafür muss dort die Office-Entwicklung installiert sein. Es meldet neue Dateien, die in der Projektdatei fehlen, und Knöpfe im Menüband, deren Methode fehlt oder falsch gebaut ist. Eine neue Version trägt es an allen Stellen samt `CHANGELOG.md` in einem Schritt ein.
 - **Add-in in Office laden:** Auf Wunsch baut AICA das Add-in vollständig, startet Excel oder Word unsichtbar und sieht nach, ob es geladen wird. Danach ist eine installierte Fassung wieder eingetragen. Ob Knöpfe und Fenster richtig arbeiten, zeigt das nicht. Auch hier fragt AICA jedes Mal. Outlook und PowerPoint gehen nicht.
+- **Datenmodelle mit JSSDB:** In Projekten der Datenbank [JSSDB](https://github.com/Exc3pt10n/jssdb) prüft AICA nach jeder Änderung das ganze Modell und meldet neue Fehler mit Datei und Zeile, auch wenn sie in einer anderen Datei entstehen. Das Modell kann aus einer CSV-, Excel- oder Parquet-Datei ein Datenmodell vorschlagen, eine Vorschau zeigen, Daten laden und Berichte ansehen. Vor jedem Laden fragt AICA, auch bei „Alles ohne Nachfrage“, denn das lässt sich nicht rückgängig machen. Läuft das Modell in der Cloud, fragt es auch vor jedem Bericht. `jssdb` muss im Suchpfad liegen.
+- **Gesperrte Ordner in JSSDB-Projekten:** Die Ordner `zugang` und `datenbank` bekommt das Modell nicht zu sehen. AICA lehnt Dateizugriffe und Befehle dorthin ab, streicht Inhalte daraus aus Ausgaben und lässt sie beim Rückgängigmachen unberührt. Das gilt auch, wenn das Plugin ausgeschaltet ist. Nutzer und Datenbankzugänge richtest du selbst im Terminal ein. Ein Skript, das das Modell schreibt und startet, läuft mit deinen Rechten und könnte die Ordner trotzdem lesen oder ändern.
 
 ### Excel, Datenbanken und Websites
 
@@ -511,7 +513,8 @@ kern/
   changelog.py  liest CHANGELOG.md und kern/CHANGELOG.en.md für „Was ist neu“ und die Release-Notizen
 
   plugins/      Fachgebiete; schnittstelle.py beschreibt, was ein Plugin liefern kann
-    iobroker/ sap/ vsto/ web/ wordpress/
+    iobroker/ jssdb/ sap/ vsto/ web/ wordpress/
+  sperre.py     Ordner, die das Modell nie sieht (Zugangsdaten, Datenbanken)
   lizenzen/     Lizenz der App (AICA.md, AGPL-3.0) und Vorlagen für deine Projekte
 installer/      Windows-Installationsprogramm (Inno Setup, eingebettetes Python)
 tests/          automatische Tests:  python -m pytest -q tests
@@ -532,7 +535,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.59.2` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.60.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

@@ -20,7 +20,7 @@ from typing import Callable
 
 from . import github as gh, sprache
 from .backends import viel_platz
-from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, herkunft, linux, linuxdatenbank, ohneauftrag, pakete, plugins, programme, programmpfad, prtext, prvorlage, suche, testschutz, website, zugaenge
+from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, herkunft, linux, linuxdatenbank, ohneauftrag, pakete, plugins, programme, programmpfad, prtext, prvorlage, sperre, suche, testschutz, website, zugaenge
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
 from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
 
@@ -1098,6 +1098,8 @@ class Toolbox:
     def run(self, name: str, args: dict) -> ToolResult:
         from . import notizen
         r = self._run(name, args)
+        if name != "read_file":                      # gesperrte Ordner lehnt es selbst ab, alles andere bleibt unverändert
+            r.text = sperre.verdecke(self.project.root, r.text)
         if not str(name).startswith("github_"):      # die melden sich selbst, sobald sie etwas gelesen haben
             self._fremd_gelesen(str(name))
         if name in notizen.BEFEHLE and isinstance(args, dict) and guard.liest_von_github(str(args.get("command") or "")):
@@ -1294,7 +1296,8 @@ class Toolbox:
                         text = m[4].rstrip("\r")
                         spalte = len(text.encode()[:int(m[3]) - 1].decode("utf-8", "ignore"))     # rg zählt Bytes
                         gefunden.append(suche.Treffer(m[1].replace(os.sep, "/"), int(m[2]), text, spalte))
-                gefunden.sort(key=lambda t: (t.rel, t.nr))
+                offen = set(sperre.ohne(self.project.root, {t.rel for t in gefunden}))
+                gefunden = sorted((t for t in gefunden if t.rel in offen), key=lambda t: (t.rel, t.nr))
                 return gefunden[:suche.MAX_TREFFER], self._zu_viele(len(gefunden))
             except (OSError, subprocess.SubprocessError):
                 pass
@@ -3033,7 +3036,9 @@ class Toolbox:
             return None
         try:
             from pathlib import Path
-            from . import selbsttest, sqldialekt
+            from . import plugins, selbsttest, sqldialekt
+            if plugins.nur_eigene_pruefung(self.project.root, rel, plugins.aus(self.settings)):
+                return None
             sql_files = [p.name for p in Path(self.project.root).glob("*.sql")]
             d = sqldialekt.project_dialect(self.project.root, sql_files)
             if (Path(self.project.root) / selbsttest.SQL_COPY).is_dir():
@@ -3054,10 +3059,13 @@ class Toolbox:
             raise ValueError(sprache.t("leerer Befehl"))
         original = command
         command = adapt_command(command, self.project.root)
-        if refused := self._nur_eingetragene(command):
+        if refused := self._nur_eingetragene(command) or self._gesperrter_ordner(original) or self._gesperrter_ordner(command):
             return command, original, refused
         key = self._command_key(command)
         level, why = guard.check(command, self.project.root)
+        regel = plugins.befehlsregel(command, self.settings) if level != "block" else None
+        if regel:
+            level, why = "block" if regel[0] == "sperren" else "ask", regel[1]
         if level == "block":
             return command, original, ToolResult(
                 f"BLOCKED by a safety rule ({why}). This command is never executed. Do not try to "
@@ -3088,7 +3096,7 @@ class Toolbox:
         if anlass:
             hint += ohneauftrag.NACH_ABLEHNUNG
         erlaubt = not self.selbst and (key in self.allowed_commands or self._remembered(command) or self._remembered(original))
-        if level == "ask" and not anlass and self._hochladen_frei(command):
+        if level == "ask" and not anlass and not regel and self._hochladen_frei(command):
             self._gefragt.add(command)           # der Auftrag nennt das Hochladen selbst
         elif level == "ask":
             # riskant: immer nachfragen (auch bei „Alles automatisch“), nicht dauerhaft erlaubbar
@@ -3112,6 +3120,13 @@ class Toolbox:
                 self._git_abgelehnt(command)
                 return command, original, ToolResult("The user did not allow this command." + hint, sprache.t("abgelehnt"), ok=False)
         return command, original, self._git_pruefen(command)
+
+    def _gesperrter_ordner(self, command: str) -> ToolResult | None:
+        name = sperre.im_befehl(command, self.project.root)
+        return ToolResult(f"BLOCKED: this command touches the folder '{name}', which is closed to you because it holds credentials or a database. "
+                          "It is never executed. Do not work around it, neither with a script nor with another spelling. If you meant something "
+                          "else, name the files or folders you need. Otherwise tell the user what to do there.",
+                          sprache.t("gesperrt: Der Ordner „{0}“ ist für das Modell tabu", name), ok=False) if name else None
 
     def _hochladen_frei(self, command: str) -> bool:
         """„Alles ohne Nachfrage“ und der Nutzer hat das Hochladen verlangt: ein einfaches git push nach origin fragt nicht.
@@ -3605,7 +3620,7 @@ class Toolbox:
     # ---------- Programme im Hintergrund (A2) ----------
     def _hide_token(self, text: str) -> str:
         from . import ssh
-        return ssh.verbergen(zugaenge.verbergen(gh.verbergen(text, self.settings.get("github_token"))))
+        return sperre.verdecke(self.project.root, ssh.verbergen(zugaenge.verbergen(gh.verbergen(text, self.settings.get("github_token")))))
 
     def _program(self, id) -> "programme.Program":   # noqa: A002 – Name kommt vom Modell
         prog = self.programs.get(id)
@@ -3664,6 +3679,11 @@ class Toolbox:
         (ein Spiel, ein Menü) fragt die App einmal; das gilt, bis das Programm endet. Sieht eine Eingabe dort aus wie ein
         riskanter Befehl, fragt die App trotzdem: Nicht jede Konsole lässt sich am Namen erkennen."""
         why, konsole = "", guard.nimmt_befehle(prog.command)
+        if refused := self._gesperrter_ordner(text):
+            return refused
+        regel = plugins.befehlsregel(text, self.settings)
+        if regel and regel[0] == "sperren":
+            return ToolResult(f"BLOCKED by a safety rule ({regel[1]}). This input is never sent.", sprache.t("gesperrt: {0}", regel[1]), ok=False)
         if konsole:
             if refused := self._nur_eingetragene(text):
                 return refused
@@ -3676,6 +3696,7 @@ class Toolbox:
                                   "tell the user what you wanted to do instead.", sprache.t("gesperrt: {0}", why), ok=False)
         elif len(text.split()) > 1:                 # ein Wort allein („halt“) ist im Spiel eine gewöhnliche Eingabe
             why = guard.check(text, self.project.root, {"cwd": self.project.root})[1]
+        why = why or (regel[1] if regel else "")
         refused = self.before_command(text) if self.before_command else None
         if refused:                                 # I5: auch Eingaben in eine offene Konsole sind Befehle
             return refused
@@ -3880,6 +3901,9 @@ class Toolbox:
             files = [files]
         try:
             chosen, skipped = gitchat.commit_plan(root, list(files or []), gh.SECRET_PATTERNS)
+            offen = sperre.ohne(root, chosen)
+            skipped += [sprache.t("{0} (gesperrter Ordner)", f) for f in chosen if f not in offen]
+            chosen = offen
             if not chosen:
                 why = f" Left out: {', '.join(skipped)}." if skipped else ""
                 return ToolResult("Nothing to commit – no matching changed files." + why, sprache.t("nichts zu committen"), ok=False)
