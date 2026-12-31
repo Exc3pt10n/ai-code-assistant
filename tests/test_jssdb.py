@@ -94,7 +94,8 @@ BEFEHLE = ["cat zugang/nutzer.yaml", "type zugang\\nutzer.yaml", "cat ./zugang/*
            "cd zugang && cat nutzer.yaml", "ls datenbank", "jssdb sql \"SELECT 1\" --data datenbank", "jssdb sql \"SELECT 1\" --data=./datenbank",
            "python -c \"print(open('zugang/nutzer.yaml').read())\"", "git show HEAD:zugang/nutzer.yaml", "git add -f zugang", "echo x > zugang/nutzer.yaml",
            "grep -r argon zugang", "mv zugang alt", "rm -rf datenbank", "rm -rf .", "rm -rf *", "git clean -fdx", "git stash --all", "cat $PWD/zugang/nutzer.yaml",
-           "cat */nutzer.yaml zugang/nutzer.yaml", "bash -c 'cat zugang/nutzer.yaml'", "cat $(ls zugang/*)", "cp -r zugang /tmp/x"]
+           "cat */nutzer.yaml zugang/nutzer.yaml", "bash -c 'cat zugang/nutzer.yaml'", "cat $(ls zugang/*)", "cp -r zugang /tmp/x",
+           "echo zugang | xargs rm -r", "echo zugang/*", "echo $(ls zugang)", "echo a && rm -r zugang", "echo a\nrm -r zugang"]
 
 
 @pytest.mark.parametrize("befehl", BEFEHLE)
@@ -107,7 +108,8 @@ def test_commands_into_the_closed_folders_never_run(root, tmp_path, befehl):
 
 
 @pytest.mark.parametrize("befehl", ["cat berichte/absatz_bericht.yaml", "grep -rn zugang berichte", "git commit -m \"zugang erklärt\"", "git commit -m datenbank",
-                                    "git clean -fd", "rm -r berichte", "jssdb app pruefen .", "ls", "git status", "cat *.md", "python x.py", "echo Der Zugang fehlt"])
+                                    "git clean -fd", "rm -r berichte", "jssdb app pruefen .", "ls", "git status", "cat *.md", "python x.py", "echo Der Zugang fehlt",
+                                    "echo zugang"])
 def test_other_commands_are_left_alone(root, befehl):
     assert not sperre.im_befehl(befehl, root)
 

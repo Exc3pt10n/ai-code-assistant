@@ -140,6 +140,10 @@ _WECHSEL = re.compile(r"(?i)(?:^|[\s;&|(\"'])(?:cd|chdir|pushd|sl|set-location|p
 _LEERT = re.compile(r"\bgit(?:\.exe)?\b[^;&|\n]*?\s(?:clean\b[^;&|\n]*?\s-[a-zA-Z]*[xX]|stash\b[^;&|\n]*?\s(?:-a\b|--all\b))")
 
 
+# Ein einzelnes echo ohne Umleitung, Verkettung und Ersetzung gibt nur Text aus
+_NUR_TEXT = re.compile(r"(?i)\s*(?:echo|write-host|write-output)\s[^|&;<>$`()\r\n]*")
+
+
 def _stuecke(text: str) -> set[str]:
     out = {s for s in _TRENNT.split(text) if s}
     out |= {s.rsplit(":", 1)[1] for s in out if ":" in s}         # „:zugang/x“ bei git
@@ -183,7 +187,7 @@ def im_befehl(command: str, root, windows: bool | None = None) -> str:
     root, sperren, da = Path(root), _plugins(), finden(root)
     if not sperren:
         return ""
-    basen, alle = _basen(command, root), _woerter(command, windows)
+    basen, alle, nur_text = _basen(command, root), _woerter(command, windows), bool(_NUR_TEXT.fullmatch(command))
     for s in alle:
         s = s.replace("\\", "/").removeprefix("file://")
         teile = [t for t in s.split("/") if t not in ("", ".")]
@@ -196,7 +200,7 @@ def im_befehl(command: str, root, windows: bool | None = None) -> str:
                 davor = "/".join(teile[:i])
                 for b in basen:
                     ordner = Path(("/" if s.startswith("/") else "") + davor) if s.startswith("/") or re.match(r"[A-Za-z]:", davor) else b / davor
-                    if len(teile) == 1 and _name(t) == name and not (ordner / t).exists():
+                    if len(teile) == 1 and _name(t) == name and (nur_text or not (ordner / t).exists()):
                         continue                         # ein Wort im Text, kein Ordner
                     if ordner.is_dir():
                         if _gesperrt(Path(os.path.realpath(ordner)), name, p):
