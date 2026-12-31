@@ -2507,6 +2507,8 @@
  "Zugänge zu JSSDB richtet nur der Nutzer selbst ein": "only the user sets up access to JSSDB",
  "lädt Daten und ändert die gespeicherten Tabellen in JSSDB": "loads data and changes the stored tables in JSSDB",
  "greift direkt auf eine Datenbank von JSSDB zu": "accesses a JSSDB database directly",
+ "zeigt, welche Zugänge auf diesem Rechner eingerichtet sind": "shows which logins are set up on this computer",
+ "Stichtag ist kein Datum": "key date is not a date",
  "startet die Seite von JSSDB, über die sich Daten laden und Planwerte ändern lassen": "starts the JSSDB page, where data can be loaded and plan values changed",
  "bringt das Modell auf einen Server von JSSDB": "ships the data model to a JSSDB server",
  "kopiert die ganze Datenbank mit allen Zugängen": "copies the whole database with all logins",

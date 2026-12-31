@@ -193,7 +193,10 @@ REGELN = [("jssdb app ausfuehren .", "fragen"), ("jssdb app --neu ausfuehren .",
           ("jssdb app mcp . --rollen alles", "fragen"), ("jssdb sql \"SELECT 1\" --data D:/x", "fragen"),
           ("jssdb app nutzer . anna --rollen alles", "sperren"), ("jssdb app nutzer .", "sperren"), ("jssdb app quelle .", "sperren"),
           ("jssdb app quelle . erp postgresql://a@b/c", "sperren"), ("jssdb app ausfuehren . ; jssdb app nutzer . eva", "sperren"),
-          ("jssdb app pruefen .", None), ("jssdb app vorschau .", None), ("jssdb app vorschlag . a.csv", None), ("jssdb app bericht . a", None), ("jssdb app mcp .", None)]
+          ("jssdb app pruefen .", None), ("jssdb app vorschau .", None), ("jssdb app vorschlag . a.csv", None), ("jssdb app bericht . a", None), ("jssdb app mcp .", None),
+          ("jssdb app nachricht . it", "sperren"), ("jssdb app anmeldung . --einrichten", "sperren"), ("jssdb app protokoll .", "sperren"),
+          ("jssdb app einrichten .", "fragen"), ("jssdb app vorschlag . a.b --quelle erp", "fragen"), ("jssdb app ausfuehren . --bereich nutzer", "fragen"),
+          ("jssdb app suche . Umsatz", None), ("jssdb app katalog .", None), ("jssdb app verwendung . absatz", None), ("jssdb app laeufe . absatz_roh", None)]
 
 
 @pytest.mark.parametrize("befehl,art", REGELN)
@@ -211,7 +214,9 @@ def test_run_asks_every_time_even_without_questions(root, tmp_path, monkeypatch)
         assert not r.ok and "did not allow" in r.text
     assert [(a, bool(d["reason"])) for a, d in gefragt] == [("command", True)] * 2
     s.update(model="qwen3-coder:480b-cloud")
-    assert plugins.befehlsregel("jssdb app bericht . a", s)[0] == "fragen"
+    for b in ("jssdb app bericht . a", "jssdb app bericht . a --stichtag 2027-01-31", "jssdb app laeufe . absatz_roh"):
+        assert plugins.befehlsregel(b, s)[0] == "fragen", b
+    assert plugins.befehlsregel("jssdb app laeufe .", s) is None
     s.update(plugins_aus=["jssdb"])
     assert plugins.befehlsregel("jssdb app ausfuehren .", s) is None
 
@@ -220,7 +225,8 @@ def test_tools_refuse_unsafe_arguments(root, tmp_path):
     gefragt = []
     tb = _kasten(root, settings(tmp_path), gefragt=gefragt)
     for name, a in (("jssdb_report", {"report": "a; rm -rf x"}), ("jssdb_report", {"report": "a", "project": "../fremd"}), ("jssdb_preview", {"project": "berichte"}),
-                    ("jssdb_propose", {"file": "../x.csv"}), ("jssdb_propose", {}), ("jssdb_propose", {"file": "daten/absatz.csv", "name": "--neu"}),
+                    ("jssdb_propose", {"file": "../x.csv"}), ("jssdb_run", {"area": "a b"}), ("jssdb_preview", {"area": "--neu"}),
+                    ("jssdb_report", {"report": "a", "key_date": "heute"}), ("jssdb_propose", {}), ("jssdb_propose", {"file": "daten/absatz.csv", "name": "--neu"}),
                     ("jssdb_propose", {"file": "daten/absatz.csv", "project": "$(x)"}), ("jssdb_propose", {"table": "a.b", "source": "erp", "sheet": "x\" & del"})):
         assert not tb.run(name, a).ok, (name, a)
     assert not gefragt
@@ -233,6 +239,21 @@ def test_tools_are_offered_only_with_the_program(root, tmp_path, monkeypatch):
     monkeypatch.setattr(programmpfad, "finde", lambda name, *a, **k: "/usr/bin/" + name)
     assert len([x for x in plugins.specs(root, s) if x["function"]["name"].startswith("jssdb")]) == 4 and "jssdb_preview" in plugins.anweisungen(root, s)
     assert "vorschlag" in plugins.auftragsregeln(s, ["a.csv"], "Lege ein JSSDB-Projekt an")[-1]
+
+
+def test_log_and_model_copy_hide_only_whole_lines(root):
+    """Neuere Fassungen legen zugang/modell.json und zugang/protokoll.jsonl an, mit dem Namen des Kontos auf diesem PC."""
+    eintrag = '{"art":"daten","nutzer":"Sebastian","text":"Lauf (Befehl): in Ordnung","zeit":1798760232105445}'
+    _schreiben(root, {"zugang/protokoll.jsonl": eintrag + "\n", "zugang/modell.json": '{"abfragen/x.sql":"SELECT a, b FROM t"}\n'})
+    offen = "C:\\Users\\Sebastian\\verkauf\nSELECT a, b FROM t"
+    assert sperre.verdecke(root, offen) == offen and HASH not in sperre.verdecke(root, f"x {HASH}")
+    assert "Sebastian" not in sperre.verdecke(root, eintrag) and not Toolbox(Project(root), settings(root), lambda *a: "ja", lambda: False).run(
+        "read_file", {"path": "zugang/protokoll.jsonl"}).ok
+
+
+@pytest.mark.parametrize("datei", ["nachrichten.yaml", "anmeldung-geheimnis.yaml", "personen.yaml"])
+def test_new_files_with_logins_close_the_folder_alone(tmp_path, datei):
+    assert sperre.gesperrt(_schreiben(tmp_path / "p", {f"zugang/{datei}": "x: 1\n"}), f"zugang/{datei}")
 
 
 # ---------------------------------------------------------------- Mit dem echten Programm
@@ -306,3 +327,20 @@ def test_real_error_reaches_the_model(root, tmp_path, pfad):
     texte = [m["content"] for m in b.seen[-1][0] if m["role"] == "user"]
     assert any("mengee" in t and f"{rel}:" in t for t in texte[1:]), texte
     assert not any("_selbsttest" in t for t in texte)
+
+
+@echt
+def test_real_areas_overviews_and_key_date(root, tmp_path, pfad):
+    rel, gut = "bereiche/logistik.yaml", "bereich: logistik\nbezeichnung: Logistik\n"
+    _schreiben(root, {rel: gut + "freigabe: [gibtsnicht]\n"})
+    assert any(f.path == rel for f in lint.check(root, {rel: (gut, gut + "freigabe: [gibtsnicht]\n")}, lsp=False)[1])
+    _schreiben(root, {rel: gut})
+    u, falsch = "uebersichten/alles.yaml", "uebersicht: alles\nkacheln:\n  - {bericht: gibtsnicht}\n"
+    _schreiben(root, {u: falsch})
+    assert any(f.path == u for f in lint.check(root, {u: (None, falsch)}, lsp=False)[1])
+    (root / u).unlink()
+    shutil.rmtree(root / "datenbank")
+    tb = _kasten(root, settings(tmp_path, permission_mode="alles"))
+    assert tb.run("jssdb_preview", {"area": "logistik"}).ok and tb.run("jssdb_run", {}).ok
+    r = tb.run("jssdb_report", {"report": "absatz_bericht", "key_date": "2027-01-31"})
+    assert "--stichtag" in r.text and "unbekannte Angabe" not in r.text, r.text

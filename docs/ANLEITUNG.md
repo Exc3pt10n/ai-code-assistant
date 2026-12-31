@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.60.1 (Dezember 2026). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
+Stand: Version 0.60.2 (Januar 2027). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md) · Vergleich: [VERGLEICH.md](VERGLEICH.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -179,8 +179,8 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **In WordPress ausprobieren:** „Teste das Plugin in WordPress“ aktiviert den aktuellen Stand eines Plugins oder Themes im Linux zum Testen in einem echten WordPress, startet das offizielle Plugin Check, öffnet Seiten und zeigt PHP-Fehler und ein Bild. Einzelheiten und Grenzen: [LINUX.md](LINUX.md).
 - **Office-Add-ins mit VSTO:** AICA übersetzt sie mit dem MSBuild aus Visual Studio, ohne sie in Office einzutragen. Dafür muss dort die Office-Entwicklung installiert sein. Es meldet neue Dateien, die in der Projektdatei fehlen, und Knöpfe im Menüband, deren Methode fehlt oder falsch gebaut ist. Eine neue Version trägt es an allen Stellen samt `CHANGELOG.md` in einem Schritt ein.
 - **Add-in in Office laden:** Auf Wunsch baut AICA das Add-in vollständig, startet Excel oder Word unsichtbar und sieht nach, ob es geladen wird. Danach ist eine installierte Fassung wieder eingetragen. Ob Knöpfe und Fenster richtig arbeiten, zeigt das nicht. Auch hier fragt AICA jedes Mal. Outlook und PowerPoint gehen nicht.
-- **Datenmodelle mit JSSDB:** In Projekten der Datenbank [JSSDB](https://github.com/Exc3pt10n/jssdb) prüft AICA nach jeder Änderung das ganze Modell und meldet neue Fehler mit Datei und Zeile, auch wenn sie in einer anderen Datei entstehen. Das Modell kann aus einer CSV-, Excel- oder Parquet-Datei ein Datenmodell vorschlagen, eine Vorschau zeigen, Daten laden und Berichte ansehen. Vor jedem Laden fragt AICA, auch bei „Alles ohne Nachfrage“, denn das lässt sich nicht rückgängig machen. Läuft das Modell in der Cloud, fragt es auch vor jedem Bericht. `jssdb` muss im Suchpfad liegen.
-- **Gesperrte Ordner in JSSDB-Projekten:** Die Ordner `zugang` und `datenbank` bekommt das Modell nicht zu sehen. AICA lehnt Dateizugriffe und Befehle dorthin ab, streicht Inhalte daraus aus Ausgaben und lässt sie beim Rückgängigmachen unberührt. Das gilt auch, wenn das Plugin ausgeschaltet ist. Nutzer und Datenbankzugänge richtest du selbst im Terminal ein. Ein Skript, das das Modell schreibt und startet, läuft mit deinen Rechten und könnte die Ordner trotzdem lesen oder ändern.
+- **Datenmodelle mit JSSDB:** In Projekten der Datenbank [JSSDB](https://github.com/Exc3pt10n/jssdb) prüft AICA nach jeder Änderung das ganze Modell und meldet neue Fehler mit Datei und Zeile, auch wenn sie in einer anderen Datei entstehen. Das Modell kann aus einer CSV-, Excel- oder Parquet-Datei ein Datenmodell vorschlagen, eine Vorschau zeigen, Daten laden und Berichte ansehen. Vor jedem Laden fragt AICA, auch bei „Alles ohne Nachfrage“, denn das lässt sich nicht rückgängig machen. Läuft das Modell in der Cloud, fragt es auch vor jedem Bericht. Einen Bericht zeigt es auf Wunsch für einen bestimmten Tag, und in Projekten mit Bereichen lädt es nur einen davon. `jssdb` muss im Suchpfad liegen.
+- **Gesperrte Ordner in JSSDB-Projekten:** Die Ordner `zugang` und `datenbank` bekommt das Modell nicht zu sehen. AICA lehnt Dateizugriffe und Befehle dorthin ab, streicht Inhalte daraus aus Ausgaben und lässt sie beim Rückgängigmachen unberührt. Das gilt auch, wenn das Plugin ausgeschaltet ist. Nutzer, Datenbankzugänge, Nachrichten und die Anmeldung mit dem Firmenkonto richtest du selbst im Terminal ein. Ein Skript, das das Modell schreibt und startet, läuft mit deinen Rechten und könnte die Ordner trotzdem lesen oder ändern.
 
 ### Excel, Datenbanken und Websites
 
@@ -535,7 +535,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.60.1` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.60.2` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

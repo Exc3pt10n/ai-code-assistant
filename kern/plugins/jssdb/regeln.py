@@ -7,7 +7,9 @@ from ... import geheimdateien, sprache
 
 _AUFRUF = re.compile(r"\bjssdb(?:\.exe)?[\"']?[\s\"',]+(?:--\s+)?([^;&|\n]*)", re.I)
 _MIT_WERT = {"--data", "--name", "--blatt", "--quelle", "--port", "--rollen", "--nutzer", "--ca", "--ja", "--sicherungen", "--adresse",
-             "--zertifikat", "--schluessel"}
+             "--zertifikat", "--schluessel", "--an", "--von", "--bereich", "--tabelle", "--stichtag"}
+# Diese Befehle richten Zugänge ein oder zeigen, was im Ordner zugang steht
+_ZUGANG = {"nutzer", "nachricht", "anmeldung", "protokoll"}
 
 
 def nach_aussen(settings) -> bool:
@@ -42,7 +44,7 @@ def regel(teil: str, settings) -> tuple[str, str] | None:
                 out = out or ("fragen", sprache.t("greift direkt auf eine Datenbank von JSSDB zu"))
             continue
         befehl, rest = (frei[1] if len(frei) > 1 else ""), frei[2:]
-        if befehl == "nutzer" or befehl == "quelle" and (len(rest) != 2 or "--loeschen" in schalter):
+        if befehl in _ZUGANG or befehl == "quelle" and (len(rest) != 2 or "--loeschen" in schalter):
             return "sperren", sprache.t("Zugänge zu JSSDB richtet nur der Nutzer selbst ein")
         if befehl == "ausfuehren":
             out = out or ("fragen", sprache.t("lädt Daten und ändert die gespeicherten Tabellen in JSSDB"))
@@ -52,9 +54,11 @@ def regel(teil: str, settings) -> tuple[str, str] | None:
             out = out or ("fragen", sprache.t("bringt das Modell auf einen Server von JSSDB"))
         elif befehl in ("sichern", "wiederherstellen"):
             out = out or ("fragen", sprache.t("kopiert die ganze Datenbank mit allen Zugängen"))
-        elif befehl == "quelle":
+        elif befehl == "einrichten":
+            out = out or ("fragen", sprache.t("zeigt, welche Zugänge auf diesem Rechner eingerichtet sind"))
+        elif befehl == "quelle" or befehl == "vorschlag" and "--quelle" in schalter:
             out = out or ("fragen", sprache.t("fragt eine deiner Datenbanken nach ihren Tabellen"))
-        elif befehl == "mcp" and "--rollen" in schalter or befehl == "bericht" and nach_aussen(settings):
+        elif befehl == "mcp" and "--rollen" in schalter or (befehl == "bericht" or befehl == "laeufe" and len(rest) > 1) and nach_aussen(settings):
             out = out or ("fragen", sprache.t("zeigt dem Modell echte Daten, und es läuft nicht auf deinem PC") if nach_aussen(settings) else
                           sprache.t("zeigt dem Modell echte Daten"))
     return out
