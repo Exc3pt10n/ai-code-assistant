@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.60.0 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.60.1 (December 2026). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -203,7 +203,7 @@ only your user account can open that folder. macOS has not been tested yet.
 - **Rules per subfolder:** `AGENTS.md` and `CLAUDE.md` also apply in subfolders as soon as something is read or changed there. The deeper folder wins.
 - **Your own commands:** a file `.aica/befehle/changelog.md` becomes `/changelog`. It contains the task, and `$ARGUMENTS` stands for the text after the command. In the folder `befehle` of the data folder they apply to all projects.
 - **Automatic commands:** under “Environment” you define commands that run after every change (`.aica/nach_aenderung.txt`), before a command of the model (`.aica/vor_befehl.txt`, can reject it) or at the end of a task (`.aica/auftragsende.txt`). They only apply after you approve them, and again after every change to the file.
-- **Skills:** folders with instructions (`SKILL.md`) from `.claude/skills`, `.agents/skills`, `.aica/skills` or for all projects. The model loads them when needed, you call them with `/name`. Skills from a project only apply after you approve them. If one is waiting, a notice in the chat has the button “View and approve”.
+- **Skills:** folders with instructions (`SKILL.md`) from `.claude/skills`, `.agents/skills`, `.aica/skills` or for all projects. The model loads them when needed, you call them with `/name`. Skills from a project only apply after you approve them. If one is waiting, a notice in the chat has the button “View and approve”. With a small memory the model loads long instructions in parts; clear headings help it find the right part.
 - **Your own helper roles:** a Markdown file with `name`, `description` and a task in `.aica/agents`, `.claude/agents` or the folder for all projects. Helpers only read. Roles from a project only apply after you approve them.
 - **MCP servers on the network:** with a fixed key or sign-in through the browser (OAuth). The credentials stay on this PC, encrypted on Windows.
 
@@ -445,7 +445,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.60.0` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.60.1` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

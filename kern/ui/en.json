@@ -1135,6 +1135,7 @@
  "Erst den Auftrag eingeben, dann in die Warteschlange stellen.": "Enter the task first, then add it to the queue.",
  "Anhänge gehen nicht mit der Warteschlange – bitte direkt senden.": "Attachments cannot go through the queue – please send directly.",
  "In die Warteschlange gestellt ({0}). Er startet, sobald der laufende Auftrag fertig ist.": "Added to the queue ({0}). It starts as soon as the current task is finished.",
+ "Das Projekt wird noch eingelesen. Dein Auftrag startet gleich danach.": "The project is still being read. Your task starts right after that.",
  "Der Anhang wird noch hochgeladen …": "The attachment is still uploading …",
  "{0} Geht es um ein Projekt?": "{0} Is this about a project?",
  "Dieser Chat hat kein Projekt, das Modell sieht keine Dateien. Wähle eins, dann steht deine Frage dort schon im Eingabefeld.": "This chat has no project, the model sees no files. Choose one and your question will already be in the input box there.",

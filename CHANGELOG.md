@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.60.1 – 31.12.2026
+
+**Behoben**
+- **Excel und andere Dateien ohne lesbaren Text:** Die Projektübersicht nennt sie jetzt mit Namen, auch sehr große Textdateien. Bisher fehlten sie dort, und das Modell hielt eine vorhandene Datei manchmal für nicht vorhanden. Findet die Suche nichts im Inhalt, nennt sie Dateien mit passendem Namen. Gesperrte Ordner bleiben verborgen.
+- **Auftrag direkt nach dem Öffnen eines Projekts:** AICA wartet jetzt, bis das Projekt eingelesen ist, und beginnt dann. Bisher kam die Meldung „Bitte zuerst ein Projekt öffnen“.
+- **Lange Skills:** Ein Skill darf jetzt bis zu 60.000 statt 16.000 Zeichen auf einmal ins Gedächtnis laden, höchstens aber etwa ein Fünftel davon. Passt er nicht ganz hinein, nennt AICA dem Modell die Überschriften der fehlenden Teile, damit es sie gezielt nachlädt.
+
 ## 0.60.0 – 31.12.2026
 
 **Neu**

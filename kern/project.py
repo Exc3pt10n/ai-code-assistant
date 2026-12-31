@@ -41,6 +41,11 @@ BINARY_EXT = {
     ".pyc", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".mp4", ".wav", ".mov", ".avi",
     ".sqlite", ".db", ".bin", ".gguf", ".safetensors", ".pt", ".onnx", ".lock", ".min.js",
 }
+# Dateien ohne Text, nach denen am ehesten gefragt wird: in der Übersicht vor Bildern, Schriften und Programmen
+DATEN_EXT = (
+    ".xlsx", ".xlsm", ".xls", ".xlsb", ".ods", ".csv", ".tsv", ".parquet", ".json", ".xml", ".db", ".sqlite", ".duckdb",
+    ".accdb", ".mdb", ".pdf", ".docx", ".doc", ".odt", ".pptx", ".ppt", ".odp",
+)
 MAX_FILE_BYTES = 1_000_000
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
@@ -102,6 +107,7 @@ class Project:
         self.is_git = (self.root / ".git").exists()
         self.indexed = False
         self.mappen: list[str] = []       # Excel-Dateien: nicht im Index (kein Text), aber für read_excel
+        self.andere: list[str] = []       # vorhanden, aber nicht im Index (kein Text oder zu groß): nur der Name ist bekannt
         self.last_index_ms = 0.0
         self.version = 0  # steigt bei jeder inhaltlichen Änderung
         self._deps = None  # Abhängigkeits-Index (V1), erst bei Bedarf
@@ -171,11 +177,11 @@ class Project:
         alle = sperre.ohne(self.root, self._list_paths())
         self.mappen = sorted((p for p in alle if p.lower().endswith((".xlsx", ".xlsm"))
                               and not p.rsplit("/", 1)[-1].startswith("~$")), key=lambda p: (p.count("/"), p))[:200]
-        paths = [p for p in alle if self._wanted(p)]
         seen = set()
         innen: dict[str, bool] = {}
+        andere: list[str] = []
         with self.lock:
-            for rel in paths:
+            for rel in alle:
                 full = self.root / rel
                 try:
                     if not self._innen(rel, innen):          # Verknüpfung nach draußen: gehört nicht zum Projekt
@@ -183,7 +189,10 @@ class Project:
                     st = full.stat()
                 except (OSError, RuntimeError):
                     continue
-                if st.st_size > MAX_FILE_BYTES or not full.is_file():
+                if not stat.S_ISREG(st.st_mode):
+                    continue
+                if not self._wanted(rel) or st.st_size > MAX_FILE_BYTES:
+                    andere.append(rel)
                     continue
                 seen.add(rel)
                 e = self.files.get(rel)
@@ -194,6 +203,7 @@ class Project:
                 except OSError:
                     continue
                 if is_probably_binary(data):
+                    andere.append(rel)
                     continue
                 digest = _hash_bytes(data)
                 if e and e.digest == digest and e.outline is not None:
@@ -214,6 +224,8 @@ class Project:
                     changed += 1
                 else:
                     added += 1
+            self.andere = sorted(p for p in andere if (n := p.rsplit("/", 1)[-1].lower()) != "thumbs.db"
+                                 and not n.startswith((".", "~$")))
             for rel in list(self.files):
                 if rel not in seen:
                     del self.files[rel]
@@ -630,7 +642,9 @@ class Project:
             return s
 
         ranked = sorted(entries, key=lambda e: (-score(e), e.path))
-        head = f"{len(entries)} Dateien.\n"
+        namen = self._nur_namen(terms, int(budget_chars * 0.15))
+        budget_chars -= len(namen)
+        head = f"{len(entries)} Dateien" + (f", dazu {len(self.andere)} ohne lesbaren Text" if namen else "") + ".\n"
         out = [head]
         used = len(head)
         detailed = set()
@@ -660,7 +674,30 @@ class Project:
                 lines.append(line)
                 used += len(line) + 1
             out.append("\n".join(lines))
-        return "".join(out)
+        return "".join(out) + namen
+
+    def _nur_namen(self, terms: list[str], budget: int) -> str:
+        """Dateien, die es gibt, die sich aber nicht als Text zeigen lassen. Gesehen 31.12.2026: Ohne ihre Namen hielt
+        ein Modell eine vorhandene Excel-Datei für nicht vorhanden."""
+        if not self.andere:
+            return ""
+        reihe = sorted(self.andere, key=lambda p: (not any(t in p.lower() for t in terms),
+                                                   not p.lower().endswith(DATEN_EXT), p.count("/"), p))
+        groups: dict[str, list[str]] = {}
+        used = n = 0
+        for p in reihe:
+            d, _, f = p.rpartition("/")
+            kosten = len(f) + 2 + (0 if (d or ".") in groups else len(d) + 4)
+            if used + kosten > budget and n:
+                break
+            groups.setdefault(d or ".", []).append(f)
+            used += kosten
+            n += 1
+        lines = ["\n\n## Vorhanden, aber kein lesbarer Text oder zu groß (nur Namen)"]
+        lines += [f"{d}/: " + ", ".join(fs) for d, fs in groups.items()]
+        if n < len(reihe):
+            lines.append(f"… und {len(reihe) - n} weitere solche Dateien")
+        return "\n".join(lines)
 
     def deps(self):
         """Abhängigkeits-Index (wer importiert/ruft wen) – beim ersten Zugriff aufgebaut, danach nur nachgezogen."""

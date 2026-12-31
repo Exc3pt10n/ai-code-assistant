@@ -5217,7 +5217,15 @@ function projSuggestCard(s) {
   return c;
 }
 
+let sendet = false;          // der Server nimmt den Auftrag erst an, wenn das Projekt eingelesen ist
 async function sendText(text, attachments) {
+  if (sendet) return false;
+  if (S && S.project && S.project.indexing) toast(T("Das Projekt wird noch eingelesen. Dein Auftrag startet gleich danach."));
+  sendet = true;
+  try { return await sendTextJetzt(text, attachments); } finally { sendet = false; }
+}
+
+async function sendTextJetzt(text, attachments) {
   if (busy) { toast(T("Bitte warten, bis die aktuelle Aufgabe fertig ist.")); return false; }
   const body = { text, attachments: attachments || [] };
   try {
