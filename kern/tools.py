@@ -16,13 +16,14 @@ import time
 import urllib.parse
 from collections import Counter
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 from . import github as gh, sprache
 from .backends import viel_platz
 from . import ansatz, freigaben, fremdtext, geheimdateien, gitchat, gitsicher, guard, herkunft, linux, linuxdatenbank, ohneauftrag, pakete, plugins, programme, programmpfad, prtext, prvorlage, sperre, suche, testschutz, website, zugaenge
 from .compact import ZEILENENDEN_NOTIZ, compact_output, ohne_zeilenenden
-from .project import NO_WINDOW, Project, git_info_reset, is_test_path, netzpfad
+from .project import IGNORE_DIRS, MAX_FILE_BYTES, NO_WINDOW, Project, git_info_reset, is_probably_binary, is_test_path, netzpfad
 
 MAX_READ_LINES = 400
 SEARCH_TIMEOUT = 20             # Sekunden für eine Suche mit regulärem Ausdruck (ohne ripgrep)
@@ -310,6 +311,9 @@ WEB_TOOLS = {"web_search", "web_fetch"}
 KEY_IN_WEB = ("Error: this contains a secret key stored in the app. Keys never go into web addresses or searches. "
               "Leave the key out.")
 GITHUB_NEIN = "The user did not allow access to this private repository. Continue without it and do not try another way."
+# Nach diesen Werkzeugen stimmt der Index: Sie lesen nur oder tragen ihre Änderung selbst ein
+OHNE_NEUE_DATEIEN = {"read_file", "search", "find_symbol", "project_overview", "edit_file", "write_file", "update_todos", "ask_user",
+                     "load_skill", "view_page", "web_search", "web_fetch", "read_excel", "read_output", "run_in_linux"}
 PROGRAM_TOOLS = {"start_program", "read_output", "send_input", "stop_program"}
 # Werkzeuge, die auch im freien Chat bleiben
 REPO_TOOLS = {"open_repository"}           # D2: fremdes GitHub-Projekt zum Lesen holen (nur freier Chat)
@@ -789,6 +793,10 @@ def _zweiter_befehl(code: str, quote: str) -> bool:
                for i, p in enumerate(frei)) and len(frei) % 2 == 0
 
 
+_PFADVARIABLE = re.compile(r"%(TEMP|TMP|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES|PUBLIC|HOMEDRIVE|HOMEPATH|"
+                           r"SYSTEMROOT|WINDIR|USERNAME|COMPUTERNAME)%", re.I)
+
+
 def inline_script(command: str, windows: bool | None = None) -> list[str] | None:
     """`python -c "…mehrzeilig…"` / `node -e "…"` direkt als Argumentliste starten. Die Windows-Shell führt
     sonst nur die erste Zeile aus – und meldet trotzdem Erfolg. Unter Windows auch einzeilig, wenn der Code
@@ -805,6 +813,8 @@ def inline_script(command: str, windows: bool | None = None) -> list[str] | None
         return None                                     # `node -e "a" & node -e "b"`: zwei Befehle, das trennt die Shell
     if quote == '"':
         code = code.replace('\\"', '"')
+    if windows:                                             # cmd.exe setzte %TEMP% ein, hier ist sie nicht dabei (gesehen 01.01.2027)
+        code = _PFADVARIABLE.sub(lambda v: os.environ.get(v[1].upper()) or v[0], code)
     return [exe, flag, code]
 
 
@@ -1041,6 +1051,8 @@ class Toolbox:
         self._letzte_ausgabe = ""                    # ungekürzte Ausgabe des letzten Befehls
         self.programs = programme.ProgramManager()   # A2: Programme im Hintergrund (Agent setzt on_event)
         self.programs.verbergen = self._hide_token
+        self.index_alt = False                 # ein Befehl lief: Der Index kennt neue Dateien vielleicht noch nicht
+        self.neu_gefunden: set[str] = set()    # Dateien, die so im laufenden Auftrag dazukamen
         self._linux: linux.Linux | None = None       # Wegwerf-Linux dieses Projekts, startet beim ersten Befehl
         self._linux_gewarnt = False
         self.wirkung_gesagt: set[tuple[str, str]] = set()      # (Datei, Name): Wirkung in diesem Auftrag schon genannt
@@ -1098,6 +1110,8 @@ class Toolbox:
     def run(self, name: str, args: dict) -> ToolResult:
         from . import notizen
         r = self._run(name, args)
+        if name not in OHNE_NEUE_DATEIEN:
+            self.index_alt = True
         if name != "read_file":                      # gesperrte Ordner lehnt es selbst ab, alles andere bleibt unverändert
             r.text = sperre.verdecke(self.project.root, r.text)
         if not str(name).startswith("github_"):      # die melden sich selbst, sobald sie etwas gelesen haben
@@ -1105,6 +1119,19 @@ class Toolbox:
         if name in notizen.BEFEHLE and isinstance(args, dict) and guard.liest_von_github(str(args.get("command") or "")):
             self._fremd_gelesen("github_issue")
         return r
+
+    def _index_nachziehen(self) -> None:
+        """Vor Übersicht und Suche: Dateien aufnehmen, die ein Befehl in diesem Auftrag angelegt hat (gesehen 01.01.2027:
+        „0 Dateien“, gleich nachdem `jssdb app vorschlag` fünfzehn angelegt hatte)."""
+        if not self.index_alt and not self.programs.running():
+            return
+        vorher = set(self.project.files)
+        try:
+            self.project.refresh()
+        except Exception:  # noqa: BLE001 – mit dem alten Stand geht es auch
+            return
+        self.neu_gefunden |= set(self.project.files) - vorher
+        self.index_alt = False
 
     def _fremd_gelesen(self, name: str) -> None:
         """Ab hier steht Text von Fremden im Chat: Internet und Hochladen fragen wieder (Auftrag.fremder_inhalt). Gilt auch bei einem
@@ -1150,12 +1177,14 @@ class Toolbox:
 
     # ---------- Lesen ----------
     def t_project_overview(self, focus: str = "") -> ToolResult:
+        self._index_nachziehen()
         terms = re.findall(r"\w+", focus or "")
         text = self.project.repo_map(12000, terms)
         return ToolResult(text, sprache.t("{0} Dateien", len(self.project.files)))
 
     def t_find_symbol(self, name: str) -> ToolResult:
         name = str(name).strip()
+        self._index_nachziehen()
         hits = self.project.find_symbol(name)
         via_lsp = False
         if not hits and self._lsp_on():
@@ -1256,6 +1285,7 @@ class Toolbox:
         if not base.exists():
             return ToolResult(f"Error: '{path}' does not exist in the project. Search without path or check the name.",
                               sprache.t("nichts gefunden"), ok=False)
+        self._index_nachziehen()
         auto_rx = ""
         if not regex and _LOOKS_REGEX.search(pattern):
             # Modelle schreiben „a|b“ oder „name\\(“ und meinen einen regulären Ausdruck (gesehen 21.12.2026:
@@ -1310,6 +1340,8 @@ class Toolbox:
             raise ValueError(sprache.t("ungültiger regulärer Ausdruck: {0}", e)) from None
         prefix = self.project.rel(base) if base != self.project.root else ""
         rels = [r for r in sorted(self.project.files) if not prefix or r == prefix or r.startswith(prefix + "/")]
+        if prefix and not rels:
+            rels = self._nicht_im_index(base)
         if regex:
             gefunden, note = self._regex_search(rx, rels)
             return gefunden, note or self._zu_viele(len(gefunden))
@@ -1326,6 +1358,29 @@ class Toolbox:
             if len(gefunden) >= suche.MAX_TREFFER:
                 break
         return gefunden, self._zu_viele(len(gefunden))
+
+    def _nicht_im_index(self, base: Path) -> list[str]:
+        """Dateien eines ausdrücklich genannten Orts, den der Index auslässt, z. B. `.agents/skills`. Mit ripgrep findet die Suche
+        dort auch etwas. Ohne meldete sie „No matches“ (gesehen 01.01.2027), und das Modell hielt das für die Antwort."""
+        gefunden, innen = [], {}
+        for ordner, unter, dateien in os.walk(base) if base.is_dir() else [(str(base.parent), [], [base.name])]:
+            unter[:] = sorted(d for d in unter if d not in IGNORE_DIRS)
+            for name in sorted(dateien):
+                voll = Path(ordner) / name
+                try:
+                    rel = voll.relative_to(self.project.root).as_posix()
+                    if not self.project._innen(rel, innen) or not voll.is_file() or voll.stat().st_size > MAX_FILE_BYTES \
+                            or not self.project._wanted(rel):
+                        continue
+                    with voll.open("rb") as f:
+                        if is_probably_binary(f.read(8192)):
+                            continue
+                except (OSError, ValueError, RuntimeError):
+                    continue
+                gefunden.append(rel)
+                if len(gefunden) >= 2000:
+                    return sperre.ohne(self.project.root, gefunden)
+        return sperre.ohne(self.project.root, gefunden)
 
     @staticmethod
     def _zu_viele(n: int) -> str:
@@ -3658,7 +3713,10 @@ class Toolbox:
         if prog.running:
             summary = sprache.t("läuft (Programm {0})", prog.id)
             text = (f"Started program {prog.id}. {adapted}" + text +
-                    "\nThe program keeps running. Use read_output to see new output, stop_program to end it.")
+                    ("\nThe program keeps running, also after this task, until the user or you end it. Use read_output to see new "
+                     "output. If you only started it for a check, end it with stop_program." if self.programs.bleibt and not schutz else
+                     "\nThe program keeps running until the end of this task, then the app ends it: do not tell the user that it is "
+                     "still running. Use read_output to see new output, stop_program to end it."))
         else:
             summary = sprache.t("beendet · Exit {0}", prog.code)
             text = f"Program {prog.id} ended right away. {adapted}" + text

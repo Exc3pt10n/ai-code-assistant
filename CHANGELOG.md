@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.60.6 – 01.01.2027
+
+**Behoben**
+- **Gestartete Programme laufen weiter:** AICA beendete Anwendungen und Webserver am Ende des Auftrags, obwohl die Antwort „Läuft auf …“ sagte. Jetzt laufen sie weiter, bis du sie rechts unter „Umgebung“ beendest, das Modell darum bittest oder AICA schließt. Das gilt auch beim Wechsel in eine andere Unterhaltung. Mit eingeschaltetem Schreibschutz enden sie weiter mit dem Auftrag.
+- **Weniger Wartezeit in langen Unterhaltungen:** Ein neues Foto einer Webseite, der Plan vor einem größeren Auftrag und eine kleine Änderung beim freien Grafikspeicher führten dazu, dass das Modell die ganze Unterhaltung neu las. Das dauerte bis zu drei Minuten.
+- **Neue Dateien sofort gefunden:** Legt ein Befehl Dateien an, kennen Projektübersicht und Suche sie jetzt noch im selben Auftrag.
+- **Suche in versteckten Ordnern:** Ohne installiertes ripgrep meldete die Suche in Ordnern wie `.agents/skills` „keine Treffer“, auch wenn der Text dort stand.
+- **`%TEMP%` in kurzen Python-Befehlen:** Windows-Variablen für Ordner blieben in `python -c "…"` wörtlich stehen, und der Befehl scheiterte.
+
 ## 0.60.5 – 01.01.2027
 
 **Neu**

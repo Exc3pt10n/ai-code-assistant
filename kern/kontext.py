@@ -364,12 +364,15 @@ def passt_noch(backend, model: str, ctx: int, verlauf: int) -> bool:
 
     Kleiner, sobald die Karte durch andere Programme fast voll ist. Größer nur bei deutlichem Gewinn und kurzem
     Verlauf (`verlauf` Token): Neu laden heißt, dass das Modell die ganze Unterhaltung neu liest (gemessen
-    25.12.2026: 128 Sekunden für 80.000 Token)."""
+    25.12.2026: 128 Sekunden für 80.000 Token). Darum bleibt es bei einem langen Verlauf auch, wenn nur wenig fehlt. Gesehen
+    01.01.2027: 122.880 galt als zu groß, 114.688 als passend, nach dem Entladen kamen wieder 122.880 heraus, und das Modell
+    las 67.000 Token neu. Bricht das Tempo wirklich ein, verkleinert es `verkleinern`."""
     use, andere = _usage(), _andere()
     want = _rechnen(backend, model, andere, use[1], True) if use and andere is not None else None
     if want is None or not eingemessen(backend, model):
         return True
-    if want <= ctx - SCHWELLE and ctx > default_ctx(model) and not _luft(backend, model, use):
+    fehlt = SCHWELLE if verlauf <= KURZER_CHAT else max(SCHWELLE + RASTER, ctx // 8)
+    if want <= ctx - fehlt and ctx > default_ctx(model) and not _luft(backend, model, use):
         _log(f"{model}: Karte fast voll, {ctx} zu groß, möglich {want}, andere Programme {andere:.1f} GB, {_belegt()}")
         return False
     versucht = backend.__dict__.setdefault("_gewachsen", {})

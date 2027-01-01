@@ -141,6 +141,19 @@ def test_tight_card_is_not_reloaded_every_time(karte, monkeypatch):
     assert kontext.fit(karte, "m", GROSS) == (GROSS, 100) and not karte.laden
 
 
+def test_long_chat_is_not_reloaded_for_a_small_gain(monkeypatch, karte):
+    """Bericht 01.01.2027: 122.880 „zu groß“, 114.688 „möglich“, nach dem Neuladen wieder 122.880 und 110 s Neulesen."""
+    monkeypatch.setattr(kontext, "_usage", lambda: (23.4, 24.0))
+    monkeypatch.setattr(kontext, "_andere", lambda: 2.4)
+    monkeypatch.setattr(kontext, "_luft", lambda *a: False)
+    moeglich = {"v": 114688}
+    monkeypatch.setattr(kontext, "_rechnen", lambda *a: moeglich["v"])
+    assert not kontext.passt_noch(karte, "m", 122880, 5000)
+    assert kontext.passt_noch(karte, "m", 122880, 67000)
+    moeglich["v"] = 98304                                # hier fehlt wirklich viel
+    assert not kontext.passt_noch(karte, "m", 122880, 67000)
+
+
 def _app(tmp_path, monkeypatch, k, auto=True):
     from kern.server import App
     from test_core import settings

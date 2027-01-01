@@ -66,7 +66,7 @@ STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/java
 class EventBus:
     # Was ein Fenster auch dann bekommt, wenn es während eines Auftrags eine andere Unterhaltung liest
     UEBERALL = {"pull", "speed", "update", "sessions", "models", "geplant", "eichung", "beobachtung", "compare", "notice_global",
-                "queue", "github_login"}
+                "queue", "github_login", "programs"}
     LAUFEND = {"turn_start", "turn_end", "permission", "permission_done"}
 
     def __init__(self):
@@ -78,7 +78,7 @@ class EventBus:
 
     def publish(self, ev: dict):
         with self.lock:
-            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant", "eichung", "beobachtung", "kosten"):
+            if ev.get("type") not in ("pull", "index", "speed", "update", "sessions", "models", "steer_lost", "geplant", "eichung", "beobachtung", "kosten", "programs"):
                 self.log.append(ev)
                 if len(self.log) > self.max_log:
                     # Zusammenfassen statt vorn abschneiden: Aus diesem Protokoll wird die Unterhaltung gespeichert
@@ -342,6 +342,7 @@ class App:
         self.eichung = eichung.Eichung(self)
         self.geplant = geplant.Geplant(self)      # I2: die Uhr startet erst in __main__
         self.beobachtung = beobachtung.Beobachtung(self)      # Pull-Requests, Uhr ebenso
+        self.programme: dict[str, programme.ProgramManager] = {}     # je Projektordner, überdauert den Wechsel der Unterhaltung
         self.wechsel = threading.RLock()          # Unterhaltung wechseln und Meldung hineinschreiben nicht gleichzeitig
         threading.Thread(target=self._detect_hw, daemon=True).start()
         threading.Thread(target=self._ensure_packages, daemon=True).start()
@@ -467,6 +468,7 @@ class App:
             },
             "busy": bool(self.agent and self.agent.busy),
             "pulling": self.pulling,
+            "programs": programme.laufende(),
             "ollama_tuning": ollama_tuning.status() if self.backend.name == "ollama" else {"supported": False},
             "eichung": self.eichung.info({m["name"] for m in models}, ((self.hardware or {}).get("gpu") or {}).get("name") or ""),
             "compare": {"running": self.comparing and not self.eichung.laeuft, "last": compare.anzeige(self.compare_last),
@@ -800,6 +802,9 @@ class App:
     def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
         agent = Agent(proj, self.backend, self.settings, self._emit)
         agent.nach_antwort = self.tempo_pruefen
+        agent.programme_behalten = True
+        agent.programme_uebernehmen(self.programme.setdefault(str(proj.root), agent.toolbox.programs))
+        agent.toolbox.programs.on_liste = lambda: self.bus.publish({"type": "programs", "items": programme.laufende()})
         agent.nach_kosten = lambda: self.bus.publish({"type": "kosten", **kosten.auszug(agent.session_stats)})
         agent.postfach = nachrichten.Postfach(self.sessions, lambda: self.session_id,
                                               lambda: self.settings.get("recent_projects") or [])
@@ -2588,7 +2593,8 @@ def make_handler(app: App):
                         app.agent.stop()
                 elif p == "/api/program/stop":
                     # A2: „Beenden“ am laufenden Programm im Arbeitsblock
-                    if not app.agent or not app.agent.toolbox.programs.stop(b.get("id"), "user"):
+                    if not (programme.beenden(str(b["key"])) if b.get("key") else
+                            app.agent and app.agent.toolbox.programs.stop(b.get("id"), "user")):
                         raise ValueError(sprache.t("Dieses Programm läuft nicht mehr."))
                 elif p == "/api/permission":
                     if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))[:8000]):
