@@ -13,10 +13,14 @@ from ...project import IGNORE_DIRS
 from ..schnittstelle import Pruefung
 
 GESPERRT = ("zugang", "datenbank")
+# Stand des Modells und Protokoll der Änderungen: Darin stehen Modelltexte und der Name des Kontos auf diesem PC, keine Geheimnisse
+OFFENE_WERTE = ("modell.json", "protokoll.jsonl")
+ZUGANG = ("nutzer.yaml", "quellen.yaml", "nachrichten.yaml", "anmeldung.yaml", "anmeldung-geheimnis.yaml", "personen.yaml", *OFFENE_WERTE)
 ANLEITUNG = ".agents/skills/jssdb-modell/SKILL.md"
 # Ordner → erster Schlüssel seiner Dateien
 TEILE = {"merkmale": "merkmal", "tabellen": "tabelle", "sichten": "sicht", "hierarchien": "hierarchie", "berichte": "bericht",
-         "planungen": "planung", "funktionen": "funktion", "rollen": "rolle"}
+         "planungen": "planung", "funktionen": "funktion", "rollen": "rolle", "uebersichten": "uebersicht", "strukturen": "struktur",
+         "kurse": "kurse", "bereiche": "bereich"}
 OHNE_SCHLUESSEL = ("umrechnungen", "abfragen")
 MAX_DATEIEN, MAX_ORDNER = 3000, 300
 _MELDUNG = re.compile(r"^([^\s:][^:\n]*\.(?:yaml|sql)):(\d+): (.+)$", re.M)
@@ -36,7 +40,7 @@ def ist_projekt(ordner: Path) -> bool:
 
 def ist_geschuetzt(ordner: Path) -> bool:
     """Auch ohne Modelldateien: Schon die Datei mit den Nutzern oder die Datenbank selbst genügt."""
-    return ist_projekt(ordner) or any((ordner / d).is_file() for d in ("zugang/nutzer.yaml", "zugang/quellen.yaml")) \
+    return ist_projekt(ordner) or any((ordner / d).is_file() for d in (f"zugang/{z}" for z in ZUGANG)) \
         or (ordner / "datenbank" / "MANIFEST").is_file() or any(_hat_teil(ordner, t) for t in TEILE)
 
 

@@ -264,6 +264,7 @@ def _inhalte(root) -> tuple[list[str], set[str], set[str]]:
     if alt and alt[0] == tuple(stand):
         return alt[1:]
     werte, zeilen = set(), set()
+    nur_zeilen = {n for p in _plugins() for n in p.sperre_nur_zeilen}
     for d, *_ in stand:
         if d.endswith("/.gitignore"):
             continue
@@ -273,8 +274,10 @@ def _inhalte(root) -> tuple[list[str], set[str], set[str]]:
             continue
         # nicht die Namen vor einem Doppelpunkt: Die können auch im Modell vorkommen
         texte = [t for t, name in _TEXT.findall(text) if not name]
-        werte |= {w for w in (*_aus_text(d.rsplit("/", 1)[-1], text)[0], *texte) if len(w) >= 8}
         zeilen |= {z.strip() for z in text.splitlines() if z.strip()}
+        if d.rsplit("/", 1)[-1] in nur_zeilen:
+            continue
+        werte |= {w for w in (*_aus_text(d.rsplit("/", 1)[-1], text)[0], *texte) if len(w) >= 8}
     if alt:                              # der alte Inhalt kann noch im Gespräch stehen
         werte |= set(alt[1])
         zeilen |= alt[3]

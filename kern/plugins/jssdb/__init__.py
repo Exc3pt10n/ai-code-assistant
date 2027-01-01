@@ -9,7 +9,8 @@ from ..schnittstelle import Lage, Plugin, Werkzeug
 from . import modellordner, regeln, werkzeuge
 
 ANWEISUNG = ("\nThis folder contains a JSSDB project{wo}: a data model of YAML and SQL files. The format is documented only in the skill jssdb-modell: "
-             "load it before you write model files and use no key that is not in it. If that skill is not available, copy the form of existing files. "
+             "load it before you write model files and use no key that is not in it or in the files it names. Planning, roles and servers have a skill of "
+             "their own, jssdb-planung, if it is there. If that skill is not available, copy the form of existing files. "
              "What a key or a sum means in the user's business, only the user knows: ask, do not guess. The folders zugang (users, passwords) and "
              "datenbank are closed to you, never delete or move them. Undo in AICA takes back model files, not stored data.")
 MIT = (" After every change AICA runs the model check of JSSDB by itself. Use jssdb_propose for a new data file, then jssdb_preview, and jssdb_run only "
@@ -21,6 +22,7 @@ class Jssdb(Plugin):
     id = "jssdb"
     name = "JSSDB"
     sperrordner = modellordner.GESPERRT
+    sperre_nur_zeilen = modellordner.OFFENE_WERTE
     werkzeuge = (Werkzeug(werkzeuge.VORSCHLAG, werkzeuge.vorschlagen,
                           lambda a: sprache.t("Schlage ein Modell vor: {0}", a.get("file") or a.get("table") or ""), aendert=True, fremd=True),
                  Werkzeug(werkzeuge.VORSCHAU, werkzeuge.vorschau, lambda a: sprache.t("Zeige, was ein Lauf ändern würde"), testlauf=True),

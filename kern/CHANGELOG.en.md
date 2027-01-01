@@ -2,6 +2,17 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.3 – January 1, 2027
+
+**New**
+- **JSSDB brought up to date:** after changes, AICA now also checks overviews, structures, rates and areas. The model can show a report for a certain day and limit proposal, preview and run to one area.
+
+**Fixed**
+- **Hidden names in JSSDB projects:** newer versions of JSSDB write the name of your Windows account into their log. AICA then hid it everywhere, even in paths such as `C:\Users\…`. This no longer happens.
+
+**Security**
+- **New commands of JSSDB:** only you set up messages and the sign-in with the company account, and only you look at the log. AICA does not run these commands for the model. AICA now always asks before it reads one of your databases to propose a data model.
+
 ## 0.60.2 – January 1, 2027
 
 **Fixed**

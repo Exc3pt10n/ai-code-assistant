@@ -166,6 +166,8 @@ class Plugin:
     # Ordner (klein geschrieben), die das Modell nie sehen oder ändern darf, weil Zugangsdaten oder eine Datenbank darin liegen. Die App
     # sperrt sie für Dateien, Befehle, Ausgaben und Rückgängig, auch bei ausgeschaltetem Plugin. Wo sie gelten, sagt `sperrt`
     sperrordner: tuple[str, ...] = ()
+    # Dateinamen darin, deren einzelne Werte auch sonst vorkommen, etwa ein Protokoll mit Namen: In Ausgaben verdeckt die App nur ganze Zeilen
+    sperre_nur_zeilen: tuple[str, ...] = ()
     # Nennt die App dem Modell auch Funde von `dateifehler`, die schon vor dem Auftrag da waren? Nur, wenn davon kaum eine Datei welche hat
     alte_fehler = True
 

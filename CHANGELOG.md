@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.60.3 – 01.01.2027
+
+**Neu**
+- **JSSDB auf dem neuen Stand:** Nach Änderungen prüft AICA jetzt auch Übersichten, Strukturen, Kurse und Bereiche. Das Modell kann einen Bericht für einen bestimmten Tag zeigen und Vorschlag, Vorschau und Lauf auf einen Bereich begrenzen.
+
+**Behoben**
+- **Verdeckte Namen in JSSDB-Projekten:** Neuere Fassungen von JSSDB schreiben den Namen deines Windows-Kontos in ihr Protokoll. AICA verdeckte ihn danach überall, auch in Pfaden wie `C:\Users\…`. Das passiert nicht mehr.
+
+**Sicherheit**
+- **Neue Befehle von JSSDB:** Nachrichten, die Anmeldung mit dem Firmenkonto und das Protokoll richtest nur du ein oder siehst nur du an. AICA führt diese Befehle für das Modell nicht aus. Vor dem Lesen einer deiner Datenbanken für einen Modellvorschlag fragt AICA jetzt immer.
+
 ## 0.60.2 – 01.01.2027
 
 **Behoben**
