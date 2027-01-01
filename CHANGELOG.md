@@ -2,7 +2,7 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
-## 0.60.2 – 01.01.2027
+## 0.60.3 – 01.01.2027
 
 **Neu**
 - **JSSDB auf dem neuen Stand:** Nach Änderungen prüft AICA jetzt auch Übersichten, Strukturen, Kurse und Bereiche. Das Modell kann einen Bericht für einen bestimmten Tag zeigen und Vorschlag, Vorschau und Lauf auf einen Bereich begrenzen.
@@ -12,6 +12,11 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 
 **Sicherheit**
 - **Neue Befehle von JSSDB:** Nachrichten, die Anmeldung mit dem Firmenkonto und das Protokoll richtest nur du ein oder siehst nur du an. AICA führt diese Befehle für das Modell nicht aus. Vor dem Lesen einer deiner Datenbanken für einen Modellvorschlag fragt AICA jetzt immer.
+
+## 0.60.2 – 01.01.2027
+
+**Behoben**
+- **Wünsche als Auftrag:** Sätze wie „Ich brauche einen neuen Bericht“ oder „Ich möchte eine Übersicht, die die Umsätze je Kunde zeigt“ versteht AICA jetzt als Auftrag. Bisher galten sie als Frage, und das Modell sollte nichts anlegen. Geht es um den Code, das Projekt oder gefundene Fehler, antwortet AICA weiter im Chat.
 
 ## 0.60.1 – 31.12.2026
 

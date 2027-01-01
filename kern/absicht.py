@@ -123,8 +123,48 @@ _PROGRAMM = re.compile(
     r"(?:environment|env|variable|umgebungsvariable|datei|file|config\w*|datenbank|database)\b", _I)
 
 
+# „Ich brauche einen neuen Bericht“, „Wir brauchen eine Übersicht, die …“: ein Bericht, den es im Programm geben soll (gesehen
+# 31.12.2026 in einem JSSDB-Projekt: Das galt als Frage, „Bitte lege einen neuen Bericht an“ als Auftrag)
+_BERICHT_DING = r"(?:\w{0,30}berichte?n?|reports?|\w{0,30}übersicht(?:en)?|overviews?)"
+_WILL_HABEN = (r"(?:(?:ich|wir)\s+(?:brauche?n?|benötige?n?|möchten?|will|wollen|hätten?\s+gerne?)|(?:i|we)\s+(?:need|want|would\s+like)|(?:i|we)'d\s+like|"
+               r"erstelle?|schreibe?|mache?|create|write|make)")
+_EIN = r"(?:(?:einen?|ein|zwei|drei|mehrere|an?|two|three|some)\s+)"
+_HALLO = r"^\W*(?:(?:hallo|hi|hey|moin|hello|guten\s+(?:morgen|tag|abend))\b(?:\s+(?:zusammen|aica))?[\s,!]*)?" + _VOR[1:]
+_FUELL = r"(?:(?:bitte|noch|gerne?|jetzt|dringend|mir|uns|me|us|also|still|please)\s+)*"
+_NEU = r"(?:(?:ganz\s+|komplett\s+)?(?:neue[nrs]?|weitere[nrs]?|zusätzliche[nrs]?|new|another|additional|further)\s+)"
+_BERICHT_NEU = re.compile(
+    _HALLO + _WILL_HABEN + r"\s+" + _FUELL + rf"(?:{_EIN}?{_NEU}(?:\w+\s+)?|(?:noch|another)\s+{_EIN}?(?:\w+\s+)?)" + _BERICHT_DING + r"\b", _I)
+_BERICHT_MIT = re.compile(
+    _HALLO + _WILL_HABEN + r"\s+" + _FUELL + _EIN + r"(?:\w+\s+)?" + _BERICHT_DING + r"\b(?:,\s*(?:der|die|das|den|in\s+de[rm]|which|that|where)\b|"
+    r"\s+(?:showing|listing|that|which|with|mit)\b|[^.!?\n]*\b(?:je|pro|per|by|nach)\s+(?:\w+\s+)?"
+    r"(?:tag|woche|monat|quartal|jahr|kunde|produkt|artikel|filiale|region|land|day|week|month|quarter|year|customer|product|region|country)\w*)", _I)
+_TEIL_DAVON = re.compile(
+    _HALLO + r"(?:(?:ich|wir)\s+(?:brauche?n?|benötige?n?|möchten?|will|wollen|hätten?\s+gerne?)|(?:i|we)\s+(?:need|want|would\s+like)|(?:i|we)'d\s+like)\s+"
+    + _FUELL + _EIN + rf"(?:(?!{_BERICHT_DING}\b)[\w-]{{1,40}}\s+){{1,4}}(?:im|in|on)\s+(?:(?:dem|der|den|diesem|dieser|jedem|jeder|the|this|every)\s+)?(?:\w+\s+)?"
+    + _BERICHT_DING + r"\b", _I)
+# Handelt er vom Code, vom Stand der Arbeit oder von einer früheren Antwort, gehört er in den Chat
+_UEBER_CODE = re.compile(
+    r"\b(?:\w*code\w*|quelltext\w*|projekt(?:s|es|stand\w*|struktur\w*)?|project|codebase|repo(?:s|sitor\w*)?|architektur|architecture|struktur|structure|datei(?:en)?|files?|ordner\w*|"
+    r"funktion(?:en)?|functions?|klassen?|class(?:es)?|methoden?|methods?|modulen?|modules?|abhängigkeit\w*|dependenc\w*|tests?|testabdeckung|coverage|"
+    r"\w*fehler\w*|bugs?|\w*lücken?|schwach\w*|schwäche\w*|mängel\w*|problem\w*|issues?|findings?|risik\w*|risks?|vulnerabilit\w*|sicherheit\w*|security|qualität|quality|"
+    r"änderung(?:en)?|changes?|commits?|branch\w*|prs?|pull|stand|zustand|status|fortschritt|progress|audit\w*|analys\w*|analyz\w*|review\w*|"
+    r"untersuch\w*|prüf\w*|geprüft\w*|check\w*|letzte[nrs]?|vorige[nrs]?|vorherige[nrs]?|bisherige[nrs]?|alte[nrs]?|last|old|chat|kürzer\w*|ausführlicher\w*|"
+    r"einfacher\w*|shorter|simpler|erklär\w*|explain\w*)\b", _I)
+_IM_PROJEKT = re.compile(r"\b(?:im|in\s+(?:diesem|dem|the|this|my)|fürs|zum)\s+(?:projekt|project)\b", _I)
+
+
+def _neuer_bericht(text: str) -> bool:
+    """Wünscht sich der Nutzer einen Bericht oder eine Übersicht als Teil des Programms? Im Zweifel nein: Dann antwortet
+    das Modell im Chat."""
+    if _UEBER_CODE.search(_IM_PROJEKT.sub(" ", " ".join(_saetze(text)).replace("datei ", " "))):
+        return False
+    return any(_BERICHT_NEU.search(s) or _BERICHT_MIT.search(s) for s in _saetze(text) if not s.rstrip().endswith("?"))
+
+
 def baut_ein(text: str) -> bool:
     """Meint „Bericht“, „Übersicht“ und Ähnliches etwas im Programm statt einer Antwort im Chat?"""
+    if _neuer_bericht(text) or any(_TEIL_DAVON.search(s) for s in _saetze(text)):
+        return True
     for s in _saetze(text):
         if _BISHERIGE.search(s) or _fragt(s) and not _ORT.search(s):
             continue
