@@ -3743,6 +3743,12 @@ function handle(ev) {
       } else if (ev.kind === "server") {
         c.innerHTML = sshFrage(ev);           // ssh.js
         if (ev.riskant || ev.geheim) c.classList.add("risky");
+      } else if (ev.kind === "git_mail") {
+        c.innerHTML = T`<div class="card-title">${ic("shield")} Neutrale E-Mail-Adresse für Commits verwenden?</div>
+          ${klarBox(ev.neu)}
+          <div class="explain">GitHub hat das Hochladen abgelehnt, weil deine private E-Mail-Adresse in einem Commit steht. Mit dieser Adresse ordnet GitHub die Commits weiter deinem Konto zu. Sie gilt nur für dieses Projekt. Bereits hochgeladene Commits ändern sich nicht.</div>
+          <div class="card-actions"><button class="btn primary" data-a="ja">Verwenden</button>
+          <button class="btn danger" data-a="nein">Ablehnen</button></div>`;
       } else if (ev.kind === "linux_netz") {
         c.innerHTML = T`<div class="card-title">${ic("search")} Darf dieser Befehl im Linux ins Internet?</div>
           ${klarBox(ev.command)}

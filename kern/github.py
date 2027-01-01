@@ -33,6 +33,8 @@ TOKEN_URL = ("https://github.com/settings/tokens/new?scopes=repo,workflow&descri
 SECRET_PATTERNS = re.compile(
     r"(^|/)(\.env(\..*)?|.*\.pem|.*\.key|id_rsa.*|id_ed25519.*|.*\.pfx|.*\.p12|credentials\.json|"
     r"secrets?\.(json|ya?ml|toml)|\.npmrc|\.pypirc)$", re.IGNORECASE)
+PRIVATE_MAIL = re.compile(r"\bGH007\b|would publish a private email", re.I)      # Hochladen abgelehnt, siehe Toolbox._private_mail
+
 DEFAULT_GITIGNORE = """# von AI Code Assistant angelegt
 .env
 .env.*
@@ -403,7 +405,14 @@ class GitHub:
                                       haken, alles)
         if not ok:
             raise GitHubError(verbergen(text, self.token))
-        self._git(args, root, timeout=timeout)
+        try:
+            self._git(args, root, timeout=timeout)
+        except GitHubError as e:
+            if not PRIVATE_MAIL.search(str(e)):
+                raise
+            raise GitHubError(sprache.t("GitHub hat das Hochladen abgelehnt (GH007): In einem Commit steht deine private E-Mail-Adresse. "
+                                        "Bitte das Modell, die neutrale GitHub-Adresse zu verwenden, oder ändere die Einstellung auf "
+                                        "GitHub unter Settings → Emails. Deine Änderungen sind lokal gespeichert.")) from None
 
     def clone(self, repo: dict, dest_root: Path | None = None) -> Path:
         """Repository herunterladen. Liegt es schon im Zielordner, wird es nur aktualisiert."""
@@ -491,7 +500,15 @@ class GitHub:
         if not self._has_config(root, "user.email"):
             u = self.user()
             self._git(["config", "user.name", u.get("name") or u["login"]], root)
-            self._git(["config", "user.email", f"{u['id']}+{u['login']}@users.noreply.github.com"], root)
+            self._git(["config", "user.email", self.neutrale_mail(u)], root)
+
+    def neutrale_mail(self, u: dict | None = None) -> str:
+        """Die Adresse, mit der GitHub Commits dem Konto zuordnet, ohne die echte zu zeigen."""
+        u = u or self.user()
+        if not (u.get("id") and u.get("login")):
+            raise GitHubError(sprache.t("GitHub hat keine Angaben zum Konto geliefert."))
+        host = self.web.split("://")[-1].split("/")[0]
+        return f"{u['id']}+{u['login']}@users.noreply.{host}"
 
     def _stage_all(self, root: Path) -> list[str]:
         """Alles vormerken – außer Dateien, die nach Zugangsdaten aussehen."""

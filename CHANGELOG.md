@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.60.8 – 01.01.2027
+
+**Behoben**
+- **Private E-Mail-Adresse:** Lehnt GitHub das Hochladen ab, weil deine private Adresse in einem Commit steht, bietet AICA die neutrale GitHub-Adresse an. Stimmst du zu, gilt sie ab dann für das ganze Projekt, und das Modell schreibt nur die noch nicht hochgeladenen Commits um.
+- **Weniger Wartezeit nach einem Zweigwechsel:** Nach dem Wechsel auf einen anderen Zweig las das Modell alles neu. Jetzt erfährt es in einem Satz, auf welchem Zweig der Ordner steht. Dateien, die es dort nur nicht gibt, gelten nicht mehr als gelöscht.
+- **„Lies die Kommentare“:** Solche Bitten behandelte AICA als Fehlersuche und verlangte eine Liste mit Fundstellen. Jetzt soll das Modell kurz sagen, was dort steht und was offen ist.
+- **Pull-Requests lesen:** Das Modell erfährt jetzt, wenn es keine Kommentare an Codezeilen und keine Reviews gibt, und sieht Zustimmungen ohne Text sowie Prüfungen, die auf eine Freigabe warten.
+- **Linux-Befehle unter Windows:** `NAME=wert befehl` und `sed -n '5,10p'` funktionieren jetzt auch dort, `sed` mit dem Programm aus Git für Windows.
+
 ## 0.60.7 – 01.01.2027
 
 **Behoben**

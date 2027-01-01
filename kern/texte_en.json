@@ -393,6 +393,8 @@
  "unbekannter Fehler": "unknown error",
  "Weiterleitung auf eine unverschlüsselte Adresse abgelehnt": "Redirect to an unencrypted address rejected",
  "GitHub ist nicht verbunden (⚙ → GitHub).": "GitHub is not connected (⚙ → GitHub).",
+ "GitHub hat keine Angaben zum Konto geliefert.": "GitHub did not return any details about the account.",
+ "GitHub hat das Hochladen abgelehnt (GH007): In einem Commit steht deine private E-Mail-Adresse. Bitte das Modell, die neutrale GitHub-Adresse zu verwenden, oder ändere die Einstellung auf GitHub unter Settings → Emails. Deine Änderungen sind lokal gespeichert.": "GitHub refused the upload (GH007): a commit contains your private email address. Ask the model to use the neutral GitHub address, or change the setting on GitHub under Settings → Emails. Your changes are saved locally.",
  "GitHub hat eine fremde Adresse genannt; sie wird nicht abgerufen.": "GitHub named a foreign address; it is not fetched.",
  "GitHub nimmt gerade keine weiteren Abfragen an (Limit erreicht).": "GitHub is not accepting more requests at the moment (limit reached).",
  "Der GitHub-Schlüssel ist ungültig oder abgelaufen.": "The GitHub key is invalid or has expired.",

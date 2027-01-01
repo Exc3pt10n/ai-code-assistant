@@ -280,6 +280,19 @@ def nur_suchen(text: str) -> bool:
     return any(_BITTE_SEHEN.search(s) for s in re.split(r"\n+|(?<=[.!?;:])\s+", t))
 
 
+_LESEN = re.compile(r"^\W*(?:(?:bitte|jetzt|dann|nun|mal|noch|und|also|please|now|then|and)\s+)*(?:lies|read)\b|"
+                    r"^\W*(?:can|could|would|will)\s+you\b[^.!\n]*\bread\b", _I)
+_MANGEL = re.compile(r"fehler|problem|lücke|schwäche|mängel|mangel|\bbugs?\b|falsch|richtig|korrekt|stimm|prüf|kontrollier|untersuch|"
+                     r"durchsuch|\bsuch|\bfind|analys|begutacht|inspizier|errors?\b|issues? with|wrong|correct|check|review(?!s\b|[- ]?(?:komm|comm))|verify|"
+                     r"inspect|audit|search|look for|investigate|examine|scan", _I)
+
+
+def nur_vorlesen(text: str) -> bool:
+    """„Lies bitte die Kommentare zum PR“ (gesehen 01.01.2027): Der Nutzer will wissen, was dort steht, keine Fehlerliste."""
+    t = re.sub(r"https?://\S+", " ", text or "")
+    return bool(nur_suchen(text) and not _MANGEL.search(t) and any(_LESEN.search(s) for s in re.split(r"\n+|(?<=[.!?;:])\s+", t)))
+
+
 # „Erkläre mir, wann …“, „Wie funktioniert …?“, „Das habe ich nicht verstanden“: der Nutzer will etwas verstehen (gesehen
 # 26.12.2026: Die Antwort war richtig, bestand aber fast nur aus Funktionsnamen und Zeilennummern)
 _ERKLAEREN = re.compile(r"\b(?:erklär\w*|erläuter\w*|beschreib(?:e|en|st)?|explain\w*|describe)\b", _I)
@@ -515,6 +528,10 @@ SUCH_HINWEIS = ("\n[The user asked you to look for or check something, not to ch
                 "comments or docs that explain it; say so if it could be intended. Do not change files, branches, commits or anything on "
                 "GitHub, and do not install packages. Offer to fix the findings in one short sentence at the end and wait for the "
                 "user's decision.]")
+LESE_HINWEIS = ("\n[The user asked you to read something, not to change it. Read all of it, then say briefly what it says: the points that "
+                "matter to the user, who said them, and what is still open or expected of the user. Do not look for bugs. Do not change "
+                "files, branches, commits or anything on GitHub. If a next step follows from it, offer it in one short sentence at the "
+                "end and wait for the user's decision.]")
 ERKLAER_HINWEIS = ("\n[The user wants to understand something. Write the final answer in this order:\n"
                    "1. The direct answer in one to three short sentences of plain language, as you would tell someone who has never seen "
                    "this code. No names or line numbers from the code here. Call options by what they do, not by their number, and say "
