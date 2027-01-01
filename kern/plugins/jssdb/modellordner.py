@@ -15,13 +15,15 @@ from ..schnittstelle import Pruefung
 GESPERRT = ("zugang", "datenbank")
 # Stand des Modells und Protokoll der Änderungen: Darin stehen Modelltexte und der Name des Kontos auf diesem PC, keine Geheimnisse
 OFFENE_WERTE = ("modell.json", "protokoll.jsonl")
-ZUGANG = ("nutzer.yaml", "quellen.yaml", "nachrichten.yaml", "anmeldung.yaml", "anmeldung-geheimnis.yaml", "personen.yaml", *OFFENE_WERTE)
+ZUGANG = ("nutzer.yaml", "quellen.yaml", "nachrichten.yaml", "anmeldung.yaml", "anmeldung-geheimnis.yaml", "personen.yaml", "testdaten.schluessel",
+          *OFFENE_WERTE)
 ANLEITUNG = ".agents/skills/jssdb-modell/SKILL.md"
 # Ordner → erster Schlüssel seiner Dateien
 TEILE = {"merkmale": "merkmal", "tabellen": "tabelle", "sichten": "sicht", "hierarchien": "hierarchie", "berichte": "bericht",
          "planungen": "planung", "funktionen": "funktion", "rollen": "rolle", "uebersichten": "uebersicht", "strukturen": "struktur",
          "kurse": "kurse", "bereiche": "bereich"}
 OHNE_SCHLUESSEL = ("umrechnungen", "abfragen")
+EINZELN = ("zeitplan.yaml", "testdaten.yaml")           # direkt im Projektordner
 MAX_DATEIEN, MAX_ORDNER = 3000, 300
 _MELDUNG = re.compile(r"^([^\s:][^:\n]*\.(?:yaml|sql)):(\d+): (.+)$", re.M)
 
@@ -63,13 +65,13 @@ def projekte(root: Path) -> list[Path]:
 
 def ist_modelldatei(rel: str) -> bool:
     teile = rel.replace("\\", "/").split("/")
-    return teile[-1] == "zeitplan.yaml" or len(teile) > 1 and teile[-2] in (*TEILE, *OHNE_SCHLUESSEL) and teile[-1].endswith((".yaml", ".sql"))
+    return teile[-1] in EINZELN or len(teile) > 1 and teile[-2] in (*TEILE, *OHNE_SCHLUESSEL) and teile[-1].endswith((".yaml", ".sql"))
 
 
 def _modelldateien(projekt: Path) -> list[str]:
     out = [f"{o}/{e.name}" for o in (*TEILE, *OHNE_SCHLUESSEL) if (projekt / o).is_dir()
            for e in os.scandir(projekt / o) if e.name.endswith((".yaml", ".sql"))]
-    return sorted([*out, *(["zeitplan.yaml"] if (projekt / "zeitplan.yaml").is_file() else [])])
+    return sorted([*out, *(n for n in EINZELN if (projekt / n).is_file())])
 
 
 def befunde(root: Path, lies) -> list[tuple[str, int, str]]:

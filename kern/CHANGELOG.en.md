@@ -2,6 +2,14 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.4 – January 1, 2027
+
+**Security**
+- **New commands of JSSDB:** AICA now always asks before the model fetches test data from a server or deletes them, and before it sends data files to a server. This also applies with “Everything without asking” and to JSSDB commands that AICA does not know yet.
+
+**New**
+- **Rules for test data:** AICA now checks changes to `testdaten.yaml` with JSSDB.
+
 ## 0.60.3 – January 1, 2027
 
 **New**

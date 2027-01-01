@@ -2,6 +2,14 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.60.4 – 01.01.2027
+
+**Sicherheit**
+- **Neue Befehle von JSSDB:** AICA fragt jetzt immer, bevor das Modell Testdaten von einem Server holt oder löscht und bevor es Dateien mit Daten auf einen Server schickt. Das gilt auch bei „Alles ohne Nachfrage“ und für Befehle von JSSDB, die AICA noch nicht kennt.
+
+**Neu**
+- **Regeln für Testdaten:** Änderungen an `testdaten.yaml` prüft AICA jetzt mit JSSDB.
+
 ## 0.60.3 – 01.01.2027
 
 **Neu**
