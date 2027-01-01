@@ -233,6 +233,11 @@ def found(root=None) -> list[dict]:
     return out
 
 
+def project_ids(root) -> set[str]:
+    """Skill-Ordner des Projekts, ohne ihren Inhalt zu lesen."""
+    return {f"{d}/{p.name}" for d in PROJECT_DIRS for p in _subfolders(Path(root) / d)} if root else set()
+
+
 def usable(root=None, have: list[dict] | None = None) -> list[dict]:
     """Freigegebene, eingeschaltete Skills – je Name einer."""
     return [s for s in (found(root) if have is None else have) if s["frei"] and s["an"] and not s["verdeckt"]]

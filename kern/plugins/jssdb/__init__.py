@@ -17,6 +17,13 @@ MIT = (" After every change AICA runs the model check of JSSDB by itself. Use js
        "when the user wants the data loaded.")
 OHNE = " The program jssdb was not found in the search path, so nothing can be checked or run. Tell the user."
 
+NEU = ("The database JSSDB is installed on this PC (data models, reports and planning from CSV, Excel and Parquet files), and this folder holds only data "
+       "files, no program and no project yet. If the task is to bring in, store or model these files, or to build reports or planning on them, do not "
+       "start a solution of your own (SQLite, scripts): first ask with ask_user whether to start a JSSDB project here or to do it another way. If the "
+       "user wants JSSDB, run `jssdb app vorschlag . FILE`. It creates the data model and a guide for you and prints questions only the user can "
+       "answer: ask them before any data is loaded. Never write the YAML files from memory. If the user has already chosen another way in this "
+       "conversation, follow that and do not ask again. A plain question about the contents of a file needs no project.")
+
 
 class Jssdb(Plugin):
     id = "jssdb"
@@ -61,6 +68,12 @@ class Jssdb(Plugin):
             return ""
         return ("JSSDB: there is no project here yet. `jssdb app vorschlag FOLDER FILE` (CSV, Excel, Parquet) creates one with a data model and a guide for "
                 "you. It prints questions only the user can answer: ask them before any data is loaded. Never write the YAML files from memory.")
+
+    def neues_projekt(self, root, dateien: list[str], text: str) -> str:
+        """Nur Dateien mit Daten und JSSDB installiert: Gesehen 1.1.2027, das Modell baute stattdessen eine eigene Lösung mit SQLite."""
+        if "jssdb" in text.lower() or not modellordner.nur_daten(dateien) or not programmpfad.finde("jssdb", root):
+            return ""
+        return NEU
 
     def betrifft(self, rel: str) -> bool:
         return modellordner.ist_modelldatei(rel)

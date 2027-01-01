@@ -282,3 +282,63 @@ def test_kommandozeile_nennt_den_weg_zur_freigabe(capsys):
     kommandozeile._fortschritt({"type": "notice", "text": "Anderes."})
     zeilen = capsys.readouterr().err.splitlines()
     assert zeilen == ["  Wartet. Freigeben in der App: Einstellungen › Erweiterungen › Skills.", "  Anderes."]
+
+
+# ---------------------------------------------------------------- Skills, die ein Befehl während des Auftrags anlegt
+LEGT_AN = ("import pathlib\nfor n in %r:\n    d = pathlib.Path('.agents/skills') / n\n    d.mkdir(parents=True)\n"
+           "    (d / 'SKILL.md').write_text('---\\nname: ' + n + '\\ndescription: Modelle bauen\\n---\\nGEHEIMWORT')\n")
+
+
+def _befehl(werkzeug, **a):
+    return werkzeug, a
+
+
+def _anlegen(root, tmp_path, *danach, namen=("jssdb-modell",), answers=("ja",), **kw):
+    (root / "anlegen.py").write_text(LEGT_AN % (list(namen),), encoding="utf-8")
+    return run(root, tmp_path, [_befehl("run_command", command=f'"{sys.executable}" anlegen.py'), *danach], "Führe anlegen.py aus", answers=answers, **kw)
+
+
+def test_new_skill_is_used_in_the_same_task(root, tmp_path):
+    ag, be, events, asked = _anlegen(root, tmp_path, _befehl("load_skill", name="jssdb-modell"), "Fertig.", "Fertig.")
+    frage = [d for k, d in asked if k == "skill_trust"]
+    assert len(frage) == 1 and frage[0]["neu"] and "GEHEIMWORT" in frage[0]["text"]
+    assert skills.TOOL not in str(be.seen[0][1]) and skills.TOOL in str(be.seen[1][1])
+    assert "approved by the user just now" in be.seen[1][0][-1]["content"] and "GEHEIMWORT" in be.seen[2][0][-1]["content"]
+    vorher = len(asked)
+    be.script += ["Gut."]
+    ag.run_turn("Erkläre a.py")
+    assert "- jssdb-modell: " in ag.system and len(asked) == vorher
+
+
+def test_declined_new_skill_stays_out(root, tmp_path):
+    ag, be, events, asked = _anlegen(root, tmp_path, "Fertig.", "Fertig.", answers=("nein",))
+    assert not skills.usable(root) and "did not approve" in str(be.seen[1][0][-1]["content"]) and skills.TOOL not in str(be.seen[1][1])
+    be.script += ["Gut."]
+    ag.run_turn("Erkläre a.py")
+    assert [k for k, _ in asked] == ["skill_trust"] and not [e for e in events if e.get("act") == "skills"]
+
+
+def test_changed_while_asking_is_not_approved(root, tmp_path):
+    ag, be, events, asked = run(root, tmp_path, ["Hallo."], "Erkläre a.py")
+    make(root / ".agents/skills", "neu")
+
+    def ask(kind, data):
+        (root / ".agents/skills/neu/SKILL.md").write_text("etwas anderes", encoding="utf-8")
+        return "ja"
+    ag.toolbox.ask = ask
+    assert "did not approve" in ag._neue_skills("run_command") and not skills.usable(root)
+
+
+def test_who_is_not_asked(root, tmp_path):
+    ag, be, events, asked = run(root, tmp_path, ["Hallo."], "Erkläre a.py")
+    assert ag._neue_skills("run_command") == ""
+    make(root / ".agents/skills", "neu")
+    assert ag._neue_skills("read_file") == "" and not asked
+    ag.toolbox.changes.originals[".agents/skills/neu/SKILL.md"] = None        # vom Modell selbst geschrieben
+    assert ag._neue_skills("run_command") == "" and not asked
+    for i in range(6):                                                        # geklontes Projekt: ein Hinweis statt sechs Karten
+        make(root / ".agents/skills", f"viel{i}")
+    assert ag._neue_skills("run_command") == "" and not asked
+    be.script += ["Gut."]
+    ag.run_turn("Erkläre a.py")
+    assert [e for e in events if e.get("act") == "skills"]

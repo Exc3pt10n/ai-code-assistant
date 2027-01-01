@@ -213,6 +213,11 @@ class Plugin:
         """Englische Regeln zu einem Auftrag, nach Dateiliste und Text. `passt` wird nicht gefragt."""
         return ""
 
+    def neues_projekt(self, root: Path, dateien: list[str], text: str) -> str:
+        """Englischer Vorschlag, hier ein Projekt dieses Fachgebiets anzufangen. Gefragt wird nur, wenn `passt` nicht zutrifft und
+        Änderungen erlaubt sind. dateien: auch die ohne lesbaren Text, zum Beispiel Excel-Dateien."""
+        return ""
+
     def sprachzeilen(self, da: Callable[[str], bool], punkt: Callable[..., dict]) -> list[dict]:
         """Einträge für Einstellungen › Programmiersprachen: {"name", "items": [punkt(Text, geht es?, Programm)], "action"?}."""
         return []

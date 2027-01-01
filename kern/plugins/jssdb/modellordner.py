@@ -24,6 +24,8 @@ TEILE = {"merkmale": "merkmal", "tabellen": "tabelle", "sichten": "sicht", "hier
          "kurse": "kurse", "bereiche": "bereich"}
 OHNE_SCHLUESSEL = ("umrechnungen", "abfragen")
 EINZELN = ("zeitplan.yaml", "testdaten.yaml")           # direkt im Projektordner
+DATEN = {".csv", ".xlsx", ".parquet"}                     # was `jssdb app vorschlag` einliest
+BEILAGEN = {".txt", ".md", ".pdf", ".docx"}
 MAX_DATEIEN, MAX_ORDNER = 3000, 300
 _MELDUNG = re.compile(r"^([^\s:][^:\n]*\.(?:yaml|sql)):(\d+): (.+)$", re.M)
 
@@ -61,6 +63,12 @@ def projekte(root: Path) -> list[Path]:
             except OSError:
                 pass
     return out
+
+
+def nur_daten(dateien: list[str]) -> bool:
+    """Liegen hier Dateien, die JSSDB einlesen kann, und sonst höchstens Texte dazu?"""
+    endungen = {Path(d).suffix.lower() for d in dateien if not any(t.startswith(".") for t in d.split("/"))}
+    return bool(endungen & DATEN) and endungen <= DATEN | BEILAGEN
 
 
 def ist_modelldatei(rel: str) -> bool:

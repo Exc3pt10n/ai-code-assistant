@@ -9,6 +9,7 @@ Makros werden als Text gelesen (vba.py), nie ausgeführt. Formeln werden zerlegt
 from __future__ import annotations
 
 import bisect
+import contextlib
 import datetime
 import posixpath
 import re
@@ -26,6 +27,9 @@ MAX_DATEI = 50 * 1024 * 1024
 MAX_ENTPACKT = 200 * 1024 * 1024
 MAX_TIEFE = 200                # so tief schachtelt keine echte Arbeitsmappe
 MAX_ZELLEN = 400_000
+ANFANG_ZELLEN, ANFANG_BLAETTER = 2_000, 50      # so viel von jedem Blatt auch dann, wenn die Blätter davor schon alles aufgebraucht haben
+MAX_DURCHLAUF = 3 * MAX_ENTPACKT                # beim Zählen und Nachlesen bleibt fast nichts davon im Speicher
+MAX_NACHLESEN = 20_000                          # Zellen, mehr als je gezeigt werden
 MAX_ZEILE, MAX_SPALTE = 1_048_576, 16_384
 
 
@@ -186,6 +190,8 @@ class Blatt:
     regeln: list = field(default_factory=list)       # Eingabeprüfungen und bedingte Formate: (Zellen, Text)
     kommentare: dict = field(default_factory=dict)
     gekuerzt: bool = False
+    gelesen: int = 0                                 # bei gekuerzt: letzte vollständig gelesene Zeile
+    zeilen: int = 0                                  # bei gekuerzt: letzte Zeile in der Datei, 0 = nicht feststellbar
     _spalten: dict | None = None
     _fspalten: dict | None = None
 
@@ -248,6 +254,7 @@ class Mappe:
     _besucht: set = field(default_factory=set)       # Namen, denen `bezuege` in dieser Formel schon gefolgt ist
     _gruppen: list | None = None
     _prozeduren: list | None = None
+    _quelle: tuple | None = None                     # (Datei, {Blatt: Teil im Zip}, gemeinsame Texte, Datumsformate) zum Nachlesen
 
     def blatt(self, name: str) -> Blatt | None:
         return self.blaetter.get(name) or next((b for n, b in self.blaetter.items() if n.lower() == name.lower()), None)
@@ -420,6 +427,7 @@ class _Zip:
         self.zip = zipfile.ZipFile(datei)
         self.namen = {i.filename.lstrip("/").lower(): i for i in self.zip.infolist()[:20_000]}
         self.gelesen = 0
+        self.grenze = MAX_ENTPACKT
 
     def hat(self, name: str) -> bool:
         return name.lower() in self.namen
@@ -428,13 +436,15 @@ class _Zip:
         with self.zip.open(self.namen[name.lower()]) as f:
             while teil := f.read(65536):
                 self.gelesen += len(teil)
-                if self.gelesen > MAX_ENTPACKT:
+                if self.gelesen > self.grenze:
                     raise ExcelFehler(sprache.t("Die Excel-Datei ist entpackt größer als {0} MB und wird deshalb nicht gelesen.",
-                                                MAX_ENTPACKT // 2**20))
+                                                self.grenze // 2**20))
                 yield teil
 
-    def xml(self, name: str, auf=None, zu=None):
-        """XML Stück für Stück lesen. auf(element, attribute), zu(element, text); Namensräume fallen weg."""
+    def xml(self, name: str, auf=None, zu=None, ab_zeile: int = 0):
+        """XML Stück für Stück lesen. auf(element, attribute), zu(element, text); Namensräume fallen weg.
+
+        ab_zeile: Zeilen eines Blatts davor dürfen fehlen."""
         if not self.hat(name):
             return
         p = expat.ParserCreate()
@@ -461,7 +471,7 @@ class _Zip:
             raise ExcelFehler(sprache.t("Die Excel-Datei enthält unerlaubtes XML (DOCTYPE) und wird nicht gelesen."))
         p.StartElementHandler, p.EndElementHandler, p.CharacterDataHandler = start, ende, text.append
         p.StartDoctypeDeclHandler = doctype
-        for teil in self.stuecke(name):
+        for teil in _ab_zeile(self.stuecke(name), ab_zeile) if ab_zeile > 1 else self.stuecke(name):
             p.Parse(teil, False)
         p.Parse(b"", True)
 
@@ -489,13 +499,28 @@ def lesen(pfad: Path, name: str = "") -> Mappe:
         raise ExcelFehler(sprache.t("{0} hat ein anderes Format. Bitte in Excel öffnen und als .xlsx speichern.", name))
     if pfad.stat().st_size > MAX_DATEI:
         raise ExcelFehler(sprache.t("Die Excel-Datei ist zu groß (höchstens {0} MB).", MAX_DATEI // 2**20))
+    with _offen(pfad, name) as z:
+        m, teile, texte, datum = _lesen(z, name)
+    if any(b.gekuerzt for b in m.blaetter.values()):
+        with _offen(pfad, name) as z:
+            z.grenze = MAX_DURCHLAUF
+            for n, b in m.blaetter.items():
+                if b.gekuerzt:
+                    b.zeilen = max(_letzte_zeile(z, teile[n]), 0)
+        m._quelle = (pfad, teile, texte, datum)
+    return m
+
+
+@contextlib.contextmanager
+def _offen(pfad: Path, name: str):
+    """Die Datei als Zip; was beim Lesen schiefgeht, wird zu einem ExcelFehler mit verständlichem Grund."""
     with open(pfad, "rb") as f:
         if f.read(8) == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
             raise ExcelFehler(sprache.t("{0} ist mit einem Kennwort geschützt oder im alten Excel-Format. Bitte in Excel ohne "
                                         "Kennwort als .xlsx speichern.", name))
         f.seek(0)
         try:
-            return _lesen(_Zip(f), name)
+            yield _Zip(f)
         except ExcelFehler:
             raise
         except (zipfile.BadZipFile, zlib.error, expat.ExpatError, EOFError, KeyError, IndexError, ValueError, RuntimeError,
@@ -503,11 +528,71 @@ def lesen(pfad: Path, name: str = "") -> Mappe:
             raise ExcelFehler(sprache.t("{0} ist keine lesbare Excel-Datei ({1}).", name, str(e)[:120] or type(e).__name__)) from None
 
 
+_REIHE = re.compile(rb"""<(?:\w{1,20}:)?row(?=[\s/>])(?:[^<>]*?\sr=["'](\d{1,7})["'])?""")
+
+
+def _ab_zeile(stuecke, z1: int):
+    """Ganze Zeilen vor z1 weglassen, ohne sie zu zerlegen: Das Ende eines großen Blatts kostete sonst über zehn Sekunden.
+    Zeilen ohne Nummer und solche mit Vorlagen für geteilte Formeln bleiben drin."""
+    rest = b""
+    for stueck in stuecke:
+        block = rest + stueck
+        erste, i = _REIHE.search(block), block.rfind(b"<row")
+        letzte = _REIHE.match(block, i) if i >= 0 else None
+        if not (erste and erste[1] and letzte and letzte[1]):
+            if len(block) < 300_000 and not (erste and not erste[1]):
+                rest = block                         # noch keine Zeile, oder die letzte ist mitten im Anfang abgeschnitten
+                continue
+            yield block
+            rest = b""
+            continue
+        if int(letzte[1]) > z1:
+            yield block
+            break
+        weg = b"shared" not in block[erste.start():i]
+        yield block[:erste.start() if weg else i]
+        rest = block[i:]
+    else:
+        yield rest
+    yield from stuecke
+
+
+def _letzte_zeile(z: _Zip, teil: str) -> int:
+    """Nummer der letzten Zeile eines Blatts, 0 wenn sie sich nicht feststellen lässt. Gezählt, weil die Angabe <dimension>
+    bei Dateien aus anderen Programmen fehlen oder falsch sein kann."""
+    n, rest = 0, b""
+    try:
+        for stueck in z.stuecke(teil):
+            block = rest + stueck
+            ende = block.rfind(b"<")
+            rest = block[ende:] if 0 <= ende and len(block) - ende < 65536 else b""
+            dahinter = 0                             # Zeilen ohne Nummer folgen auf die letzte mit Nummer
+            for nr in reversed(_REIHE.findall(block, 0, max(ende, 0))):
+                if nr:
+                    n = int(nr)
+                    break
+                dahinter += 1
+            n += dahinter
+    except ExcelFehler:
+        return 0
+    return n if n <= MAX_ZEILE else 0
+
+
+def nachlesen(m: Mappe, r: Bereich) -> Blatt:
+    """Ein Ausschnitt eines Blatts, das für das ganze Lesen zu groß ist, frisch aus der Datei. Höchstens MAX_NACHLESEN Zellen."""
+    pfad, teile, texte, datum = m._quelle
+    b = Blatt(r.blatt)
+    with _offen(pfad, m.name) as z:
+        z.grenze = MAX_DURCHLAUF
+        _blatt(z, teile[r.blatt], b, texte, datum, m.datum1904, MAX_NACHLESEN, r)
+    return b
+
+
 def _wahr(wert) -> bool:
     return str(wert or "").lower() in ("1", "true")
 
 
-def _lesen(z: _Zip, name: str) -> Mappe:
+def _lesen(z: _Zip, name: str) -> tuple[Mappe, dict, list, set]:
     m = Mappe(name)
     haupt = next((ziel for art, ziel, aussen in z.verweise("").values() if art == "officeDocument" and not aussen), "xl/workbook.xml")
     if not z.hat(haupt):
@@ -547,7 +632,7 @@ def _lesen(z: _Zip, name: str) -> Mappe:
             datum = _datumsformate(z, ziel)
         elif art == "externalLink":
             m.extern += [posixpath.basename(t.replace("\\", "/"))[:120] for _, t, a in z.verweise(ziel).values() if a]
-    frei = MAX_ZELLEN
+    frei, anfaenge, teile = MAX_ZELLEN, ANFANG_BLAETTER, {}
     for n, versteckt, rid in blaetter:
         art, ziel, aussen = rel.get(rid, ("", "", True))
         if "macrosheet" in art.lower() and not aussen:
@@ -555,7 +640,12 @@ def _lesen(z: _Zip, name: str) -> Mappe:
         if aussen or art != "worksheet":             # Diagrammblätter haben keine Zellen
             continue
         b = m.blaetter[n] = Blatt(n, versteckt)
-        frei -= _blatt(z, ziel, b, texte, datum, m.datum1904, frei)
+        teile[n] = ziel
+        if frei < min(ANFANG_ZELLEN, MAX_ZELLEN) and anfaenge:        # sonst sähe ein Blatt hinter einem großen wie leer aus
+            anfaenge -= 1
+            _blatt(z, ziel, b, texte, datum, m.datum1904, ANFANG_ZELLEN)
+        else:
+            frei -= _blatt(z, ziel, b, texte, datum, m.datum1904, frei)
         for a, t, draussen in z.verweise(ziel).values():
             if draussen:
                 continue
@@ -567,7 +657,7 @@ def _lesen(z: _Zip, name: str) -> Mappe:
                 _knoepfe(z, t, m, n)
         if m.module:
             _knoepfe(z, ziel, m, n)
-    return m
+    return m, teile, texte, datum
 
 
 def _makros(z: _Zip, m: Mappe) -> None:
@@ -677,7 +767,8 @@ _VERGLEICH = {"between": "between {0} and {1}", "notBetween": "not between {0} a
               "greaterThan": "> {0}", "lessThan": "< {0}", "greaterThanOrEqual": ">= {0}", "lessThanOrEqual": "<= {0}"}
 
 
-def _blatt(z: _Zip, teil: str, b: Blatt, texte: list[str], datum: set[int], basis1904: bool, frei: int) -> int:
+def _blatt(z: _Zip, teil: str, b: Blatt, texte: list[str], datum: set[int], basis1904: bool, frei: int,
+           nur: Bereich | None = None) -> int:
     geteilt: dict[str, tuple[str, int, int]] = {}
     c: dict = {}
     f: dict = {}
@@ -699,6 +790,8 @@ def _blatt(z: _Zip, teil: str, b: Blatt, texte: list[str], datum: set[int], basi
             b.code = a.get("codeName", "")
         elif e == "row":
             pos[:] = [int(a["r"]) if "r" in a else pos[0] + 1, 0]
+            if nur and pos[0] > nur.z2:
+                raise _Genug
         elif e == "f":
             f.clear()
             f.update(a, da=True)
@@ -722,6 +815,10 @@ def _blatt(z: _Zip, teil: str, b: Blatt, texte: list[str], datum: set[int], basi
         elif e == "f":
             f["text"] = text.strip()
         elif e == "c":
+            if nur and not (nur.z1 <= pos[0] <= nur.z2 and nur.s1 <= pos[1] <= nur.s2):
+                if f.get("t") == "shared" and f.get("text"):         # Vorlage für Zellen im Ausschnitt
+                    geteilt[f.get("si", "")] = (f["text"], *pos)
+                return
             if len(b.werte) + len(b.formeln) >= frei:
                 raise _Genug
             _zelle_merken(b, tuple(pos), c, f, geteilt, matrizen, texte, datum, basis1904)
@@ -739,9 +836,9 @@ def _blatt(z: _Zip, teil: str, b: Blatt, texte: list[str], datum: set[int], basi
             wie = _VERGLEICH.get(regel.get("operator", ""), "{0}") if regel.get("type") == "cellIs" else "{0}"
             b.regeln.append((regel.get("sqref", ""), "highlighted when " + wie.format(*formeln, "?")))
     try:
-        z.xml(teil, auf, zu)
+        z.xml(teil, auf, zu, nur.z1 if nur else 0)
     except _Genug:
-        b.gekuerzt = True
+        b.gekuerzt, b.gelesen = True, pos[0] - 1     # die letzte Zeile kann mittendrin abgeschnitten sein
     for anker, wo in matrizen:                       # Matrixformel: Die Formel steht nur in der ersten Zelle
         for p in list(b.in_bereich(wo)):
             if p != anker and p not in b.formeln:

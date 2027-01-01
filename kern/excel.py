@@ -275,8 +275,16 @@ def vorbehalte(m: Mappe) -> list[str]:
         out.append("old Excel 4 macro sheets are not read: " + ", ".join(m.makroblaetter[:5]))
     for b in m.blaetter.values():
         if b.gekuerzt:
-            out.append(f"sheet {xl.blattname(b.name)} is too large, only the first rows were read")
+            out.append(f"sheet {xl.blattname(b.name)} is too large to read at once. Seen here: only rows 1 to {b.gelesen}. It is NOT empty and goes on "
+                       + (f"to row {b.zeilen} (counted in the file, heading included)" if b.zeilen else "after that, how far is unknown")
+                       + f". Look at any other part with cells, e.g. cells={_probe(b)}")
     return out
+
+
+def _probe(b) -> str:
+    """Ein Beispiel hinter dem gelesenen Teil."""
+    s = max(b.groesse()[1], 1)
+    return Bereich(b.name, b.gelesen + 1, 1, min(b.gelesen + 10, b.zeilen or xl.MAX_ZEILE), s).text()
 
 
 def parameter(m: Mappe, gr: list[Gruppe]) -> list[tuple[str, tuple]]:
@@ -455,8 +463,10 @@ def bloecke(m: Mappe, blatt: str | None = None) -> list[str]:
     zeilen = []
     for b in m.blaetter.values():
         z, s = b.groesse()
+        teil = f" in rows 1 to {b.gelesen}, the rest was not read" if b.gekuerzt else ""
+        ort = f"A1:{xl.adresse(b.zeilen, max(s, 1))}" if b.zeilen else f"more than {b.gelesen} rows" if b.gekuerzt else f"A1:{xl.adresse(z, max(s, 1))}"
         zeilen.append(f"- {xl.blattname(b.name)}" + (" (hidden)" if b.versteckt else "") + (
-            f": A1:{xl.adresse(z, s)}, {len(b.formeln)} formulas" if z else ": empty")
+            f": {ort}, {len(b.formeln)} formulas{teil}" if z or b.gekuerzt else ": empty")
             + (f" in {je[b.name]} groups" if je[b.name] else ""))
     out.append("Sheets:\n" + "\n".join(zeilen[:60]) + (f"\n… (+{len(zeilen) - 60})" if len(zeilen) > 60 else ""))
     vor = vorbehalte(m)
@@ -495,7 +505,8 @@ def bloecke(m: Mappe, blatt: str | None = None) -> list[str]:
         out.append("## Macros (VBA)")
         out += makro_bloecke(m, procs)
     if not gr:
-        out.append("No formulas" + (" on this sheet." if blatt else " in this workbook: it contains only typed values" + (" and macros." if procs else ".")))
+        halb = any(b.gekuerzt for b in m.blaetter.values() if not blatt or b.name == blatt)
+        out.append("No formulas in the part that was read. The rest may contain some." if halb else "No formulas" + (" on this sheet." if blatt else " in this workbook: it contains only typed values" + (" and macros." if procs else ".")))
     return out
 
 
@@ -544,13 +555,17 @@ def bereich(m: Mappe, text: str, blatt: str = "") -> Bereich:
         raise xl.ExcelFehler(sprache.t("„{0}“ ist kein Zellbereich dieser Datei.", text))
     r = refs[0]
     if r.z2 == xl.MAX_ZEILE or r.s2 == xl.MAX_SPALTE:                 # ganze Spalten: nur so weit, wie etwas dasteht
-        z, s = m.blaetter[r.blatt].groesse()
+        b = m.blaetter[r.blatt]
+        z, s = b.groesse()
+        z = (b.zeilen or xl.MAX_ZEILE) if b.gekuerzt else z
         r = Bereich(r.blatt, r.z1, r.s1, max(r.z1, min(r.z2, z)), max(r.s1, min(r.s2, s)))
     return r
 
 
 def ausschnitt(m: Mappe, r: Bereich, zeichen: int) -> str:
     b, out, n, laenge = m.blaetter[r.blatt], [f"{r.text()}:"], 0, 0
+    if b.gekuerzt and r.z2 > b.gelesen:
+        b = xl.nachlesen(m, r)
     zeilen: dict[int, list[int]] = {}
     for z, s in b.in_bereich(r):
         zeilen.setdefault(z, []).append(s)
@@ -590,6 +605,7 @@ def lies(m: Mappe, settings, sheet: str = "", cells: str = "", part=1) -> tuple[
     formeln = sum(len(b.formeln) for b in m.blaetter.values() if not blatt or b.name == blatt)
     makros = sum(1 for p in prozeduren(m) if p.name and (p.modul == modul if modul else not blatt or p.blatt == blatt))
     kurz = ([] if modul else [sprache.t("{0} Formeln in {1} Gruppen", formeln, len(gruppen(m, blatt)))]) + (
+        [sprache.t("nur teilweise gelesen")] if not modul and any(b.gekuerzt for b in m.blaetter.values() if not blatt or b.name == blatt) else []) + (
         [sprache.t("{0} Makros", makros) if makros != 1 else sprache.t("1 Makro")] if makros or modul else [])
     return KOPF + alle[n - 1] + fuss, ", ".join(kurz) + (
         sprache.t(", Teil {0} von {1}", n, len(alle)) if len(alle) > 1 else "")
@@ -635,7 +651,9 @@ def erfunden(m: Mappe, antwort: str) -> list[str]:
     out = []
     for t in _NENNUNG.finditer(antwort):
         blatt = m.blatt(t[1].strip("'").replace("''", "'")) if t[1] else None
-        if blatt and not any(True for r in genannt(m, t[0]) for _ in blatt.in_bereich(r)):
+        orte = genannt(m, t[0]) if blatt else []
+        # Hinter dem gelesenen Teil eines großen Blatts weiß AICA nicht, was dasteht
+        if blatt and not any(blatt.gekuerzt and r.z2 > blatt.gelesen or any(True for _ in blatt.in_bereich(r)) for r in orte):
             out.append(t[0])
     return list(dict.fromkeys(out))
 
@@ -695,12 +713,17 @@ def bilanz(m: Mappe, antwort: str) -> str:
             sprache.t("Makros mit Rechnungen oder Entscheidungen: {0} von {1} kommen vor. Es fehlen: {2}", len(procs) - len(ohne), len(procs),
                       ", ".join(p.ort for p in ohne[:6]) + (" …" if len(ohne) > 6 else "")))
     makros = " ".join(filter(None, saetze))
+    halb = any(b.gekuerzt for b in m.blaetter.values())
+    keine = sprache.t("Im gelesenen Teil dieser Excel-Datei stehen keine Formeln, für alles auf einmal ist sie zu groß.") if halb else \
+        sprache.t("In dieser Excel-Datei stehen keine Formeln.")
     if not alle and not procs:
-        return " ".join(filter(None, (sprache.t("In dieser Excel-Datei stehen keine Formeln."), makros)))
-    text = sprache.t("In dieser Excel-Datei stehen keine Formeln.") if not alle else sprache.t(
+        return " ".join(filter(None, (keine, makros)))
+    text = keine if not alle else sprache.t(
         "Nachgezählt: Alle {0} Formelgruppen der Datei kommen in den Regeln vor.", alle) if not offen else \
         sprache.t("Nachgezählt: {0} von {1} Formelgruppen kommen in den Regeln vor. Es fehlen: {2}", alle - len(offen), alle,
                   "; ".join(g.ort(2) for g in offen[:6]) + (" …" if len(offen) > 6 else ""))
+    if halb and alle:
+        text += " " + sprache.t("Die Datei ist zu groß, um sie ganz zu lesen: Gezählt ist nur der Anfang der großen Blätter.")
     if makros:
         text += " " + makros
     if falsch := falsch + mk.erfunden(m.module, antwort):

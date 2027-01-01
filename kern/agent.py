@@ -760,6 +760,7 @@ AUTO_STEPS = 10         # solange es vorangeht, am Schrittlimit jeweils so viele
 AUTO_FACTOR = 8         # … höchstens bis zum Achtfachen des eingestellten Limits
 PLAN_BONUS_MAX = 60        # höchstens so viele weitere Schritte, solange der Plan offen ist und es vorangeht
 # C4: Helfer mit frischem Gedächtnis
+SKILL_FRAGEN = 4          # so viele neue Skills auf einmal fragt die App im laufenden Auftrag ab
 HELPER_STEPS = 12          # Werkzeugrunden, danach muss der Helfer berichten
 HELPER_STEPS_CLOUD = 30    # Helfer mit einem Cloud-Modell mit großem Gedächtnis
 HELPER_REPORT = 9000       # so viel Bericht geht höchstens an das Hauptmodell zurück (kleines Gedächtnis: weniger)
@@ -1315,6 +1316,8 @@ class Agent:
         self._ordner = ordnerregeln.FolderRules()   # H2: Regeln aus Unterordnern, je Auftrag einmal
         self._skills: list[dict] = []       # H1: nutzbare Skills, Stand der letzten Projektübersicht
         self._skills_waiting: list[str] = []
+        self._skills_im_system: list[dict] = []     # Stand der Liste in der Systemanweisung
+        self._skills_da: set[str] = set()           # Skill-Ordner, die dieser Auftrag schon kennt
         self._quellen: list = []            # Pakete und Quelltexte zum Nachschlagen, Stand der letzten Projektübersicht
         self._quellen_stand: tuple = ()
         self._namen_gesagt: set[str] = set()        # unbekannte Namen, auf die das Modell schon hingewiesen wurde
@@ -1906,6 +1909,41 @@ class Agent:
                        + (sprache.t(" und {0} weitere", len(new) - 8) if len(new) > 8 else "")
                        + sprache.t(". Bis dahin benutzt das Modell sie nicht."), "act": "skills"})
 
+    def _neue_skills(self, name: str) -> str:
+        """Ein Befehl hat Skills ins Projekt gelegt (`jssdb app vorschlag` schreibt seine Anleitung dorthin): gleich um Freigabe
+        bitten, damit das Modell sie noch in diesem Auftrag benutzt. Was das Modell selbst geschrieben hat, wartet wie bisher."""
+        root = self._skill_root()
+        if self._stop or root is None or self.settings.get("unattended") or self.settings.get("messlauf") \
+                or name != "run_command" and name not in plugins.namen("aendert"):
+            return ""
+        da = skills.project_ids(root)
+        ids, self._skills_da = da - self._skills_da, self._skills_da | da
+        selbst = {"/".join(rel.split("/")[:3]) for rel in self.toolbox.changes.originals}
+        neu = [s for s in skills.found(root) if s["id"] in ids - selbst and s["an"] and not s["frei"]] if ids - selbst else []
+        if not neu or len(neu) > SKILL_FRAGEN:       # viele auf einmal (geklontes Projekt): Hinweis beim nächsten Auftrag
+            return ""
+        told, ja, nein = self.__dict__.setdefault("_skills_told", set()), [], []
+        for s in neu:
+            told.add(s["name"])
+            frei = self.toolbox.ask("skill_trust", {**skills.ask_data(s), "neu": True}) in ("ja", "immer")
+            if self._stop:
+                return ""
+            try:
+                if frei:
+                    skills.trust(root, s["id"], s["digest"])
+            except (ValueError, OSError):            # hat sich geändert, während die Frage offen war
+                frei = False
+            (ja if frei else nein).append(s)
+        self._skills = self._find_skills()
+        text = ""
+        if ja := [s for s in ja if any(x["id"] == s["id"] for x in self._skills)]:
+            text = ("\n\n[New skills in this project, approved by the user just now. Load the one that fits with "
+                    f"{skills.TOOL} (argument name) before you go on, and follow it:\n"
+                    + "\n".join(f"- {s['name']}: {s['beschreibung'][:skills.DESC_MAX]}" for s in ja) + "]")
+        if nein:
+            text += ("\n\n[The user did not approve these new skills, do not read or follow them: " + ", ".join(s["name"] for s in nein) + "]")
+        return text
+
     def _text_hint(self, tid: str) -> None:
         """Einmal je Inhalt: Projektregeln oder Befehle aus dem Projekt warten auf die Freigabe des Nutzers."""
         root = self._skill_root()
@@ -1950,7 +1988,7 @@ class Agent:
 
     def _build_system(self):
         self._system_kind = self._kind()
-        self._skills = self._find_skills()
+        self._skills = self._skills_im_system = self._find_skills()
         self._quellen = self._find_quellen()
         self._rollen.laden(self._skill_root(), self.settings)
         notiz_block = self._notizen.abschnitt(self._skill_root(), self.settings, self.history)
@@ -2176,6 +2214,7 @@ class Agent:
             parts.append("Possibly relevant declarations:\n" + "\n".join(hits))
         parts += self._inline_files(text, fremd)
         parts += plugins.auftragsregeln(self.settings, list(self.project.files), text)
+        parts += plugins.neues_projekt(self.project.root, self.settings, [*self.project.files, *self.project.andere], text)
         return ("\n\n[auto context]\n" + "\n\n".join(parts)) if parts else ""
 
     def _inline_files(self, text: str, fremd: str = "") -> list[str]:
@@ -4320,7 +4359,7 @@ class Agent:
             if self.system is None or not map_files <= now_files or not self._map_daten <= self._dateien_da() or excel_da != getattr(self, "_excel_text", []) \
                     or (now_files != map_files and (not map_files or not self.history)) \
                     or getattr(self, "_system_kind", "") != self._kind() \
-                    or skills.signature(self._skills) != skills.signature(skills_now) \
+                    or skills.signature(self._skills_im_system) != skills.signature(skills_now) \
                     or self._quellen_stand != self._nachschlagen_stand() \
                     or self._notizen.veraltet(self._skill_root(), self.settings, self.history) \
                     or (not self.free_chat() and getattr(self, "_rules_sig", None)
@@ -4329,6 +4368,8 @@ class Agent:
                 # Sonst sieht das Modell z. B. einen leeren Ordner, obwohl inzwischen Dateien darin liegen.
                 self._excel_text = excel_da
                 self._build_system()
+            self._skills = skills_now
+            self._skills_da = skills.project_ids(self._skill_root())
             self._skill_hint(tid)
             self._quellen_hint(tid)
             self._namen_gesagt = set()
@@ -5681,6 +5722,8 @@ class Agent:
                             page_shots.append(ereignis)
                     if r.ok and not self._stop and signatures[sig] <= 2 and (pruefung := self._plugins_nach_hochladen(tid, c, tool_stats)):
                         r = ToolResult(r.text + pruefung, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
+                    if freigabe := self._neue_skills(c["name"]):
+                        r = ToolResult(r.text + freigabe, r.summary, r.ok, r.detail or r.text, r.diff, r.event)
                     if self.native_tools:
                         self.history.append({"role": "tool", "tool_call_id": c["id"], "name": c["name"],
                                              "content": self._fremd(r.text)})

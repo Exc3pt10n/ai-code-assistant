@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.60.5 – 01.01.2027
+
+**Neu**
+- **Neue Skills gleich nutzen:** Legt ein Befehl während eines Auftrags Skills im Projekt an, fragt AICA sofort nach deiner Freigabe. Das Modell nutzt sie dann noch im selben Auftrag. Bisher kam die Frage erst beim nächsten.
+- **JSSDB anbieten:** Liegen in einem Ordner nur Dateien mit Daten und ist JSSDB installiert, soll das Modell erst fragen, ob du ein JSSDB-Projekt anfangen willst, statt eine eigene Lösung zu bauen.
+
+**Behoben**
+- **Große Excel-Dateien:** AICA nannte bei sehr großen Blättern eine zu kleine Zeilenzahl und hielt Blätter dahinter für leer. Jetzt zählt es die Zeilen in der ganzen Datei, liest den Anfang der Blätter und kann jeden Ausschnitt nachsehen, auch ganz am Ende.
+
 ## 0.60.4 – 01.01.2027
 
 **Sicherheit**
