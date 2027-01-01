@@ -2531,5 +2531,6 @@
  "Datei oder Tabelle fehlt": "File or table is missing",
  "Name ist nicht erlaubt": "Name is not allowed",
  "Projekt nicht eindeutig": "More than one project",
- "Läuft weiter: {0}. Beenden kannst du es rechts unter „Umgebung“. Mit der App endet es auch.": "Still running: {0}. You can end it on the right under “Environment”. It also ends with the app."
+ "Läuft weiter: {0}. Beenden kannst du es rechts unter „Umgebung“. Mit der App endet es auch.": "Still running: {0}. You can end it on the right under “Environment”. It also ends with the app.",
+ "schon geladen": "already loaded"
 }

@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.7 – January 1, 2027
+
+**Fixed**
+- **Duplicate days in Excel sheets:** if two sheets have the same columns and their days overlap, AICA tells the model. Until now such rows could be counted twice, and the cross-check did not notice either.
+- **Skipped question:** if you skip a question, the model still does what you explicitly asked for. AICA still asks before deleting. If a part is not possible, the model is told to say so instead of building something else.
+- **Empty searches on Windows:** if the model searches with a notation that `findstr` does not know, it now gets a hint.
+- **Less waiting after new skills:** after you approved a skill, the model read the whole chat again with the next task. Instructions that are already in the chat are not loaded a second time.
+- **Fewer questions with JSSDB:** if you ask for the application to be started yourself and “Everything without asking” is on, it starts without a question. Before data is loaded only AICA asks, no longer the model as well.
+
 ## 0.60.6 – January 1, 2027
 
 **Fixed**

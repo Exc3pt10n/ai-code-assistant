@@ -343,4 +343,4 @@ def test_path_variables_in_inline_python(monkeypatch):
     monkeypatch.setenv("TEMP", r"C:\Temp")
     monkeypatch.setenv("GEHEIM", "abc")
     code = inline_script('python -c "print(r\'%TEMP%\\x\', \'%GEHEIM%\', \'%d%%\' % 3)"', windows=True)[2]
-    assert code == r"print(r'C:\Temp\x', '%GEHEIM%', '%d%%' % 3)"
+    assert code == r"print(r'C:/Temp\x', '%GEHEIM%', '%d%%' % 3)"

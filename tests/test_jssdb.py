@@ -363,3 +363,33 @@ def test_real_rules_for_test_data_are_checked(root, pfad):
     rel, neu = "testdaten.yaml", "hoechstens: 5\nfelder: {gibtsnicht: offen}\n"
     _schreiben(root, {rel: neu})
     assert any(f.path == rel and f.line == 2 for f in lint.check(root, {rel: ("hoechstens: 5\n", neu)}, lsp=False)[1])
+
+
+def test_start_the_user_asked_for_does_not_ask_again(root, tmp_path):
+    """Entscheidung Sebastian 1.1.2027. Alles außer dem einfachen Start auf diesem PC fragt weiter."""
+    from kern.ohneauftrag import Auftrag
+    s, gefragt = settings(tmp_path), []
+    s.update(permission_mode="alles")
+    tb = _kasten(root, s, None, gefragt)
+
+    def fragt(befehl, text="Bitte starte die Anwendung", **kw):
+        gefragt.clear()
+        tb.auftrag = Auftrag(text)
+        vars(tb.auftrag).update(kw)
+        tb._permit_command(befehl)
+        return bool(gefragt)
+    start = "jssdb app starten . --port 4080"
+    assert not fragt(start)
+    assert fragt(start, "Erstelle ein Dashboard") and fragt(start, offen=True) and fragt(start, nachricht=True)
+    for b in ("jssdb app starten . --adresse 0.0.0.0", "jssdb app starten . --data x", "jssdb app ausfuehren .", "jssdb app ausfuehren . && " + start,
+              start + " && jssdb app ausfuehren ."):
+        assert fragt(b), b
+    s.update(permission_mode="fragen")
+    assert fragt(start)
+
+
+def test_the_app_asks_before_a_load_not_the_model(root, tmp_path):
+    p = next(x for x in plugins.alle() if x.id == "jssdb")
+    assert "do not ask with ask_user beforehand" in plugins.anweisungen(root, settings(tmp_path))
+    neu = p.auftragsregeln([], "Lege ein JSSDB-Projekt an")
+    assert "do not ask with ask_user beforehand" in neu and "call read_excel first" in neu

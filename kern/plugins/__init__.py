@@ -88,7 +88,8 @@ def befehlsregel(command: str, settings) -> tuple[str, str] | None:
     texte |= {i for t in list(texte) for i in guard._eingesetzt(t, win)}
     funde = [r for p in angeschaltet(aus(settings)) if type(p).befehlsregel is not Plugin.befehlsregel
              for t in sorted(texte) for teil, _ in guard._teile(t, win) if (r := p.befehlsregel(teil, settings))]
-    return next((r for r in funde if r[0] == "sperren"), funde[0] if funde else None)
+    # Ein drittes Feld heißt: nur ein Start, den der Nutzer selbst verlangen kann. Jede andere Regel geht vor
+    return min(funde, key=lambda r: (r[0] != "sperren", len(r)), default=None)
 
 
 def nur_eigene_pruefung(root, rel: str, weg=frozenset()) -> bool:

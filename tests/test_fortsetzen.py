@@ -2,6 +2,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -174,3 +176,12 @@ def test_result_says_why_nothing_was_checked(tmp_path):
     ag.run_turn("Zerlege ref.js in Module.")
     res = [e for e in events if e["type"] == "turn_end"][-1]["result"]
     assert res["limit"] is True and res["has_tests"] is True and not res.get("check")
+
+
+@pytest.mark.parametrize("befehl, hinweis", [
+    (r'findstr /N "diagramm\|bericht:" berichte\*.yaml', True), (r'type a.js | findstr /I "r0\|color"', True),
+    (r'findstr /C:"a b" x.txt & findstr "c\|d" y.txt', True), ('findstr "a b" x.txt', False), ('dir | findstr "x" & echo "a"', False)])
+def test_findstr_has_no_or(befehl, hinweis):
+    """Gesehen 01.01.2027: drei leere Suchen, das Modell schloss daraus, den Text gebe es nicht."""
+    from kern.tools import unix_on_windows
+    assert ("findstr does not know" in unix_on_windows(befehl, "")) is hinweis
