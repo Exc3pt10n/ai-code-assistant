@@ -104,9 +104,10 @@ Alles, was eine Zustimmung braucht, geht über die `App`. Sie fragt den Nutzer. 
 | `vor_aenderung` | Eine Änderung von Hand aufhalten und auf ein eigenes Werkzeug verweisen |
 | `sperrordner`, `sperrt` | Ordner mit Zugangsdaten oder einer Datenbank, die das Modell nie sehen oder ändern darf. Der Kern sperrt sie überall, auch bei ausgeschaltetem Plugin. |
 | `sperre_nur_zeilen` | Dateinamen in gesperrten Ordnern, deren einzelne Werte auch sonst vorkommen, etwa ein Protokoll mit Namen. In Ausgaben verdeckt der Kern daraus nur ganze Zeilen. |
-| `befehlsregel` | Befehle eines Programms, die immer eine Rückfrage brauchen (`fragen`) oder nie laufen (`sperren`) |
+| `befehlsregel` | Befehle eines Programms, die immer eine Rückfrage brauchen (`fragen`) oder nie laufen (`sperren`). `fremd` fragt nur, wenn Texte von anderen im Chat stehen, `verlangt` nur, wenn der Nutzer den Start nicht selbst verlangt hat. |
 | `nur_eigene_pruefung` | Dateien, die nur das Programm des Plugins versteht. Selbsttest und SQL-Prüfungen der App entfallen dafür. |
 | `anwendungen` | Je `Anwendung` eine Schaltfläche rechts unter „Umgebung“, die die Seite eines Programms öffnet, es dafür startet und wieder beendet. Der Kern startet es als Programm im Hintergrund. |
+| `auswahl`, `wert` | Eine Einstellung des Plugins mit festen Werten (`Auswahl`), die nur der Nutzer unter Einstellungen › Plugins ändert. `wert` liefert, was er gewählt hat. |
 | `vor_pull_request` | Vor dem Öffnen melden, was die Prüfungen auf GitHub bemängeln würden |
 | `nach_hochladen` | Ein eigenes Werkzeug nach `git push` oder einem neuen Pull-Request starten |
 

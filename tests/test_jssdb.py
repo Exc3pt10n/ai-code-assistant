@@ -189,7 +189,7 @@ def test_closed_folders_cost_little_in_other_projects(tmp_path):
 REGELN = [("jssdb app ausfuehren .", "fragen"), ("jssdb app --neu ausfuehren .", "fragen"), ("jssdb.exe app ausfuehren verkauf", "fragen"),
           ("jssdb app pruefen . && jssdb app ausfuehren .", "fragen"), ('bash -c "jssdb app ausfuehren ."', "fragen"), ("echo $(jssdb app ausfuehren .)", "fragen"),
           ("python -c \"import subprocess as s; s.run(['jssdb', 'app', 'ausfuehren', '.'])\"", "fragen"), ("cargo run --bin jssdb -- app ausfuehren .", "fragen"),
-          ("jssdb app starten .", None), ("jssdb app starten . --adresse 0.0.0.0", "fragen"), ("jssdb app ausliefern . https://s --nutzer a", "fragen"), ("jssdb app quelle . erp", "fragen"),
+          ("jssdb app starten .", "verlangt"), ("jssdb app starten . --adresse 0.0.0.0", "fragen"), ("jssdb app ausliefern . https://s --nutzer a", "fragen"), ("jssdb app quelle . erp", "fragen"),
           ("jssdb app mcp . --rollen alles", "fragen"), ("jssdb sql \"SELECT 1\" --data D:/x", "fragen"),
           ("jssdb app nutzer . anna --rollen alles", "sperren"), ("jssdb app nutzer .", "sperren"), ("jssdb app quelle .", "sperren"),
           ("jssdb app quelle . erp postgresql://a@b/c", "sperren"), ("jssdb app ausfuehren . ; jssdb app nutzer . eva", "sperren"),
@@ -365,7 +365,7 @@ def test_real_rules_for_test_data_are_checked(root, pfad):
     assert any(f.path == rel and f.line == 2 for f in lint.check(root, {rel: ("hoechstens: 5\n", neu)}, lsp=False)[1])
 
 
-def test_start_on_this_pc_does_not_ask(root, tmp_path):
+def test_start_the_user_asked_for_does_not_ask_again(root, tmp_path):
     """Entscheidung Sebastian 1.1.2027. Alles außer dem einfachen Start auf diesem PC fragt weiter."""
     from kern.ohneauftrag import Auftrag
     s, gefragt = settings(tmp_path), []
@@ -380,12 +380,50 @@ def test_start_on_this_pc_does_not_ask(root, tmp_path):
         return bool(gefragt)
     start = "jssdb app starten . --port 4080"
     assert not fragt(start)
-    assert not fragt(start, "Erstelle ein Dashboard")       # auch, wenn das Modell ihn von selbst macht
+    assert fragt(start, "Erstelle ein Dashboard") and fragt(start, offen=True) and fragt(start, nachricht=True)
     for b in ("jssdb app starten . --adresse 0.0.0.0", "jssdb app starten . --data x", "jssdb app ausfuehren .", "jssdb app ausfuehren . && " + start,
               start + " && jssdb app ausfuehren ."):
         assert fragt(b), b
     s.update(permission_mode="fragen")
     assert fragt(start)
+
+
+def test_the_user_chooses_what_runs_without_a_question(root, tmp_path):
+    """Wunsch Sebastian 1.1.2027: „Dann machen wir das doch einstellbar.“ Vorgabe ist das Verhalten davor."""
+    from kern.ohneauftrag import Auftrag
+    s, gefragt = settings(tmp_path), []
+    s.update(permission_mode="alles")
+    tb = _kasten(root, s, None, gefragt)
+
+    def fragt(befehl, **kw):
+        gefragt.clear()
+        tb.auftrag = Auftrag("Erstelle ein Dashboard")
+        vars(tb.auftrag).update(kw)
+        tb._permit_command(befehl)
+        return bool(gefragt)
+    start, laden = "jssdb app starten . --port 4080", "jssdb app ausfuehren ."
+    server = ["jssdb app hochladen https://s t x.csv", "jssdb app ausliefern . https://s", "jssdb app testdaten . https://s --ja 1"]
+    immer = ["jssdb app starten . --adresse 0.0.0.0", "jssdb app sichern . x", "jssdb app gibtesnochnicht .", "jssdb stand --data x",
+             server[0] + " && jssdb app sichern . x"]
+    for stufe, frei in (("verlangt", []), ("start", [start]), ("laden", [start, laden, start + " && " + laden]),
+                        ("server", [start, laden, *server, "jssdb app testdaten . --loeschen"])):
+        plugins.waehlen(s, "jssdb", "ohne_frage", stufe)
+        for b in (start, laden, *server, "jssdb app testdaten . --loeschen", *immer):
+            assert fragt(b) is (b not in frei), (stufe, b)
+        assert plugins.befehlsregel("jssdb app nutzer . eva", s)[0] == "sperren"
+    assert all(fragt(b, nachricht=True) for b in server)            # eine fremde Nachricht könnte die Adresse nennen
+    tb.fremde_quellen = {"jssdb_report"}
+    assert not fragt(server[0])
+    tb.fremde_quellen = {"github_issue"}
+    assert fragt(server[0]) and not fragt(laden)
+    s.update(permission_mode="fragen")
+    assert fragt(start) and fragt(laden)
+    for falsch in (("jssdb", "ohne_frage", "x"), ("jssdb", "x", "start"), ("x", "ohne_frage", "start")):
+        with pytest.raises(ValueError):
+            plugins.waehlen(s, *falsch)
+    s.update(plugin_werte={"jssdb": {"ohne_frage": "kaputt"}})
+    assert plugins.befehlsregel(start, s)[0] == "verlangt"
+    assert next(p for p in plugins.uebersicht(root, s)["plugins"] if p["id"] == "jssdb")["auswahl"][0]["wert"] == "verlangt"
 
 
 def test_the_app_asks_before_a_load_not_the_model(root, tmp_path):

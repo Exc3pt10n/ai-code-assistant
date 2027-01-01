@@ -2855,7 +2855,9 @@ def make_handler(app: App):
                     elif what:
                         raise ValueError(sprache.t("Unbekannte Aktion."))
                     return self._json({"ok": True, **skills.overview(root)})
-                elif p in ("/api/plugins", "/api/plugins/switch"):
+                elif p in ("/api/plugins", "/api/plugins/switch", "/api/plugins/choose"):
+                    if p.endswith("choose"):
+                        plugins.waehlen(app.settings, str(b.get("id", "")), str(b.get("auswahl", "")), str(b.get("wert", "")))
                     if p.endswith("switch"):
                         plugins.schalten(app.settings, str(b.get("id", "")), b.get("on") is True)
                         if app.agent:

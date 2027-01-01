@@ -2069,7 +2069,12 @@ async function fillPlugins(data) {
   box.innerHTML = d.plugins.map((p) => `<div class="mcp-card" data-id="${esc(p.id)}">
       <div class="mcp-head"><label class="mcp-on"><input type="checkbox" ${p.an ? "checked" : ""}> <b>${esc(p.name)}</b></label>
         <span class="mcp-state">${stand(p)}</span></div>
-      <div class="set-help">${esc(p.beschreibung)}<ul>${p.kann.map((k) => `<li>${esc(k)}</li>`).join("")}</ul></div></div>`).join("");
+      <div class="set-help">${esc(p.beschreibung)}<ul>${p.kann.map((k) => `<li>${esc(k)}</li>`).join("")}</ul></div>
+      ${p.auswahl.map((a) => `<label class="plug-wahl"><span>${esc(a.name)}</span><select class="set-input" data-wahl="${esc(a.id)}">${a.werte.map(([w, t]) => `<option value="${esc(w)}" ${w === a.wert ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+        ${a.hilfe ? `<div class="set-help">${esc(a.hilfe)}</div>` : ""}`).join("")}</div>`).join("");
+  box.querySelectorAll("[data-wahl]").forEach((s) => (s.onchange = async () => {
+    try { await api("/api/plugins/choose", { id: s.closest(".mcp-card").dataset.id, auswahl: s.dataset.wahl, wert: s.value }); } catch (e) { toast(e.message); await fillPlugins(); }
+  }));
   box.querySelectorAll(".mcp-card input").forEach((i) => (i.onchange = async () => {
     const id = i.closest(".mcp-card").dataset.id;
     try { await fillPlugins(await api("/api/plugins/switch", { id, on: i.checked })); } catch (e) { toast(e.message); await fillPlugins(); }

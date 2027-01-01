@@ -195,6 +195,27 @@ def verlangt_hochladen(text: str, pr: bool = False) -> bool:
     return ja and not absicht.beschreibt_programm(t)
 
 
+# Danach startet AICA eine Anwendung, ohne noch einmal zu fragen (Entscheidung Sebastian 1.1.2027). Nur klare Aufforderungen zählen
+_START_WAS = r"(?:\w*anwendung|apps?|application|\w*seite|page|site|website|\w*dashboard|\w*server|jssdb|programm|program|\w*übersicht|\w*oberfläche)\b"
+_START_VOR = r"^\W*(?:(?:bitte|jetzt|dann|danach|nun|und|ja|ok|okay|please|now|then|and|yes)\b[\s,]*)*"
+_START = re.compile(rf"{_START_VOR}(?:starte|öffne|start|open|launch|run)\b[^.!?\n]*\b{_START_WAS}|"
+                    rf"{_START_VOR}(?:kannst|könntest|würdest|can|could|would)\s+(?:du|you)\b[^.!?\n]*\b{_START_WAS}[^.!?\n]*\b(?:starten|öffnen)\b|"
+                    rf"{_START_VOR}(?:can|could|would)\s+you\b[^.!?\n]*\b(?:start|open|launch|run)\b[^.!?\n]*\b{_START_WAS}", _I)
+_START_WORT = re.compile(r"\b(?:starte\w*|start|öffne\w*|open|launch|run)\b", _I)
+
+
+def verlangt_start(text: str) -> bool | None:
+    """Sagt der Nutzer selbst, dass die Anwendung gestartet werden soll? None: nicht erwähnt, False: ausdrücklich nicht oder erst später."""
+    t = re.sub(r"```.*?```|`[^`\n]*`|„[^“\n]*“|\"[^\"\n]*\"", " x ", (text or "").split("\n\n[", 1)[0], flags=re.S)
+    ja = None
+    for satz in re.split(r"\n+|(?<=[.!?])\s+", t):
+        if _START_WORT.search(satz) and (_NICHT.search(satz) or _ERST_FRAGEN.search(satz)):
+            return False
+        if any(_START.search(teil) for teil in re.split(r",|;|\b(?=und\b|and\b|dann\b|then\b)", satz)):
+            ja = True
+    return ja
+
+
 _FRAGE_OHNE_ZEICHEN = re.compile(
     r"^\W*(?:und\s+|also\s+)?(?:ist|sind|war|waren|hat|haben|wird|werden|muss|müssen|gibt|geht|warum|wieso|weshalb|wozu|"
     r"is|are|was|were|has|have|does|do|did|why)\b[^.!?\n]*[.\s]*$", _I)
@@ -451,6 +472,13 @@ class Auftrag:
         verboten = any(re.search(r"\b(?:push\w*|hochlad\w*|lade?\b.*\bhoch|upload\w*|prs?|pull[ -]?requests?)\b", s, _I) and _NICHT.search(s)
                        for t in self.eigene for s in re.split(r"\n+|(?<=[.!?])\s+", t))
         return not verboten and any(verlangt_hochladen(t, pr) for t in self.eigene)
+
+    def start_verlangt(self) -> bool:
+        """Darf bei „Alles ohne Nachfrage“ die Anwendung des Projekts ohne Rückfrage starten?"""
+        if self.fremd or self.fremder_inhalt() or self.offen or self.nur_frage:
+            return False
+        sagt = [verlangt_start(t) for t in self.eigene]
+        return True in sagt and False not in sagt
 
     def _genannt(self, command: str | None) -> bool:
         """„Soll ich alt löschen?“ – „Ja“: deckt „git branch -d alt“, auch ohne das Wort Branch."""

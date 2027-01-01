@@ -31,7 +31,7 @@ def angebot() -> list[dict]:
                   "project": {"type": "string", "description": "Folder of the JSSDB project. A new folder starts a new project"},
                   **_BEREICH}, []),
         funktion(VORSCHAU, "JSSDB: show which tables a run would change and how many rows they would get. Changes nothing.", {**_PROJEKT, **_BEREICH}, []),
-        funktion(LAUF, "JSSDB: load new deliveries and compute the tables. This changes stored data, so the user is asked every time. Call jssdb_preview "
+        funktion(LAUF, "JSSDB: load new deliveries and compute the tables. This changes stored data, so call it only when the user wants the data loaded; AICA then asks them, unless they switched that off. Call jssdb_preview "
                  "first and tell the user what will change.",
                  {**_PROJEKT, "all_anew": {"type": "boolean", "description": "Compute everything anew from all deliveries. Only if the user wants that. Not with area"},
                   **_BEREICH}, []),

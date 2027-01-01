@@ -1329,6 +1329,7 @@ button.env-klick:focus-visible { outline: 2px solid var(--accent); outline-offse
 .env-task > .ic { color: var(--muted); }
 .env-tt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .env-task small { color: var(--muted); }
+.plug-wahl { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-top: 10px; font-size: 14px; }
 .env-app { margin: 8px 0 10px; }
 .env-app .card-actions { margin-top: 4px; }
 @media (prefers-reduced-motion: reduce) { .env-chev { transition: none; } }

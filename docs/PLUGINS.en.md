@@ -106,9 +106,10 @@ Everything that needs consent goes through the `App`, which asks the user. Never
 | `vor_aenderung` | Hold back a manual edit and point to a tool of your own |
 | `sperrordner`, `sperrt` | Folders with credentials or a database that the model must never see or change. The core closes them everywhere, even when the plugin is turned off. |
 | `sperre_nur_zeilen` | File names in closed folders whose single values also occur elsewhere, such as a log with names. The core hides only whole lines of them in output. |
-| `befehlsregel` | Commands of a program that always need a question (`fragen`) or never run (`sperren`) |
+| `befehlsregel` | Commands of a program that always need a question (`fragen`) or never run (`sperren`). `fremd` asks only if texts by others are in the chat, `verlangt` only if the user did not ask for the start themselves. |
 | `nur_eigene_pruefung` | Files that only the plugin's program understands. The app skips its self-test and SQL checks for them. |
 | `anwendungen` | One button per `Anwendung` on the right under “Environment”. It opens the page of a program, starts the program for that and ends it again. The core runs it as a background program. |
+| `auswahl`, `wert` | A setting of the plugin with fixed values (`Auswahl`) that only the user changes under Settings › Plugins. `wert` returns what they chose. |
 | `vor_pull_request` | Report what the checks on GitHub would reject before the pull request opens |
 | `nach_hochladen` | Start one of your tools after `git push` or a new pull request |
 

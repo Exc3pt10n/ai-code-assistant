@@ -7,9 +7,7 @@ Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschni
 **Neu**
 - **Dashboard von JSSDB öffnen und beenden:** In JSSDB-Projekten steht rechts unter „Umgebung“ beim Projekt die Schaltfläche „Dashboard öffnen“. Läuft JSSDB noch nicht, startet AICA es vorher. Daneben beendest du es wieder.
 - **Laufende Webseiten öffnen:** Nennt ein Programm unter „Hintergrund“ eine Adresse auf deinem PC, öffnest du sie dort mit einem Klick im Browser.
-
-**Behoben**
-- **Keine Rückfrage vor dem Start von JSSDB:** Bei „Alles ohne Nachfrage“ startet das Modell JSSDB auf deinem PC jetzt immer ohne Rückfrage, auch wenn du den Start nicht selbst verlangt hast. Vor dem Laden von Daten fragt AICA weiter.
+- **Weniger Rückfragen bei JSSDB, wenn du willst:** Unter Einstellungen › Plugins wählst du, was bei „Alles ohne Nachfrage“ ohne Rückfrage läuft: nur ein Start, den du verlangst (wie bisher), jeder Start, auch das Laden von Daten oder auch Testdaten und Server.
 
 ## 0.60.8 – 01.01.2027
 

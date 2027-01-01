@@ -35,43 +35,62 @@ def _angaben(text: str) -> tuple[list[str], set[str]]:
     return frei, schalter
 
 
-def regel(teil: str, settings) -> tuple[str, str] | None:
-    out = None
+# Was der Nutzer unter Einstellungen › Plugins ohne Rückfrage erlauben kann (Wunsch von Sebastian, 1.1.2027)
+STUFEN = VERLANGT, START, LADEN, SERVER = "verlangt", "start", "laden", "server"
+
+
+def _einstellbar(art: str, grund: str) -> tuple[str, str]:
+    return art, grund + " " + sprache.t("(einstellbar unter Einstellungen › Plugins)")
+
+
+def regel(teil: str, settings, stufe: str = VERLANGT) -> tuple[str, str] | None:
+    """stufe: VERLANGT lässt nur einen Start ohne Frage zu, den der Nutzer im Auftrag verlangt hat, START jeden auf diesem PC, LADEN auch
+    einen Lauf und SERVER auch Testdaten und Server.
+    An einen Server geht dann trotzdem nichts ohne Frage, solange Texte von anderen im Chat stehen: Darin könnte seine Adresse stehen."""
+    funde = []
+    server = "fremd" if stufe == SERVER else "fragen"
     for m in _AUFRUF.finditer(teil):
         frei, schalter = _angaben(m[1])
         if not frei:
             continue
         if frei[0] != "app":
             if "--data" in schalter:
-                out = out or ("fragen", sprache.t("greift direkt auf eine Datenbank von JSSDB zu"))
+                funde.append(("fragen", sprache.t("greift direkt auf eine Datenbank von JSSDB zu")))
             continue
+        neu = None
         befehl, rest = (frei[1] if len(frei) > 1 else ""), frei[2:]
         if befehl in _ZUGANG or befehl == "quelle" and (len(rest) != 2 or "--loeschen" in schalter):
             return "sperren", sprache.t("Zugänge zu JSSDB richtet nur der Nutzer selbst ein")
         if befehl == "ausfuehren":
-            out = out or ("fragen", sprache.t("lädt Daten und ändert die gespeicherten Tabellen in JSSDB"))
+            if stufe in (VERLANGT, START):
+                neu = _einstellbar("fragen", sprache.t("lädt Daten und ändert die gespeicherten Tabellen in JSSDB"))
         elif befehl == "starten":
-            # Nur auf diesem PC und ohne weitere Angaben ist es ein Befehl wie jeder andere (Wunsch von Sebastian, 1.1.2027)
-            if len(rest) > 1 or not schalter <= {"--port"}:
-                out = out or ("fragen", sprache.t("startet die Seite von JSSDB, über die sich Daten laden und Planwerte ändern lassen"))
+            grund = sprache.t("startet die Seite von JSSDB, über die sich Daten laden und Planwerte ändern lassen")
+            if len(rest) > 1 or not schalter <= {"--port"}:          # für andere Rechner oder mit einer anderen Datenbank
+                neu = ("fragen", grund)
+            elif stufe == VERLANGT:
+                neu = _einstellbar("verlangt", grund)
         elif befehl == "ausliefern":
-            out = out or ("fragen", sprache.t("bringt das Modell und Dateien mit Daten auf einen Server von JSSDB") if "--lieferung" in schalter else
-                          sprache.t("bringt das Modell auf einen Server von JSSDB"))
+            neu = _einstellbar(server, sprache.t("bringt das Modell und Dateien mit Daten auf einen Server von JSSDB") if "--lieferung" in schalter else
+                               sprache.t("bringt das Modell auf einen Server von JSSDB"))
         elif befehl == "hochladen":
-            out = out or ("fragen", sprache.t("schickt eine Datei mit Daten an einen Server von JSSDB und kann dort Daten ändern"))
+            neu = _einstellbar(server, sprache.t("schickt eine Datei mit Daten an einen Server von JSSDB und kann dort Daten ändern"))
         elif befehl == "testdaten" and "--loeschen" in schalter:
-            out = out or ("fragen", sprache.t("löscht die Testdaten in diesem JSSDB-Projekt"))
+            if stufe != SERVER:
+                neu = _einstellbar("fragen", sprache.t("löscht die Testdaten in diesem JSSDB-Projekt"))
         elif befehl == "testdaten" and (len(rest) > 1 or "--ja" in schalter):
-            out = out or ("fragen", sprache.t("holt Testdaten von einem Server von JSSDB und kann damit Daten in diesem Projekt ersetzen"))
+            neu = _einstellbar(server, sprache.t("holt Testdaten von einem Server von JSSDB und kann damit Daten in diesem Projekt ersetzen"))
         elif befehl in ("sichern", "wiederherstellen"):
-            out = out or ("fragen", sprache.t("kopiert die ganze Datenbank mit allen Zugängen"))
+            neu = ("fragen", sprache.t("kopiert die ganze Datenbank mit allen Zugängen"))
         elif befehl == "einrichten":
-            out = out or ("fragen", sprache.t("zeigt, welche Zugänge auf diesem Rechner eingerichtet sind"))
+            neu = ("fragen", sprache.t("zeigt, welche Zugänge auf diesem Rechner eingerichtet sind"))
         elif befehl == "quelle" or befehl == "vorschlag" and "--quelle" in schalter:
-            out = out or ("fragen", sprache.t("fragt eine deiner Datenbanken nach ihren Tabellen"))
+            neu = ("fragen", sprache.t("fragt eine deiner Datenbanken nach ihren Tabellen"))
         elif befehl == "mcp" and "--rollen" in schalter or (befehl == "bericht" or befehl == "laeufe" and len(rest) > 1) and nach_aussen(settings):
-            out = out or ("fragen", sprache.t("zeigt dem Modell echte Daten, und es läuft nicht auf deinem PC") if nach_aussen(settings) else
+            neu = ("fragen", sprache.t("zeigt dem Modell echte Daten, und es läuft nicht auf deinem PC") if nach_aussen(settings) else
                           sprache.t("zeigt dem Modell echte Daten"))
         elif befehl not in _HARMLOS:
-            out = out or ("fragen", sprache.t("ist ein Befehl von JSSDB, den AICA nicht kennt"))
-    return out
+            neu = ("fragen", sprache.t("ist ein Befehl von JSSDB, den AICA nicht kennt"))
+        if neu:
+            funde.append(neu)
+    return next((f for f in funde if f[0] == "fragen"), funde[0] if funde else None)
