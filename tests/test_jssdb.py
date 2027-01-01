@@ -189,7 +189,7 @@ def test_closed_folders_cost_little_in_other_projects(tmp_path):
 REGELN = [("jssdb app ausfuehren .", "fragen"), ("jssdb app --neu ausfuehren .", "fragen"), ("jssdb.exe app ausfuehren verkauf", "fragen"),
           ("jssdb app pruefen . && jssdb app ausfuehren .", "fragen"), ('bash -c "jssdb app ausfuehren ."', "fragen"), ("echo $(jssdb app ausfuehren .)", "fragen"),
           ("python -c \"import subprocess as s; s.run(['jssdb', 'app', 'ausfuehren', '.'])\"", "fragen"), ("cargo run --bin jssdb -- app ausfuehren .", "fragen"),
-          ("jssdb app starten .", "fragen"), ("jssdb app ausliefern . https://s --nutzer a", "fragen"), ("jssdb app quelle . erp", "fragen"),
+          ("jssdb app starten .", None), ("jssdb app starten . --adresse 0.0.0.0", "fragen"), ("jssdb app ausliefern . https://s --nutzer a", "fragen"), ("jssdb app quelle . erp", "fragen"),
           ("jssdb app mcp . --rollen alles", "fragen"), ("jssdb sql \"SELECT 1\" --data D:/x", "fragen"),
           ("jssdb app nutzer . anna --rollen alles", "sperren"), ("jssdb app nutzer .", "sperren"), ("jssdb app quelle .", "sperren"),
           ("jssdb app quelle . erp postgresql://a@b/c", "sperren"), ("jssdb app ausfuehren . ; jssdb app nutzer . eva", "sperren"),
@@ -365,7 +365,7 @@ def test_real_rules_for_test_data_are_checked(root, pfad):
     assert any(f.path == rel and f.line == 2 for f in lint.check(root, {rel: ("hoechstens: 5\n", neu)}, lsp=False)[1])
 
 
-def test_start_the_user_asked_for_does_not_ask_again(root, tmp_path):
+def test_start_on_this_pc_does_not_ask(root, tmp_path):
     """Entscheidung Sebastian 1.1.2027. Alles außer dem einfachen Start auf diesem PC fragt weiter."""
     from kern.ohneauftrag import Auftrag
     s, gefragt = settings(tmp_path), []
@@ -380,7 +380,7 @@ def test_start_the_user_asked_for_does_not_ask_again(root, tmp_path):
         return bool(gefragt)
     start = "jssdb app starten . --port 4080"
     assert not fragt(start)
-    assert fragt(start, "Erstelle ein Dashboard") and fragt(start, offen=True) and fragt(start, nachricht=True)
+    assert not fragt(start, "Erstelle ein Dashboard")       # auch, wenn das Modell ihn von selbst macht
     for b in ("jssdb app starten . --adresse 0.0.0.0", "jssdb app starten . --data x", "jssdb app ausfuehren .", "jssdb app ausfuehren . && " + start,
               start + " && jssdb app ausfuehren ."):
         assert fragt(b), b

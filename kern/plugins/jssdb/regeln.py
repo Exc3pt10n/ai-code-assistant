@@ -38,7 +38,6 @@ def _angaben(text: str) -> tuple[list[str], set[str]]:
 def regel(teil: str, settings) -> tuple[str, str] | None:
     out = None
     for m in _AUFRUF.finditer(teil):
-        out = out and out[:2]                        # mehrere Aufrufe: kein einfacher Start mehr
         frei, schalter = _angaben(m[1])
         if not frei:
             continue
@@ -52,9 +51,9 @@ def regel(teil: str, settings) -> tuple[str, str] | None:
         if befehl == "ausfuehren":
             out = out or ("fragen", sprache.t("lädt Daten und ändert die gespeicherten Tabellen in JSSDB"))
         elif befehl == "starten":
-            start = ("fragen", sprache.t("startet die Seite von JSSDB, über die sich Daten laden und Planwerte ändern lassen"))
-            # Nur auf diesem PC und ohne weitere Angaben: Dann reicht es, wenn der Nutzer den Start im Auftrag verlangt hat
-            out = out or ((*start, "start") if len(rest) <= 1 and schalter <= {"--port"} else start)
+            # Nur auf diesem PC und ohne weitere Angaben ist es ein Befehl wie jeder andere (Wunsch von Sebastian, 1.1.2027)
+            if len(rest) > 1 or not schalter <= {"--port"}:
+                out = out or ("fragen", sprache.t("startet die Seite von JSSDB, über die sich Daten laden und Planwerte ändern lassen"))
         elif befehl == "ausliefern":
             out = out or ("fragen", sprache.t("bringt das Modell und Dateien mit Daten auf einen Server von JSSDB") if "--lieferung" in schalter else
                           sprache.t("bringt das Modell auf einen Server von JSSDB"))

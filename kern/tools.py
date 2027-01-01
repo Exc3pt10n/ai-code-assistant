@@ -3160,8 +3160,6 @@ class Toolbox:
         key = self._command_key(command)
         level, why = guard.check(command, self.project.root)
         regel = plugins.befehlsregel(command, self.settings) if level != "block" else None
-        if regel and regel[2:] and level != "ask" and self._start_frei():
-            regel = None                         # der Nutzer hat den Start gerade selbst verlangt
         if regel:
             level, why = "block" if regel[0] == "sperren" else "ask", regel[1]
         if level == "block":
@@ -3225,11 +3223,6 @@ class Toolbox:
                           "It is never executed. Do not work around it, neither with a script nor with another spelling. If you meant something "
                           "else, name the files or folders you need. Otherwise tell the user what to do there.",
                           sprache.t("gesperrt: Der Ordner „{0}“ ist für das Modell tabu", name), ok=False) if name else None
-
-    def _start_frei(self) -> bool:
-        """„Alles ohne Nachfrage“ und der Nutzer hat in diesem Auftrag selbst verlangt, die Anwendung zu starten."""
-        return self._modus() == "alles" and not self.settings.get("unattended") and not self.selbst \
-            and self.auftrag is not None and self.auftrag.start_verlangt()
 
     def _hochladen_frei(self, command: str) -> bool:
         """„Alles ohne Nachfrage“ und der Nutzer hat das Hochladen verlangt: ein einfaches git push nach origin fragt nicht.

@@ -8,6 +8,9 @@ Newest version first. The “What's new” window in the app shows the sections 
 - **Open and end the JSSDB dashboard:** in JSSDB projects, the button “Open dashboard” is next to the project on the right under “Environment”. If JSSDB is not running yet, AICA starts it first. The button beside it ends JSSDB again.
 - **Open running web pages:** if a program under “Background” names an address on your PC, one click there opens it in the browser.
 
+**Fixed**
+- **No question before JSSDB starts:** with “Everything without asking”, the model now always starts JSSDB on your PC without a question, even if you did not ask for the start yourself. AICA still asks before loading data.
+
 ## 0.60.8 – January 1, 2027
 
 **Fixed**
