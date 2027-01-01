@@ -1329,6 +1329,8 @@ button.env-klick:focus-visible { outline: 2px solid var(--accent); outline-offse
 .env-task > .ic { color: var(--muted); }
 .env-tt { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .env-task small { color: var(--muted); }
+.env-app { margin: 8px 0 10px; }
+.env-app .card-actions { margin-top: 4px; }
 @media (prefers-reduced-motion: reduce) { .env-chev { transition: none; } }
 
 /* Umgebung zweispaltig, wenn neben dem Chat genug Platz ist (Klasse setzt envLayout) */

@@ -96,6 +96,12 @@ def nur_eigene_pruefung(root, rel: str, weg=frozenset()) -> bool:
     return any(p.nur_eigene_pruefung(Path(root), rel.replace("\\", "/")) for p in angeschaltet(weg))
 
 
+def anwendungen(root, settings) -> list:
+    """Anwendungen zum offenen Projekt, die der Nutzer per Schaltfläche öffnet; die Kennung ist über alle Plugins eindeutig."""
+    from dataclasses import replace
+    return [replace(a, id=f"{p.id}:{a.id}") for p in aktive(root, settings, "anwendungen") for a in p.anwendungen(Path(root))]
+
+
 # ---------------------------------------------------------------- Befehle mit „/“
 def befehle(root, settings) -> list[dict]:
     """Für die Vorschlagsliste, wie befehle.all_commands."""

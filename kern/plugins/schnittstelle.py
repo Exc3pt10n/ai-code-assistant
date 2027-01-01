@@ -94,6 +94,17 @@ class Baustein:
 
 
 @dataclass(frozen=True)
+class Anwendung:
+    """Programm zum Projekt mit einer eigenen Seite. Rechts unter „Umgebung“ öffnet der Nutzer sie per Schaltfläche und beendet sie wieder."""
+    id: str                                 # eindeutig im Projekt
+    name: str                               # Eigenname, wird nicht übersetzt
+    knopf: str                              # übersetzte Aufschrift, z. B. „Dashboard öffnen“
+    befehl: Callable                        # () → Programm mit vollem Pfad und Angaben, oder Abbruch mit Grund. Es gibt seine Adresse auf diesem PC aus
+    gehoert: Callable[[str], bool]          # Ist ein laufender Befehl diese Anwendung? Das Modell kann sie auch gestartet haben
+    fehler: Callable[[str], str] = str.strip    # Ausgabe eines gescheiterten Starts → verständlicher Grund
+
+
+@dataclass(frozen=True)
 class Lage:
     """Woran ein Plugin seine Texte für das Modell ausrichtet."""
     root: Path
@@ -194,6 +205,10 @@ class Plugin:
 
     def angebot(self, root: Path, settings) -> list[dict]:
         """Beschreibungen (`funktion`) der Werkzeuge, die gerade gehen."""
+        return []
+
+    def anwendungen(self, root: Path) -> list[Anwendung]:
+        """Anwendungen, die der Nutzer zu diesem Projekt öffnen kann. Läuft oft, muss also schnell sein."""
         return []
 
     def anweisung(self, lage: Lage) -> str:

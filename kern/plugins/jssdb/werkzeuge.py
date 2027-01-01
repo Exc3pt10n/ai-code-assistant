@@ -8,12 +8,11 @@ from pathlib import Path
 
 from ... import sprache
 from ..schnittstelle import App, ergebnis, funktion
-from . import modellordner
+from . import modellordner, seite
 
 VORSCHLAG, VORSCHAU, LAUF, BERICHT = "jssdb_propose", "jssdb_preview", "jssdb_run", "jssdb_report"
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,99}")
 _UNERLAUBT = re.compile(r"[\"'`$%!^&|<>\r\n\0]")
-_OFFEN = "database is open elsewhere"
 
 _PROJEKT = {"project": {"type": "string", "description": "Folder of the JSSDB project, only needed if there is more than one"}}
 _BEREICH = {"area": {"type": "string", "description": "Optional name of an area in bereiche/, to work only on that part"}}
@@ -88,8 +87,8 @@ def _ende(r, aus: str, abgelehnt: bool, gut: str, kurz: str):
     if abgelehnt:
         return ergebnis("The user did not allow it. Nothing was changed. Do not run it another way; ask what they want instead.", sprache.t("abgelehnt"), ok=False)
     if not r.ok:
-        hinweis = ("\nThe page of JSSDB is running and keeps the database to itself. Tell the user: load with 'Modell und Daten laden' on that page, or stop it."
-                   if _OFFEN in aus else "\nIf messages name a file and a line, fix them there. Never delete the database to get rid of an error.")
+        hinweis = ("\nThe page of JSSDB is running and keeps the database to itself. Tell the user: load with 'Modell und Daten laden' on that page, or end JSSDB with 'Beenden' in the sidebar on the right."
+                   if seite.OFFEN in aus else "\nIf messages name a file and a line, fix them there. Never delete the database to get rid of an error.")
         return ergebnis(r.text + hinweis, r.summary, ok=False, detail=r.detail)
     return ergebnis(f"{r.text}\n{gut}", kurz, detail=r.detail)
 

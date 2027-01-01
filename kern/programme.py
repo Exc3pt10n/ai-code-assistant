@@ -41,6 +41,17 @@ CRASH_START = re.compile(
 JS_ERROR = re.compile(r"^\S*(Error|Exception)\b")
 JS_AT = re.compile(r"^\s+at .+[:(]\d+")
 
+# Adresse, unter der ein Programm seine Seite anbietet („Läuft auf http://127.0.0.1:4080“), nur auf diesem PC
+_ADRESSE = re.compile(r"\bhttps?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::\d{1,5})?(?![\w@:-]|\.\w)(?:/[^\s\"'<>()\[\]]*)?", re.I)
+_FARBE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def adresse(zeile: str) -> str:
+    """Erste Adresse auf diesem PC in einer Ausgabezeile, so wie der Browser sie öffnen kann."""
+    m = _ADRESSE.search(_FARBE.sub("", zeile))
+    return re.sub(r"//(?:0\.0\.0\.0|\[::\])", "//127.0.0.1", m[0]).rstrip(".,;") if m else ""
+
+
 _ALL: "weakref.WeakSet[ProgramManager]" = weakref.WeakSet()
 
 
@@ -61,7 +72,8 @@ def _manager() -> list["ProgramManager"]:
 
 def laufende() -> list[dict]:
     """Alle laufenden Programme der App, auch aus anderen Unterhaltungen und Projekten."""
-    return [{**p.info(), "projekt": p.projekt} for m in _manager() if m.bleibt for p in sorted(m.running(), key=lambda p: p.id)]
+    return [{**p.info(), "projekt": p.projekt} for m in _manager()
+            for p in sorted(m.running(), key=lambda p: p.id) if m.bleibt or not p.neu]
 
 
 def beenden(key: str) -> bool:
@@ -71,6 +83,10 @@ def beenden(key: str) -> bool:
             if p.key == key:
                 return m.stop(p.id, "user") is not None
     return False
+
+
+def adresse_von(key: str) -> str:
+    return next((p.adresse for m in _manager() for p in m.running() if p.key == key), "")
 
 
 def helfer_beenden() -> threading.Thread:
@@ -180,6 +196,8 @@ class Program:
         self.neu = True                        # im laufenden Auftrag gestartet
         self.geschuetzt = False                # läuft mit Schreibschutz, der nur während des Auftrags gilt
         self.projekt = ""
+        self.nutzer = False                    # vom Nutzer per Schaltfläche gestartet, gehört zu keinem Auftrag
+        self.adresse = ""                      # Seite des Programms, sobald es sie nennt
         self.command = command
         self.proc = proc
         self.started = time.time()
@@ -215,6 +233,7 @@ class Program:
             elif JS_AT.match(line) and JS_ERROR.match(self.prev) and self.crash_seq < self.seq - 1:
                 self.crash_seq = self.seq - 1          # JavaScript: „TypeError: …“ gefolgt von „    at …“
             self.prev = line
+            self.adresse = self.adresse or adresse(line)
 
     def since(self, seq: int) -> list[tuple[int, str]]:
         with self.lock:
@@ -250,7 +269,7 @@ class Program:
     def info(self) -> dict:
         code = self.code
         return {"id": self.id, "key": self.key, "turn": self.turn, "command": self.command, "running": code is None, "code": code,
-                "stopped_by": self.stopped_by, "crashed": self.crashed()}
+                "stopped_by": self.stopped_by, "crashed": self.crashed(), "adresse": self.adresse}
 
 
 class ProgramManager:
@@ -308,7 +327,7 @@ class ProgramManager:
         except (TypeError, ValueError):
             return None
 
-    def start(self, command: str, argv: list[str] | None, cwd, env: dict, schutz=None) -> Program:
+    def start(self, command: str, argv: list[str] | None, cwd, env: dict, schutz=None, nutzer: bool = False) -> Program:
         with self.lock:
             if len(self.running()) >= MAX_PROGRAMS:
                 raise ValueError(f"already {MAX_PROGRAMS} programs running – stop one with stop_program first: "
@@ -328,11 +347,14 @@ class ProgramManager:
                                         stderr=subprocess.STDOUT, stdin=subprocess.PIPE, env=env, **kw)
             prog = Program(self.next_id, command, proc)
             prog.turn, prog.geschuetzt, prog.projekt = self.turn, bool(schutz), os.path.basename(str(cwd))
+            if nutzer:
+                prog.turn, prog.neu, prog.nutzer = "", False, True
             self.next_id += 1
             self.programs[prog.id] = prog
         threading.Thread(target=self._reader, args=(prog,), daemon=True).start()
         threading.Thread(target=self._watch, args=(prog,), daemon=True).start()
-        self._emit({"type": "program", **prog.info(), "output": ""})
+        if not nutzer:
+            self._emit({"type": "program", **prog.info(), "output": ""})
         self._liste()
         return prog
 
@@ -346,8 +368,11 @@ class ProgramManager:
                     break
                 partial += chunk
                 *lines, partial = partial.split(b"\n")
+                ohne = not prog.adresse
                 for ln in lines:
                     prog._add(self.verbergen(entziffern(ln.rstrip(b"\r"))))
+                if ohne and prog.adresse:
+                    self._liste()
                 if len(partial) > MAX_LINE * 4:          # Fortschrittsbalken ohne Zeilenende
                     prog._add(self.verbergen(entziffern(partial)))
                     partial = b""
@@ -363,7 +388,7 @@ class ProgramManager:
         while True:
             finished = prog.done.wait(UI_INTERVAL)
             new = prog.since(last)
-            if new:
+            if new and not prog.nutzer:
                 last = new[-1][0]
                 self._emit({"type": "program_output", "id": prog.id, "turn": prog.turn, "text": "\n".join(t for _, t in new)})
             if finished:
@@ -372,7 +397,8 @@ class ProgramManager:
             prog.proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             pass
-        self._emit({"type": "program", **prog.info()})
+        if not prog.nutzer:
+            self._emit({"type": "program", **prog.info()})
         self._liste()
 
     def wait_output(self, prog: Program, since: int, seconds: float):
@@ -438,7 +464,7 @@ class ProgramManager:
         """Absturz-Hinweise für das Modell, die es noch nicht gesehen hat (je Absturz einmal)."""
         out = []
         for prog in self.programs.values():
-            if prog.stopped_by:
+            if prog.stopped_by or prog.nutzer:
                 continue
             code = prog.code
             new_crash = prog.crash_seq > prog.alerted_seq

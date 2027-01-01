@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from ... import programmpfad, sprache
 from ..schnittstelle import Lage, Plugin, Werkzeug
-from . import modellordner, regeln, werkzeuge
+from . import modellordner, regeln, seite, werkzeuge
 
 ANWEISUNG = ("\nThis folder contains a JSSDB project{wo}: a data model of YAML and SQL files. The format is documented only in the skill jssdb-modell: "
              "load it before you write model files and use no key that is not in it or in the files it names. Planning, roles and servers have a skill of "
@@ -47,13 +47,17 @@ class Jssdb(Plugin):
         return [sprache.t("Zugangsdaten und Datenbank (Ordner zugang und datenbank) vom Modell fernhalten, auch wenn dieses Plugin ausgeschaltet ist"),
                 sprache.t("Nach jeder Änderung das ganze Modell mit JSSDB prüfen und neue Fehler mit Datei und Zeile melden"),
                 sprache.t("Aus einer CSV-, Excel- oder Parquet-Datei ein Modell vorschlagen und offene Fragen an dich weitergeben"),
-                sprache.t("Vorschau zeigen, Daten laden und Berichte ansehen; vor dem Laden fragt AICA jedes Mal")]
+                sprache.t("Vorschau zeigen, Daten laden und Berichte ansehen; vor dem Laden fragt AICA jedes Mal"),
+                sprache.t("Das Dashboard rechts unter „Umgebung“ öffnen und JSSDB dort wieder beenden")]
 
     def passt(self, root) -> bool:
         return bool(modellordner.projekte(root))
 
     def sperrt(self, ordner) -> bool:
         return modellordner.ist_geschuetzt(ordner)
+
+    def anwendungen(self, root):
+        return seite.anwendungen(root)
 
     def befehlsregel(self, teil: str, settings):
         return regeln.regel(teil, settings)

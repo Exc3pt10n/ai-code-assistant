@@ -106,6 +106,7 @@ Alles, was eine Zustimmung braucht, geht über die `App`. Sie fragt den Nutzer. 
 | `sperre_nur_zeilen` | Dateinamen in gesperrten Ordnern, deren einzelne Werte auch sonst vorkommen, etwa ein Protokoll mit Namen. In Ausgaben verdeckt der Kern daraus nur ganze Zeilen. |
 | `befehlsregel` | Befehle eines Programms, die immer eine Rückfrage brauchen (`fragen`) oder nie laufen (`sperren`) |
 | `nur_eigene_pruefung` | Dateien, die nur das Programm des Plugins versteht. Selbsttest und SQL-Prüfungen der App entfallen dafür. |
+| `anwendungen` | Je `Anwendung` eine Schaltfläche rechts unter „Umgebung“, die die Seite eines Programms öffnet, es dafür startet und wieder beendet. Der Kern startet es als Programm im Hintergrund. |
 | `vor_pull_request` | Vor dem Öffnen melden, was die Prüfungen auf GitHub bemängeln würden |
 | `nach_hochladen` | Ein eigenes Werkzeug nach `git push` oder einem neuen Pull-Request starten |
 

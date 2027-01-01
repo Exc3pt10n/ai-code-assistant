@@ -2534,5 +2534,14 @@
  "Name ist nicht erlaubt": "Name is not allowed",
  "Projekt nicht eindeutig": "More than one project",
  "Läuft weiter: {0}. Beenden kannst du es rechts unter „Umgebung“. Mit der App endet es auch.": "Still running: {0}. You can end it on the right under “Environment”. It also ends with the app.",
- "schon geladen": "already loaded"
+ "schon geladen": "already loaded",
+ "Diese Anwendung gibt es im offenen Projekt nicht mehr.": "This application no longer exists in the open project.",
+ "{0} läuft, hat aber noch keine Adresse genannt. Versuch es gleich noch einmal.": "{0} is running but has not named its address yet. Try again in a moment.",
+ "Es laufen schon {0} Programme. Beende erst eines unter „Hintergrund“.": "{0} programs are already running. End one under “Background” first.",
+ "{0} ließ sich nicht starten: {1}": "{0} could not be started: {1}",
+ "Exit {0}": "exit {0}",
+ "Die Datenbank ist schon woanders geöffnet. Läuft JSSDB noch in einem anderen Fenster, oder lädt es gerade Daten?": "The database is already open elsewhere. Is JSSDB still running in another window, or is it loading data right now?",
+ "Dashboard öffnen": "Open dashboard",
+ "Das Programm jssdb wurde nicht gefunden. Ist es installiert und im Suchpfad?": "The program jssdb was not found. Is it installed and in the search path?",
+ "Das Dashboard rechts unter „Umgebung“ öffnen und JSSDB dort wieder beenden": "Open the dashboard on the right under “Environment” and end JSSDB there"
 }

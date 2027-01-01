@@ -108,6 +108,7 @@ Everything that needs consent goes through the `App`, which asks the user. Never
 | `sperre_nur_zeilen` | File names in closed folders whose single values also occur elsewhere, such as a log with names. The core hides only whole lines of them in output. |
 | `befehlsregel` | Commands of a program that always need a question (`fragen`) or never run (`sperren`) |
 | `nur_eigene_pruefung` | Files that only the plugin's program understands. The app skips its self-test and SQL checks for them. |
+| `anwendungen` | One button per `Anwendung` on the right under “Environment”. It opens the page of a program, starts the program for that and ends it again. The core runs it as a background program. |
 | `vor_pull_request` | Report what the checks on GitHub would reject before the pull request opens |
 | `nach_hochladen` | Start one of your tools after `git push` or a new pull request |
 
