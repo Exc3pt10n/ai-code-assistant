@@ -196,6 +196,10 @@ REGELN = [("jssdb app ausfuehren .", "fragen"), ("jssdb app --neu ausfuehren .",
           ("jssdb app pruefen .", None), ("jssdb app vorschau .", None), ("jssdb app vorschlag . a.csv", None), ("jssdb app bericht . a", None), ("jssdb app mcp .", None),
           ("jssdb app nachricht . it", "sperren"), ("jssdb app anmeldung . --einrichten", "sperren"), ("jssdb app protokoll .", "sperren"),
           ("jssdb app einrichten .", "fragen"), ("jssdb app vorschlag . a.b --quelle erp", "fragen"), ("jssdb app ausfuehren . --bereich nutzer", "fragen"),
+          ("jssdb app testdaten . https://s --nutzer a", "fragen"), ("jssdb app testdaten . https://s --nutzer a --ja 4f", "fragen"),
+          ("jssdb app testdaten . --loeschen", "fragen"), ("jssdb app testdaten .", None), ("jssdb app --nutzer a hochladen https://s t x.csv", "fragen"),
+          ("jssdb app hochladen https://s t x.csv --nutzer a --ja 8c", "fragen"), ("JSSDB_PASSWORT=x jssdb app hochladen https://s t x.csv", "fragen"),
+          ("jssdb app ausliefern . https://s --nutzer a --lieferung daten/x.csv", "fragen"), ("jssdb app gibtesnochnicht .", "fragen"), ("jssdb app --help", None),
           ("jssdb app suche . Umsatz", None), ("jssdb app katalog .", None), ("jssdb app verwendung . absatz", None), ("jssdb app laeufe . absatz_roh", None)]
 
 
@@ -251,7 +255,7 @@ def test_log_and_model_copy_hide_only_whole_lines(root):
         "read_file", {"path": "zugang/protokoll.jsonl"}).ok
 
 
-@pytest.mark.parametrize("datei", ["nachrichten.yaml", "anmeldung-geheimnis.yaml", "personen.yaml"])
+@pytest.mark.parametrize("datei", ["nachrichten.yaml", "anmeldung-geheimnis.yaml", "personen.yaml", "testdaten.schluessel"])
 def test_new_files_with_logins_close_the_folder_alone(tmp_path, datei):
     assert sperre.gesperrt(_schreiben(tmp_path / "p", {f"zugang/{datei}": "x: 1\n"}), f"zugang/{datei}")
 
@@ -344,3 +348,18 @@ def test_real_areas_overviews_and_key_date(root, tmp_path, pfad):
     assert tb.run("jssdb_preview", {"area": "logistik"}).ok and tb.run("jssdb_run", {}).ok
     r = tb.run("jssdb_report", {"report": "absatz_bericht", "key_date": "2027-01-31"})
     assert "--stichtag" in r.text and "unbekannte Angabe" not in r.text, r.text
+
+
+def test_every_command_of_the_real_program_is_known(tmp_path):
+    """Die Liste der Befehle von JSSDB, Stand 4033bc7: Keiner gilt als unbekannt."""
+    for b in ("vorschlag", "quelle", "nachricht", "anleitung", "mcp", "pruefen", "katalog", "suche", "verwendung", "vorschau", "ausfuehren", "laeufe", "bericht",
+              "starten", "sichern", "wiederherstellen", "einrichten", "nutzer", "anmeldung", "protokoll", "hochladen", "testdaten", "ausliefern"):
+        r = plugins.befehlsregel(f"jssdb app {b} . x", settings(tmp_path))
+        assert r is None or "nicht kennt" not in r[1] and "does not know" not in r[1], b
+
+
+@echt
+def test_real_rules_for_test_data_are_checked(root, pfad):
+    rel, neu = "testdaten.yaml", "hoechstens: 5\nfelder: {gibtsnicht: offen}\n"
+    _schreiben(root, {rel: neu})
+    assert any(f.path == rel and f.line == 2 for f in lint.check(root, {rel: ("hoechstens: 5\n", neu)}, lsp=False)[1])

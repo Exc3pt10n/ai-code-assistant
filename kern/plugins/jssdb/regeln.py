@@ -7,9 +7,11 @@ from ... import geheimdateien, sprache
 
 _AUFRUF = re.compile(r"\bjssdb(?:\.exe)?[\"']?[\s\"',]+(?:--\s+)?([^;&|\n]*)", re.I)
 _MIT_WERT = {"--data", "--name", "--blatt", "--quelle", "--port", "--rollen", "--nutzer", "--ca", "--ja", "--sicherungen", "--adresse",
-             "--zertifikat", "--schluessel", "--an", "--von", "--bereich", "--tabelle", "--stichtag"}
+             "--zertifikat", "--schluessel", "--an", "--von", "--bereich", "--tabelle", "--stichtag", "--lieferung"}
 # Diese Befehle richten Zugänge ein oder zeigen, was im Ordner zugang steht
 _ZUGANG = {"nutzer", "nachricht", "anmeldung", "protokoll"}
+# Ändern keine Daten und zeigen keine Zugänge. Alles andere fragt, auch Befehle, die es erst in einer neueren Fassung gibt
+_HARMLOS = {"", "pruefen", "katalog", "suche", "verwendung", "vorschlag", "vorschau", "anleitung", "laeufe", "bericht", "mcp", "testdaten"}
 
 
 def nach_aussen(settings) -> bool:
@@ -51,7 +53,14 @@ def regel(teil: str, settings) -> tuple[str, str] | None:
         elif befehl == "starten":
             out = out or ("fragen", sprache.t("startet die Seite von JSSDB, über die sich Daten laden und Planwerte ändern lassen"))
         elif befehl == "ausliefern":
-            out = out or ("fragen", sprache.t("bringt das Modell auf einen Server von JSSDB"))
+            out = out or ("fragen", sprache.t("bringt das Modell und Dateien mit Daten auf einen Server von JSSDB") if "--lieferung" in schalter else
+                          sprache.t("bringt das Modell auf einen Server von JSSDB"))
+        elif befehl == "hochladen":
+            out = out or ("fragen", sprache.t("schickt eine Datei mit Daten an einen Server von JSSDB und kann dort Daten ändern"))
+        elif befehl == "testdaten" and "--loeschen" in schalter:
+            out = out or ("fragen", sprache.t("löscht die Testdaten in diesem JSSDB-Projekt"))
+        elif befehl == "testdaten" and (len(rest) > 1 or "--ja" in schalter):
+            out = out or ("fragen", sprache.t("holt Testdaten von einem Server von JSSDB und kann damit Daten in diesem Projekt ersetzen"))
         elif befehl in ("sichern", "wiederherstellen"):
             out = out or ("fragen", sprache.t("kopiert die ganze Datenbank mit allen Zugängen"))
         elif befehl == "einrichten":
@@ -61,4 +70,6 @@ def regel(teil: str, settings) -> tuple[str, str] | None:
         elif befehl == "mcp" and "--rollen" in schalter or (befehl == "bericht" or befehl == "laeufe" and len(rest) > 1) and nach_aussen(settings):
             out = out or ("fragen", sprache.t("zeigt dem Modell echte Daten, und es läuft nicht auf deinem PC") if nach_aussen(settings) else
                           sprache.t("zeigt dem Modell echte Daten"))
+        elif befehl not in _HARMLOS:
+            out = out or ("fragen", sprache.t("ist ein Befehl von JSSDB, den AICA nicht kennt"))
     return out
