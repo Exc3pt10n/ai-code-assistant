@@ -5,7 +5,9 @@ Das Modell startet ein Programm mit start_program, liest die Ausgabe mit read_ou
 stop_program. Die Ausgabe (stdout + stderr) landet in einem begrenzten Ringpuffer. Stürzt ein Programm ab
 (Exit-Code ≠ 0 oder Traceback in der Ausgabe), bekommt das Modell beim nächsten Schritt einen Hinweis.
 
-Höchstens MAX_PROGRAMS gleichzeitig. Am Auftragsende, beim Abbrechen und beim Beenden der App wird alles beendet
+Höchstens MAX_PROGRAMS gleichzeitig. Im App-Fenster läuft ein Programm nach dem Auftrag weiter, bis der Nutzer oder das Modell
+es beendet (gesehen 01.01.2027: „Läuft auf http://127.0.0.1:4080“ stand in der Antwort, der Server war da schon weg). Nach
+einem Abbruch oder Fehler, in der Warteschlange und mit Schreibschutz endet es mit dem Auftrag, beim Beenden der App immer
 (der ganze Prozessbaum: unter Windows taskkill /T, sonst die Prozessgruppe).
 """
 from __future__ import annotations
@@ -16,6 +18,7 @@ import signal
 import subprocess
 import threading
 import time
+import uuid
 import weakref
 from collections import deque
 from typing import Callable
@@ -50,6 +53,24 @@ def stop_everything():
             pass
     from . import linux                    # lädt selbst dieses Modul
     linux.alle_weg()                       # atexit reicht nicht: Die App endet mit os._exit, der Container lief dann bis zu 15 Minuten weiter
+
+
+def _manager() -> list["ProgramManager"]:
+    return [m for m in list(_ALL) if isinstance(m, ProgramManager)]        # Browserfenster melden sich dort auch an
+
+
+def laufende() -> list[dict]:
+    """Alle laufenden Programme der App, auch aus anderen Unterhaltungen und Projekten."""
+    return [{**p.info(), "projekt": p.projekt} for m in _manager() if m.bleibt for p in sorted(m.running(), key=lambda p: p.id)]
+
+
+def beenden(key: str) -> bool:
+    """„Beenden“ in der Oberfläche: Das Programm kann zu einer anderen Unterhaltung gehören."""
+    for m in _manager():
+        for p in list(m.programs.values()):
+            if p.key == key:
+                return m.stop(p.id, "user") is not None
+    return False
 
 
 def helfer_beenden() -> threading.Thread:
@@ -154,6 +175,11 @@ def kill_tree(proc: subprocess.Popen):
 class Program:
     def __init__(self, pid: int, command: str, proc: subprocess.Popen):
         self.id = pid
+        self.key = uuid.uuid4().hex[:12]       # eindeutig in der ganzen App, die Nummer gilt nur im Projekt
+        self.turn = ""                         # Auftrag, der es gestartet hat
+        self.neu = True                        # im laufenden Auftrag gestartet
+        self.geschuetzt = False                # läuft mit Schreibschutz, der nur während des Auftrags gilt
+        self.projekt = ""
         self.command = command
         self.proc = proc
         self.started = time.time()
@@ -223,12 +249,12 @@ class Program:
 
     def info(self) -> dict:
         code = self.code
-        return {"id": self.id, "command": self.command, "running": code is None, "code": code,
+        return {"id": self.id, "key": self.key, "turn": self.turn, "command": self.command, "running": code is None, "code": code,
                 "stopped_by": self.stopped_by, "crashed": self.crashed()}
 
 
 class ProgramManager:
-    """Laufende Programme eines Agenten (eines Chats)."""
+    """Laufende Programme eines Agenten. Im App-Fenster teilen sich alle Unterhaltungen eines Projekts einen."""
 
     def __init__(self, on_event: Callable[[dict], None] | None = None):
         self.programs: dict[int, Program] = {}
@@ -236,6 +262,9 @@ class ProgramManager:
         self.on_event = on_event or (lambda ev: None)
         self.verbergen = lambda text: text        # Zugangsschlüssel in der Ausgabe unkenntlich machen
         self.lock = threading.Lock()
+        self.turn = ""                            # laufender Auftrag
+        self.bleibt = False                       # Programme laufen nach dem Auftrag weiter (nur im App-Fenster)
+        self.on_liste: Callable[[], None] = lambda: None     # ein Programm kam dazu oder endete
         _ALL.add(self)
 
     def _emit(self, ev: dict):
@@ -243,6 +272,32 @@ class ProgramManager:
             self.on_event(ev)
         except Exception:  # noqa: BLE001 – Oberfläche darf das Programm nicht stören
             pass
+
+    def _liste(self):
+        try:
+            self.on_liste()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def beginnen(self, turn: str):
+        """Neuer Auftrag: Was noch läuft, stammt aus früheren."""
+        self.turn = turn
+        for p in self.programs.values():
+            p.neu = False
+
+    def neue(self) -> list[Program]:
+        """Programme des laufenden Auftrags, auch schon beendete."""
+        return [p for p in self.programs.values() if p.neu]
+
+    def auftrag_ende(self, behalten: bool) -> list[Program]:
+        """Beendete vergessen. Neue laufen nur mit behalten weiter, ältere immer → die neuen, die weiterlaufen."""
+        for pid, p in list(self.programs.items()):
+            if not p.running or (p.neu and (not behalten or p.geschuetzt)):
+                self.stop(pid, "app")
+                self.programs.pop(pid, None)
+        if not self.programs:
+            self.next_id = 1
+        return self.neue()
 
     def running(self) -> list[Program]:
         return [p for p in self.programs.values() if p.running]
@@ -256,7 +311,8 @@ class ProgramManager:
     def start(self, command: str, argv: list[str] | None, cwd, env: dict, schutz=None) -> Program:
         with self.lock:
             if len(self.running()) >= MAX_PROGRAMS:
-                raise ValueError(f"already {MAX_PROGRAMS} programs running – stop one with stop_program first")
+                raise ValueError(f"already {MAX_PROGRAMS} programs running – stop one with stop_program first: "
+                                 + ", ".join(f"{p.id} ({p.command})" for p in self.running()))
             kw = {}
             if os.name == "nt":
                 kw["creationflags"] = NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
@@ -271,11 +327,13 @@ class ProgramManager:
                 proc = subprocess.Popen(argv or command, shell=argv is None, cwd=str(cwd), stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, stdin=subprocess.PIPE, env=env, **kw)
             prog = Program(self.next_id, command, proc)
+            prog.turn, prog.geschuetzt, prog.projekt = self.turn, bool(schutz), os.path.basename(str(cwd))
             self.next_id += 1
             self.programs[prog.id] = prog
         threading.Thread(target=self._reader, args=(prog,), daemon=True).start()
         threading.Thread(target=self._watch, args=(prog,), daemon=True).start()
         self._emit({"type": "program", **prog.info(), "output": ""})
+        self._liste()
         return prog
 
     def _reader(self, prog: Program):
@@ -307,7 +365,7 @@ class ProgramManager:
             new = prog.since(last)
             if new:
                 last = new[-1][0]
-                self._emit({"type": "program_output", "id": prog.id, "text": "\n".join(t for _, t in new)})
+                self._emit({"type": "program_output", "id": prog.id, "turn": prog.turn, "text": "\n".join(t for _, t in new)})
             if finished:
                 break
         try:
@@ -315,6 +373,7 @@ class ProgramManager:
         except subprocess.TimeoutExpired:
             pass
         self._emit({"type": "program", **prog.info()})
+        self._liste()
 
     def wait_output(self, prog: Program, since: int, seconds: float):
         """Kurz warten, bis neue Ausgabe da ist oder das Programm endet."""
@@ -362,15 +421,15 @@ class ProgramManager:
         prog.done.wait(3)
         return prog
 
-    def stop_all(self, by: str = "app"):
-        for prog in list(self.programs.values()):
+    def stop_all(self, by: str = "app", nur_neue: bool = False):
+        for prog in self.neue() if nur_neue else list(self.programs.values()):
             if prog.running:
                 self.stop(prog.id, by)
             else:
                 kill_tree(prog.proc)
 
     def clear(self):
-        """Nach dem Auftrag: alles beenden und vergessen (Nummern beginnen im nächsten Auftrag wieder bei 1)."""
+        """Alles beenden und vergessen (Nummern beginnen wieder bei 1)."""
         self.stop_all()
         self.programs.clear()
         self.next_id = 1

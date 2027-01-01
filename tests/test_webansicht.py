@@ -216,6 +216,20 @@ def test_screenshots_do_not_push_out_user_image(tmp_path):
     assert not ag._with_images(msgs)[2].get("images")
 
 
+def test_older_screenshots_stay_with_enough_memory(tmp_path):
+    """Fällt ein Foto mitten im Verlauf weg, liest das Modell ihn neu: erst beim fünften, dann vier auf einmal."""
+    p = _mkproj(tmp_path / "p", {"index.html": "<p>x"})
+    bild = attachments.save("a.png", _png())["id"]
+    shot = {"role": "user", "content": "[x]", "_images": [bild], "_shot": True}
+
+    def da(n, ctx):
+        ag = Agent(p, SeeingBackend([]), settings(tmp_path, num_ctx=ctx), lambda e: None)
+        return [bool(m.get("images")) for m in ag._with_images([dict(shot) for _ in range(n)])]
+    assert da(1, 131072) == [True] and da(4, 131072) == [True] * 4
+    assert da(5, 131072) == [False] * 4 + [True] and da(6, 131072) == [False] * 4 + [True] * 2
+    assert da(3, 32768) == [False, False, True]
+
+
 def test_report_and_summary():
     r = _result(console=[f"Fehler {i}" for i in range(16)], failed=["a.js – HTTP 404"], status=500, loaded=False)
     text = webansicht.report(r, True)

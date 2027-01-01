@@ -1,5 +1,6 @@
 """A2: Programme im Hintergrund starten und beobachten (start_program, read_output, send_input, stop_program)."""
 import json
+import os
 import socket
 import sys
 import time
@@ -245,3 +246,101 @@ def test_beenden_ueber_server(tmp_path):
     finally:
         httpd.shutdown()
         programme.stop_everything()
+
+
+# ---------------------------------------------------------------- Programme laufen nach dem Auftrag weiter (Bericht 01.01.2027)
+WARTE = {"warte.py": "import time\nprint('bereit', flush=True)\ntime.sleep(120)\n"}
+
+
+def _fenster(tmp_path, script, text="Starte warte.py."):
+    """Agent wie im App-Fenster; die nächsten Aufträge laufen mit demselben Agenten."""
+    from kern.agent import Agent
+    from test_verstehen import _settings
+    p = _mkproj(tmp_path / "p", WARTE)
+    events = []
+    ag = Agent(p, FakeBackend(script), _settings(tmp_path), events.append)
+    ag.programme_behalten = True
+    ag.run_turn(text)
+    return ag, events
+
+
+def test_program_keeps_running_after_the_task(tmp_path):
+    ag, events = _fenster(tmp_path, [("start_program", {"command": "python3 warte.py"}), "Läuft."])
+    try:
+        prog = ag.toolbox.programs.get(1)
+        assert prog.running and programme.laufende()[0]["key"] == prog.key
+        antwort = [m["content"] for m in ag.history if m["role"] == "tool"][0]
+        assert "also after this task" in antwort
+        assert any(e["type"] == "notice" and "Läuft weiter" in e["text"] and "warte.py" in e["text"] for e in events)
+        # Der nächste Auftrag kennt es, „Stopp“ und ein Fehler darin lassen es in Ruhe, das Modell kann es beenden
+        ag.backend.script[:] = [("start_program", {"command": "python3 warte.py"}), RuntimeError("weg")]
+        ag.run_turn("Noch eins.")
+        assert "1 (python3 warte.py)" in [m["content"] for m in ag.history if m["role"] == "user"][-1]
+        assert prog.running and list(ag.toolbox.programs.programs) == [1]
+        ag.stop()
+        assert prog.running
+        ag.backend.script[:] = [("stop_program", {"id": 1}), "Beendet."]
+        ag.run_turn("Beende das Programm.")
+        assert not prog.running and ag.toolbox.programs.programs == {} and programme.laufende() == []
+    finally:
+        ag.toolbox.programs.clear()
+
+
+def test_other_chats_know_the_program(tmp_path):
+    """Neuer Chat im selben Projekt: gleiche Programme, aber kein Eintrag im fremden Chat. Beenden geht auch von dort."""
+    from kern.server import App
+    from test_verstehen import _settings
+    p = _mkproj(tmp_path / "p", WARTE)
+    app = App(_settings(tmp_path))
+    app.project = p
+    try:
+        erster = app._make_agent(p)
+        erster.toolbox.programs.beginnen("t1")
+        erster.toolbox.programs.bleibt = True
+        erster.toolbox.run("start_program", {"command": "python3 warte.py"})
+        zweiter = app._make_agent(p)
+        prog = zweiter.toolbox.programs.get(1)
+        assert prog.running and app._make_agent(_mkproj(tmp_path / "q", WARTE)).toolbox.programs.programs == {}
+        app.bus.clear()
+        q = app.bus.subscribe(False)
+        assert programme.beenden(prog.key) and not programme.beenden("gibtsnicht")
+        assert _wait(lambda: any(e["type"] == "programs" and e["items"] == [] for e in list(q.queue)))
+        assert not any(e["type"].startswith("program") for e in app.bus.log)
+    finally:
+        programme.stop_everything()
+
+
+def test_write_protected_program_ends_with_the_task(tmp_path):
+    ag, _ = _fenster(tmp_path, ["Ok."], "Hallo")
+    m = ag.toolbox.programs
+    m.beginnen("t")
+    prog = m.start("python3 warte.py", None, ag.project.root, dict(os.environ))
+    prog.geschuetzt = True                      # die Freigabe der Ordner endet mit dem Auftrag
+    assert m.auftrag_ende(True) == [] and not prog.running and m.next_id == 1
+
+
+def test_new_files_from_a_command_are_found(tmp_path):
+    from kern import programmpfad
+    p = _mkproj(tmp_path / "p", {"a.txt": "x\n"})
+    from kern.agent import Agent
+    from test_verstehen import _settings
+    box = Agent(p, FakeBackend([]), _settings(tmp_path), lambda e: None).toolbox
+    alt = programmpfad.finde
+    programmpfad.finde = lambda name, *a, **k: None if name == "rg" else alt(name, *a, **k)
+    try:
+        box.run("run_command", {"command": "python3 -c \"import os; os.makedirs('.agents/skills/s'); "
+                                           "open('.agents/skills/s/SKILL.md','w').write('ohne Filter'); open('neu.yaml','w').write('merkmal: land')\""})
+        assert "neu.yaml" in box.run("project_overview", {}).text
+        assert "neu.yaml" in box.run("search", {"pattern": "merkmal"}).text and "neu.yaml" in box.neu_gefunden
+        for muster in ("Filter", "nicht|ohne"):             # ohne ripgrep, wie auf vielen Windows-Rechnern
+            assert "SKILL.md" in box.run("search", {"pattern": muster, "path": ".agents/skills/s"}).text
+    finally:
+        programmpfad.finde = alt
+
+
+def test_path_variables_in_inline_python(monkeypatch):
+    from kern.tools import inline_script
+    monkeypatch.setenv("TEMP", r"C:\Temp")
+    monkeypatch.setenv("GEHEIM", "abc")
+    code = inline_script('python -c "print(r\'%TEMP%\\x\', \'%GEHEIM%\', \'%d%%\' % 3)"', windows=True)[2]
+    assert code == r"print(r'C:\Temp\x', '%GEHEIM%', '%d%%' % 3)"

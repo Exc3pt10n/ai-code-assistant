@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.6 – January 1, 2027
+
+**Fixed**
+- **Started programs keep running:** AICA ended applications and web servers at the end of the task although the answer said “Running at …”. Now they keep running until you end them on the right under “Environment”, ask the model to do so or close AICA. This also applies when you switch to another chat. With write protection on, they still end with the task.
+- **Less waiting in long chats:** a new screenshot of a web page, the plan before a larger task and a small change in free graphics memory made the model read the whole chat again. That took up to three minutes.
+- **New files found right away:** if a command creates files, the project overview and the search now know them in the same task.
+- **Search in hidden folders:** without ripgrep installed, the search reported “no matches” in folders such as `.agents/skills` even if the text was there.
+- **`%TEMP%` in short Python commands:** Windows variables for folders stayed as they were in `python -c "…"`, and the command failed.
+
 ## 0.60.5 – January 1, 2027
 
 **New**

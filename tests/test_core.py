@@ -3666,7 +3666,8 @@ def test_plan_first_accepted_goes_into_the_task(proj, tmp_path):
     ag, be, events = _plan_run(proj, tmp_path, ["1. Login lesen\n2. Oberfläche bauen\n3. Prüfen", "Fertig."], "los")
     plan = [e for e in events if e["type"] == "permission" and e.get("kind") == "plan"]
     assert plan and plan[0]["steps"] == ["Login lesen", "Oberfläche bauen", "Prüfen"]
-    assert be.seen[0][1] is None                      # der Plan-Aufruf bekommt keine Werkzeuge
+    namen = [[t["function"]["name"] for t in tools] for _, tools in be.seen[:2]]
+    assert namen[0] == namen[1]                       # gleicher Anfang: sonst liest das Modell alles zweimal
     user = [m for m in ag.history if m["role"] == "user"][0]["content"]
     assert "Plan agreed with the user" in user and "2. Oberfläche bauen" in user
     assert any(e["type"] == "plan" for e in events)
@@ -3678,6 +3679,9 @@ def test_plan_first_edited_or_skipped(proj, tmp_path):
     assert "1. Erst X\n2. Dann Y" in user and "1. A" not in user
     ag, be, events = _plan_run(proj, tmp_path, ["1. A\n2. B", "Fertig."], "ohne")
     assert "Plan agreed" not in [m for m in ag.history if m["role"] == "user"][0]["content"]
+    # Ruft das Modell statt des Plans ein Werkzeug auf, wird es ohne Werkzeuge noch einmal gefragt
+    ag, be, events = _plan_run(proj, tmp_path, [("project_overview", {}), "1. A\n2. B", "Fertig."], "los")
+    assert be.seen[0][1] and be.seen[1][1] is None and any(e["type"] == "plan" for e in events)
     # Unbrauchbarer Plan: keine Rückfrage, einfach weiter
     ag, be, events = _plan_run(proj, tmp_path, ["Mache ich.", "Fertig."], "los")
     assert not any(e["type"] == "permission" for e in events) and not be.script

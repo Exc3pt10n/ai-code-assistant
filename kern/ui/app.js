@@ -239,6 +239,7 @@ async function doRefresh(nr) {
     const neu = await api("/api/state" + (sicht ? `?sicht=${encodeURIComponent(sicht)}` : ""));
     if (nr !== refreshNr) return refreshLast;   // eine neuere Abfrage läuft schon: auf sie warten, nichts überschreiben
     S = lesenStand(neu);
+    setProgs(S.programs);
   } catch (e) {
     return;
   }
@@ -3486,19 +3487,24 @@ function handle(ev) {
       if (!p) {
         p = el("div", "step prog");
         p.id = `prog-${ev.turn}-${ev.id}`;
+        p.dataset.key = ev.key || "";
         p.innerHTML = T`<div class="prog-row"><span class="step-icon run"></span><span class="prog-label"></span>
             <button type="button" class="btn small ghost prog-stop">Beenden</button></div>
           <details class="prog-more"><summary>Ausgabe</summary><pre class="step-detail prog-out">(noch keine Ausgabe)</pre></details>`;
         p.querySelector(".prog-stop").onclick = async (e) => {
           e.target.disabled = true;
-          try { await api("/api/program/stop", { id: ev.id }); } catch (err) { toast(err.message); e.target.disabled = false; }
+          try { await api("/api/program/stop", { id: ev.id, key: ev.key }); } catch (err) { toast(err.message); e.target.disabled = false; }
         };
         (t.steps || workOpen(t).body).appendChild(p);
         scrollDown();
       }
       const cmd = `<code>${esc(ev.command || "")}</code>`;
       const label = p.querySelector(".prog-label"), icon = p.querySelector(".step-icon");
-      if (ev.running) { label.innerHTML = T`Programm läuft: ${cmd}`; icon.className = "step-icon run"; }
+      if (ev.running) {
+        label.innerHTML = T`Programm läuft: ${cmd}`; icon.className = "step-icon run";
+        p.dataset.cmd = ev.command || "";
+        setTimeout(progAbgleich, 1500);                  // aus einer gespeicherten Unterhaltung: läuft es noch?
+      }
       else {
         const why = ev.stopped_by === "user" ? T("von dir beendet") : ev.stopped_by === "model" ? T("beendet")
           : ev.stopped_by ? T("beendet (Auftrag zu Ende)") : ev.code === 0 ? T("beendet") : T`abgestürzt (Exit-Code ${ev.code})`;
@@ -4029,7 +4035,7 @@ function handle(ev) {
         n.appendChild(b);
         workClose(t); t.el.appendChild(n);
       }
-      else if (n.classList.contains("warn")) { workClose(t); t.el.appendChild(n); }
+      else if (ev.act === "programm" || n.classList.contains("warn")) { workClose(t); t.el.appendChild(n); }
       else if (t.lastText && t.work && t.work.done && !t.text) t.work.body.appendChild(n);   // nach der Antwort: in den letzten Block
       else {
         const w = workOpen(t); w.body.appendChild(n); workStatus(w, ev.text.replace(/\s*…$/, "") + " …");
@@ -5480,7 +5486,7 @@ let sessionsTimer = 0;
 function onSessionsEvent() {
   clearTimeout(sessionsTimer);
   sessionsTimer = setTimeout(async () => {
-    try { const st = await api("/api/state" + (sicht ? `?sicht=${encodeURIComponent(sicht)}` : "")); S = lesenStand(st); prLinks.auffrischen(); renderSidebar(); renderLesen(); renderPost(); renderTop(); renderEnv(); renderCtxHint(); } catch (e) { /* später erneut */ }
+    try { const st = await api("/api/state" + (sicht ? `?sicht=${encodeURIComponent(sicht)}` : "")); S = lesenStand(st); setProgs(S.programs); prLinks.auffrischen(); renderSidebar(); renderLesen(); renderPost(); renderTop(); renderEnv(); renderCtxHint(); } catch (e) { /* später erneut */ }
   }, 150);
 }
 
@@ -5804,7 +5810,22 @@ let sysData = null, sysTimer = 0;
 let envEdit = false;            // „Umgebung anpassen“ offen?
 let envTodos = [];              // Plan des Modells (update_todos)
 let envTodosAlt = false;        // … aus einem früheren Auftrag
-const envProgs = new Map();     // laufende Programme im Hintergrund
+const envProgs = new Map();     // laufende Programme im Hintergrund, aus allen Unterhaltungen
+function setProgs(items) {
+  envProgs.clear();
+  for (const p of items || []) envProgs.set(p.key, p);
+  progAbgleich();
+}
+// Endete ein Programm, während eine andere Unterhaltung offen war, steht im Chat noch „läuft“
+function progAbgleich() {
+  document.querySelectorAll(".step.prog").forEach((p) => {
+    const b = p.querySelector(".prog-stop");
+    if (!b || envProgs.has(p.dataset.key)) return;
+    b.remove();
+    p.querySelector(".step-icon").className = "step-icon ok";
+    p.querySelector(".prog-label").innerHTML = T`Programm ${T("beendet")}: ${`<code>${esc(p.dataset.cmd || "")}</code>`}`;
+  });
+}
 // Bereiche auf- und zuklappen; gemerkt wird nur, was vom Standard abweicht
 const SEC_KEY = "aca.envsec", SEC_DEFAULT = { plan: true, bg: true, files: true, chat: true, proj: true, more: false, model: true, sys: true, frueher: false, altplan: false };
 let envSec = {};
@@ -5895,7 +5916,7 @@ function renderEnvEdit() {
 }
 const sysEnabled = () => !envEdit && secOpen("sys") && (envLay.u.includes("sys") || (extOpen() && envLay.e.includes("sys")));
 
-function envReset() { envTurns.clear(); envTexte.clear(); envTurn = null; envLive = []; envTest = null; envTodos = []; envTodosAlt = false; envProgs.clear(); renderEnv(); }
+function envReset() { envTurns.clear(); envTexte.clear(); envTurn = null; envLive = []; envTest = null; envTodos = []; envTodosAlt = false; renderEnv(); }
 
 // Letztes Prüfergebnis, nach Art benannt. Aus einem früheren Auftrag: grau und mit Hinweis, es muss nicht mehr stimmen.
 // „Danach geändert“ steht nur da, wenn die App es weiß: Nach reinem Hochladen gilt das Ergebnis weiter
@@ -5964,8 +5985,8 @@ function envOnEvent(ev) {
   } else if (ev.type === "todos") {
     envTodos = ev.items || [];
     envTodosAlt = false;
-  } else if (ev.type === "program") {
-    if (ev.running) envProgs.set(ev.id, ev); else envProgs.delete(ev.id);
+  } else if (ev.type === "programs") {
+    setProgs(ev.items);
   } else if (ev.type === "queue" || ev.type === "pull" || ev.type === "turn_start" || ev.type === "turn_end") {
     if (ev.type === "turn_start" && (ev.command || {}).name !== "compact") {      // Test und Plan gelten für den Auftrag davor
       envTurn = ev.turn;
@@ -5973,7 +5994,7 @@ function envOnEvent(ev) {
       if (envTest) envTest.alt = envTest.alt || "frueher";
       envTodosAlt = true;
     }
-    if (ev.type === "turn_end") { envProgs.clear(); envLive = []; }      // gestartete Programme enden mit dem Auftrag
+    if (ev.type === "turn_end") envLive = [];
     // nur neu zeichnen (erst nach der Verarbeitung dieses Ereignisses)
     return void setTimeout(renderEnv);
   } else return;
@@ -6027,7 +6048,7 @@ const envKlapp = (id, titel, info = "") => `<button type="button" class="env-mor
 const planErledigt = () => envTodosAlt && envTodos.length > 0 && envTodos.every((i) => i.status === "done");
 
 function bgItems() {
-  const out = [...envProgs.values()].map((p) => ({ ic: "play", t: `<code>${esc(p.command || T("Programm"))}</code>`, sub: T("Programm läuft"), btn: T`<button type="button" class="btn small ghost" data-prog-stop="${esc(String(p.id))}">Beenden</button>` }));
+  const out = [...envProgs.values()].map((p) => ({ ic: "play", t: `<code>${esc(p.command || T("Programm"))}</code>`, sub: T("Programm läuft") + (p.projekt && S.project && p.projekt !== S.project.path.split(/[\\/]/).pop() ? ` · ${esc(p.projekt)}` : ""), btn: T`<button type="button" class="btn small ghost" data-prog-stop="${esc(p.key)}">Beenden</button>` }));
   for (const q of queueItems) if (q.status !== "läuft") out.push({ ic: "list", t: esc(q.title), sub: queuePaused ? T("Warteschlange angehalten") : T("wartet in der Warteschlange") });
   const pl = S.pulling && !S.pulling.done && !S.pulling.error ? S.pulling : null;
   if (pl) out.push({ ic: "download", t: esc(pl.model || T("Modell")), sub: pl.total ? T`lädt · ${Math.round(100 * pl.completed / pl.total)} %` : T("wird geladen") });
@@ -6127,7 +6148,7 @@ function renderEnv(force) {
   panel.querySelectorAll("[data-envdiff]").forEach((b) => (b.onclick = () => envDiffZeigen(b.dataset.envdiff, !!b.dataset.alt)));
   panel.querySelectorAll("[data-prog-stop]").forEach((b) => (b.onclick = async () => {
     b.disabled = true;
-    try { await api("/api/program/stop", { id: +b.dataset.progStop }); } catch (e) { toast(e.message); b.disabled = false; }
+    try { await api("/api/program/stop", { key: b.dataset.progStop }); } catch (e) { toast(e.message); b.disabled = false; }
   }));
   $("envClose").onclick = () => setEnvPanel(false);
   if ($("envExt")) $("envExt").onclick = () => setExt(!extOpen());
