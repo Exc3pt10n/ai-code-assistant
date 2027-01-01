@@ -15,8 +15,12 @@ ANWEISUNG = ("\nThis folder contains a JSSDB project{wo}: a data model of YAML a
              "datenbank are closed to you, never delete or move them. Undo in AICA takes back model files, not stored data.")
 MIT = (" After every change AICA runs the model check of JSSDB by itself. Use jssdb_propose for a new data file, then jssdb_preview, and jssdb_run only "
        "when the user wants the data loaded.")
+FRAGT = (" Before every load (jssdb_run or `jssdb app ausfuehren`) AICA itself asks the user, every time. That question is the consent the skill wants: show the "
+         "preview in one sentence, then start the load, and do not ask with ask_user beforehand.")
 OHNE = " The program jssdb was not found in the search path, so nothing can be checked or run. Tell the user."
 
+BLAETTER = (" For an Excel file call read_excel first: the proposal takes only one sheet and does not say that there are more, and read_excel tells you "
+            "when days are in more than one sheet.")
 NEU = ("The database JSSDB is installed on this PC (data models, reports and planning from CSV, Excel and Parquet files), and this folder holds only data "
        "files, no program and no project yet. If the task is to bring in, store or model these files, or to build reports or planning on them, do not "
        "start a solution of your own (SQLite, scripts): first ask with ask_user whether to start a JSSDB project here or to do it another way. If the "
@@ -60,20 +64,21 @@ class Jssdb(Plugin):
     def anweisung(self, lage: Lage) -> str:
         orte = [p.relative_to(lage.root).as_posix() for p in modellordner.projekte(lage.root)]
         wo = "" if orte in ([], ["."]) else " in " + ", ".join(orte[:5])
-        return ANWEISUNG.format(wo=wo) + (MIT if lage.werkzeuge else "" if programmpfad.finde("jssdb", lage.root) else OHNE)
+        return ANWEISUNG.format(wo=wo) + FRAGT + (MIT if lage.werkzeuge else "" if programmpfad.finde("jssdb", lage.root) else OHNE)
 
     def auftragsregeln(self, dateien: list[str], text: str) -> str:
         """Der Wunsch nach einem neuen Projekt: Die Werkzeuge gibt es erst, wenn eines da ist."""
         if "jssdb" not in text.lower() or any(modellordner.ist_modelldatei(d) for d in dateien):
             return ""
         return ("JSSDB: there is no project here yet. `jssdb app vorschlag FOLDER FILE` (CSV, Excel, Parquet) creates one with a data model and a guide for "
-                "you. It prints questions only the user can answer: ask them before any data is loaded. Never write the YAML files from memory.")
+                "you. It prints questions only the user can answer: ask them before any data is loaded. Never write the YAML files from memory."
+                + BLAETTER + FRAGT)
 
     def neues_projekt(self, root, dateien: list[str], text: str) -> str:
         """Nur Dateien mit Daten und JSSDB installiert: Gesehen 1.1.2027, das Modell baute stattdessen eine eigene Lösung mit SQLite."""
         if "jssdb" in text.lower() or not modellordner.nur_daten(dateien) or not programmpfad.finde("jssdb", root):
             return ""
-        return NEU
+        return NEU + BLAETTER
 
     def betrifft(self, rel: str) -> bool:
         return modellordner.ist_modelldatei(rel)

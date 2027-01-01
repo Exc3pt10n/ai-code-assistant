@@ -6299,3 +6299,12 @@ def test_lint_exports_js_ignores_sentences_and_finished_moves(tmp_path):
     um = {"lager.ts": (None, dort)}
     assert funde("import { x } from './preise';\nimport { rabatt } from './lager';\nrabatt(x);\n", um) == 0
     assert funde("import { x,\n  rabatt } from './preise';\nrabatt(x);\n", um) == 1
+
+
+def test_skipped_question_does_not_cancel_the_order(tmp_path):
+    """Gesehen 01.01.2027: „Schalte die Planung aus“, Rückfrage übersprungen, danach blieb auch das Verlangte liegen."""
+    p = Project(str(tmp_path))
+    p.refresh()
+    box = Toolbox(p, settings(tmp_path), lambda *a: "skip", lambda: False)
+    t = box.run("ask_user", {"question": "Welche Farbe?", "options": ["Blau", "Rot"]}).text
+    assert "did not answer" in t and "No answer is not a yes" in t and "still stands" in t and "Do not build something else" in t

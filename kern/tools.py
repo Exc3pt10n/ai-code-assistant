@@ -166,7 +166,7 @@ TOOL_SPECS = [
         "Ask the user a question when you need a decision only they can make (which variant, a missing "
         "requirement, an unclear goal). Give 2-4 short options, your recommendation first; the user can also "
         "answer in their own words. Do not ask for permission to edit files or run commands – that is asked "
-        "automatically. Do not ask what you can find out yourself by reading the project.",
+        "automatically. Do not ask again whether to do what the user has just told you to do, and never put two separate matters into one question. Do not ask what you can find out yourself by reading the project.",
         {"question": {"type": "string", "description": "One short, complete question"},
          "options": {"type": "array", "description": "2-4 possible answers, recommended one first",
                      "items": {"type": "object", "properties": {
@@ -814,7 +814,7 @@ def inline_script(command: str, windows: bool | None = None) -> list[str] | None
     if quote == '"':
         code = code.replace('\\"', '"')
     if windows:                                             # cmd.exe setzte %TEMP% ein, hier ist sie nicht dabei (gesehen 01.01.2027)
-        code = _PFADVARIABLE.sub(lambda v: os.environ.get(v[1].upper()) or v[0], code)
+        code = _PFADVARIABLE.sub(lambda v: (os.environ.get(v[1].upper()) or v[0]).replace("\\", "/"), code)   # „C:\\Users“ wäre im Code ein Fehler
     return [exe, flag, code]
 
 
@@ -2360,7 +2360,9 @@ class Toolbox:
         if answers is None:
             return ToolResult("The user did not answer the question. Continue with the most sensible assumption "
                               "and state it in one short sentence. No answer is not a yes: do not delete, overwrite "
-                              "or publish anything you asked about.", sprache.t("nicht beantwortet"))
+                              "or publish anything that was only your own idea. What the user's message itself asks for in plain words still "
+                              "stands: do it now (before it deletes something, the app asks the user again). If a part cannot be done as asked, say so "
+                              "plainly. Do not build something else in its place.", sprache.t("nicht beantwortet"))
         lines = [f"{q['question']} → {a}" for q, a in zip(qs, answers)]
         return ToolResult("The user answered:\n" + "\n".join(lines) + "\nContinue with this decision.",
                           sprache.t("Antwort: ") + "; ".join(answers)[:120])
@@ -3121,6 +3123,8 @@ class Toolbox:
         key = self._command_key(command)
         level, why = guard.check(command, self.project.root)
         regel = plugins.befehlsregel(command, self.settings) if level != "block" else None
+        if regel and regel[2:] and level != "ask" and self._start_frei():
+            regel = None                         # der Nutzer hat den Start gerade selbst verlangt
         if regel:
             level, why = "block" if regel[0] == "sperren" else "ask", regel[1]
         if level == "block":
@@ -3184,6 +3188,11 @@ class Toolbox:
                           "It is never executed. Do not work around it, neither with a script nor with another spelling. If you meant something "
                           "else, name the files or folders you need. Otherwise tell the user what to do there.",
                           sprache.t("gesperrt: Der Ordner „{0}“ ist für das Modell tabu", name), ok=False) if name else None
+
+    def _start_frei(self) -> bool:
+        """„Alles ohne Nachfrage“ und der Nutzer hat in diesem Auftrag selbst verlangt, die Anwendung zu starten."""
+        return self._modus() == "alles" and not self.settings.get("unattended") and not self.selbst \
+            and self.auftrag is not None and self.auftrag.start_verlangt()
 
     def _hochladen_frei(self, command: str) -> bool:
         """„Alles ohne Nachfrage“ und der Nutzer hat das Hochladen verlangt: ein einfaches git push nach origin fragt nicht.
@@ -4633,8 +4642,14 @@ def projektdatei_hinweis(command: str, output: str, project) -> str:
             "Do not switch this protection off.]")
 
 
+_FINDSTR_ODER = re.compile(r'\bfindstr(?:\.exe)?\b[^|&"]*(?:"[^"]*"[^|&"]*)*?"[^"]*\\\|', re.I)
+
+
 def unix_on_windows(command: str, output: str) -> str:
     """Linux-Befehl in der Windows-Konsole (gesehen 19.12.2026: tail, head, rm mehrfach im selben Auftrag)."""
+    if _FINDSTR_ODER.search(command or ""):          # gesehen 01.01.2027: dreimal leer, das Modell hielt das für „kommt nicht vor“
+        return ("[Note: findstr does not know \\| for OR, it looks for that very character. An empty result here proves nothing. Separate the "
+                'words with spaces (findstr /I "one two" file) or give each its own /C:"some text", or use the search tool.]')
     m = _NOT_FOUND.search(output or "")
     name = (m.group(1) or m.group(2)).lower() if m else ""
     if name not in _UNIX_ONLY and not re.search(r"2>\s*/dev/null", command or ""):

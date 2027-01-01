@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.60.7 – 01.01.2027
+
+**Behoben**
+- **Doppelte Tage in Excel-Blättern:** Haben zwei Blätter die gleichen Spalten und überschneiden sich ihre Tage, sagt AICA das dem Modell. Bisher konnten solche Zeilen doppelt zählen, und auch die Gegenprobe fiel nicht auf.
+- **Übersprungene Rückfrage:** Überspringst du eine Rückfrage, erledigt das Modell trotzdem, was du ausdrücklich verlangt hast. Vor dem Löschen fragt AICA weiter. Geht ein Teil nicht, soll das Modell es sagen, statt etwas anderes zu bauen.
+- **Leere Suchen unter Windows:** Sucht das Modell mit einer Schreibweise, die `findstr` nicht kennt, bekommt es jetzt einen Hinweis.
+- **Weniger Wartezeit nach neuen Skills:** Nach der Freigabe eines Skills las das Modell beim nächsten Auftrag die ganze Unterhaltung neu. Eine Anleitung, die schon in der Unterhaltung steht, lädt es nicht noch einmal.
+- **Weniger Rückfragen bei JSSDB:** Verlangst du bei „Alles ohne Nachfrage“ selbst den Start der Anwendung, startet sie ohne Rückfrage. Vor dem Laden von Daten fragt nur noch AICA, nicht vorher auch das Modell.
+
 ## 0.60.6 – 01.01.2027
 
 **Behoben**

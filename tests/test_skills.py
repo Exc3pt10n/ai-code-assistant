@@ -342,3 +342,25 @@ def test_who_is_not_asked(root, tmp_path):
     be.script += ["Gut."]
     ag.run_turn("Erkläre a.py")
     assert [e for e in events if e.get("act") == "skills"]
+
+
+def test_approval_updates_the_fixed_beginning_only_once(root, tmp_path):
+    """Gesehen 01.01.2027: Der nächste Auftrag baute den Anfang neu, das Modell las 36.000 Token 53 Sekunden lang noch einmal."""
+    ag, be, events, asked = _anlegen(root, tmp_path, "Fertig.", "Fertig.")
+    anfang = ag.system
+    assert "- jssdb-modell: " in anfang and be.seen[1][0][0]["content"] == anfang
+    be.script += ["Gut."]
+    ag.run_turn("Erkläre a.py")
+    assert ag.system == anfang and be.seen[-1][0][0]["content"] == anfang
+
+
+def test_same_skill_is_not_sent_twice(root, tmp_path):
+    d = make(root / ".claude/skills", "lang")
+    f = next(p for p in (root / ".claude/skills").rglob("SKILL.md"))
+    f.write_text("---\nname: lang\ndescription: x\n---\n" + "Regel eins. " * 300, encoding="utf-8")
+    skills.trust(root, *next((s["id"], s["digest"]) for s in skills.found(root)))
+    laden = _befehl("load_skill", name="lang")
+    ag, be, events, asked = run(root, tmp_path, [laden, "Gut.", laden, "Gut."], "Erkläre a.py")
+    ag.run_turn("Erkläre a.py noch einmal")
+    texte = [m["content"] for m in ag.history if m.get("name") == "load_skill"]
+    assert len(texte) == 2 and "Regel eins" in texte[0] and "already above" in texte[1]

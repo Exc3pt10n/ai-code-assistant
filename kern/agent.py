@@ -1952,6 +1952,10 @@ class Agent:
         self._skills = self._find_skills()
         text = ""
         if ja := [s for s in ja if any(x["id"] == s["id"] for x in self._skills)]:
+            # Mit load_skill ändert sich die Werkzeugliste, das Modell liest ohnehin alles neu. Der feste Anfang gleich mit: sonst
+            # liest es beim nächsten Auftrag die inzwischen lange Unterhaltung noch einmal (gesehen 01.01.2027: 53 s)
+            self.project.refresh()
+            self._build_system()
             text = ("\n\n[New skills in this project, approved by the user just now. Load the one that fits with "
                     f"{skills.TOOL} (argument name) before you go on, and follow it:\n"
                     + "\n".join(f"- {s['name']}: {s['beschreibung'][:skills.DESC_MAX]}" for s in ja) + "]")
@@ -5590,6 +5594,10 @@ class Agent:
                     elif c["name"] == skills.TOOL:
                         r = skills.run_tool(self._skill_root(), c["arguments"], int(self.settings["num_ctx"])) \
                             if self._skills else self.toolbox.run(c["name"], c["arguments"])
+                        if r.ok and len(r.text) > 1500 and self.native_tools and any(
+                                m["role"] == "tool" and m.get("name") == skills.TOOL and m["content"] == self._fremd(r.text) for m in self.history):
+                            r = ToolResult("[These instructions are already above in this conversation, word for word and unchanged. They still apply: "
+                                           "follow them, there is nothing to load again.]", sprache.t("schon geladen"))
                     elif c["name"] == nachschlagen.TOOL:
                         r = nachschlagen.run_tool(self._quellen, c["arguments"], lambda: self._stop) \
                             if self._quellen else self.toolbox.run(c["name"], c["arguments"])

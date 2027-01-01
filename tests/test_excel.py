@@ -614,3 +614,25 @@ def test_cells_behind_the_part_read_are_not_called_empty(gross):
     with pytest.raises(xl.ExcelFehler, match="nur bis Zeile"):
         ev.planen(m, "'Jahr 1'!B2000:B2010", {"a": "A2000:A2010"})
     assert "keine Formeln" in excel.bilanz(m, "x") and "zu groß" in excel.bilanz(m, "x")
+
+
+def _jahresblatt(ab, tage, kopf=("Rechnung", "Datum", "Menge")):
+    z = {f"{s}1": k for s, k in zip("ABC", kopf)}
+    for i in range(tage):
+        z |= {f"A{i + 2}": float(i), f"B{i + 2}": ab + datetime.timedelta(days=i), f"C{i + 2}": 1.0}
+    return z
+
+
+@pytest.mark.parametrize("gekuerzt", [False, True])
+def test_days_in_two_sheets_are_named(tmp_path, monkeypatch, gekuerzt):
+    """Gesehen 01.01.2027: 1. bis 9. Dezember in beiden Jahresblättern, der Umsatz zählte doppelt."""
+    if gekuerzt:
+        monkeypatch.setattr(xl, "MAX_ZELLEN", 300)
+        monkeypatch.setattr(xl, "ANFANG_ZELLEN", 20)
+    d = datetime.date
+    def text(**blaetter):
+        return excel.lies(xl.lesen(schreibe(tmp_path / "a.xlsx", blaetter)), {})[0]
+    t = text(Alt=_jahresblatt(d(2009, 12, 1), 374), Neu=_jahresblatt(d(2010, 12, 1), 374))
+    assert "overlap: both cover 2010-12-01 to 2010-12-09" in t and ("too large" in t) is gekuerzt
+    assert "overlap" not in text(Alt=_jahresblatt(d(2009, 12, 1), 365), Neu=_jahresblatt(d(2010, 12, 1), 365))
+    assert "overlap" not in text(Alt=_jahresblatt(d(2009, 12, 1), 30), Neu=_jahresblatt(d(2009, 12, 1), 30, ("Kunde", "Datum", "Menge")))

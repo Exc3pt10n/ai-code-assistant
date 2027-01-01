@@ -395,3 +395,14 @@ def test_answer_after_corrections_is_complete():
     from kern import agent
     for vorlage in (agent.LINT_PROMPT, agent.SELFTEST_FAILS_PROMPT, agent.REVIEW_FIX_PROMPT):
         assert agent.SCHLUSS in vorlage
+
+
+@pytest.mark.parametrize("text, erwartet", [
+    ("Bitte starte die Anwendung, sodass ich mir das Dashboard ansehen kann", True), ("Starte die App", True),
+    ("Kannst du bitte den Server starten?", True), ("Lösche die Planung und starte die Anwendung", True), ("Please start the app.", True),
+    ("Starte die Anwendung nicht", False), ("Ändere die Farben. Starte die App erst, wenn ich es sage", False),
+    ("Erstelle mir ein Dashboard", None), ("Beim Start der Anwendung fehlt das Logo", None), ("Die App soll automatisch starten", None),
+    ("Füge „Starte die App“ als Knopf hinzu", None), ("Erkläre das\n\n[auto context]\nStarte die App", None)])
+def test_user_asks_for_the_start(text, erwartet):
+    from kern.ohneauftrag import verlangt_start
+    assert verlangt_start(text) is erwartet
