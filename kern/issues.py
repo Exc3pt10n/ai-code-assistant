@@ -103,7 +103,7 @@ def lesen(gh, full: str, nr: int) -> dict:
         sha = str((p.get("head") or {}).get("sha") or "")
         out.update(head=prwache._line((p.get("head") or {}).get("ref")), base=prwache._line((p.get("base") or {}).get("ref")),
                    draft=bool(p.get("draft")), konflikt=p.get("mergeable") is False, dateien=int(p.get("changed_files") or 0),
-                   checks=prwache.pruefungen(gh, full, sha), comments=prwache.comments(gh, full, int(nr)))
+                   checks=prwache.pruefungen(gh, full, sha), comments=prwache.comments(gh, full, int(nr), urteile=True))
     elif d.get("comments"):
         for c in prwache._last_page(gh, f"{base}/issues/{int(nr)}/comments"):
             if text := prwache.clean(c.get("body"), 6000):
@@ -151,7 +151,10 @@ def daten(d: dict, limit: int = 14_000) -> str:
         teile += ["Branches (from, into):", q(f"{d['head']}\n{d['base']}"), f"Changed files: {d['dateien']}"
                   + (". It has conflicts with the target branch." if d["konflikt"] else "")]
         je = {s: [c["title"] for c in d["checks"] if c["stand"] == s] for s in ("rot", "laeuft", "gruen")}
-        teile.append(f"Checks: {len(je['rot'])} failed, {len(je['laeuft'])} running, {len(je['gruen'])} passed")
+        wartet = sum(c["stand"] == "wartet" for c in d["checks"])
+        teile.append(f"Checks: {len(je['rot'])} failed, {len(je['laeuft'])} running, {len(je['gruen'])} passed"
+                     + (f", {wartet} waiting for approval" if wartet else "") if d["checks"] else
+                     "Checks: GitHub reports none (on a pull request from a fork they may still wait for a maintainer's approval).")
         if je["rot"]:
             teile += ["Failed checks:", q("\n".join(je["rot"][:15]))]
     rest = limit - sum(len(t) + 1 for t in teile)
@@ -169,6 +172,12 @@ def daten(d: dict, limit: int = 14_000) -> str:
         rest -= len(t)
     if fehlt := max(0, d["anzahl"] - len(dabei)):
         teile.append(f"[{fehlt} older comments are not shown.]")
+    if d["pr"]:
+        # Gesehen 01.01.2027: Das Modell fragte nach Kommentaren an Zeilen und Reviews noch zweimal im Internet nach
+        da = {c["kind"] for c in d["comments"]}
+        keine = [w for k, w in (("zeile", "comments on lines of code"), ("review", "reviews with a text or a verdict")) if k not in da]
+        if keine:
+            teile.append(f"There are no {' and no '.join(keine)}; this was looked up, do not fetch it again.")
     return "\n".join([*teile, *reversed(dabei), "End of the data from GitHub."])
 
 

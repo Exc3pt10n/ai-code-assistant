@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.60.7 (January 2027). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.60.8 (January 2027). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -308,6 +308,7 @@ Afterwards you find everything in the **GitHub window** (button “GitHub” nex
 - **As a pull request or directly:** when uploading, you choose whether the change goes directly to the main branch (`main`) or as a **pull request** on its own branch. With a pull request, `main` stays unchanged until you review and merge it on GitHub. The window then shows the branch, a link to the pull request and **“Back to main”**. The choice is remembered.
 - **Own branch per task:** in projects with GitHub, AI Code Assistant creates a branch `ai/…` before the first change, and `main` stays unchanged. Once the pull request is merged, **“Clean up”** gets the latest version and deletes the finished branch on your PC. You can turn this off in the settings.
 - **Commit and upload in one task:** “Fix this and open a pull request” works in one go. Before the upload the app checks the change with the project's tests and commits it. If the tests fail, nothing is uploaded. If the project has no tests, the change is committed unchecked and the model is asked to tell you. You confirm the upload first. With “Everything without asking” this is skipped only if your task explicitly asks for the upload. If `npm audit` runs in the GitHub workflows, the app checks this on your PC before the pull request, and for ioBroker adapters also the new version. The same applies to shellcheck, actionlint, osv-scanner and gitleaks. If one of these programs is missing, set it up under “Settings” › “Set up tools”; until then only GitHub runs that check, and the model is asked to tell you.
+- **Private email address:** if GitHub refuses the upload because a commit contains your private address, the app asks whether it may use the neutral GitHub address in this project. Commits that were already uploaded do not change.
 - **Solve issues (`/issue`):** `/issue 591` or “Fix issue 591 and open a PR” reads the issue with its comments and hands it to the model as a task. The model first checks the problem in the code. If it is true, it changes the code on its own branch and opens a pull request, which you confirm first. The app adds “Fixes #591” itself. After the number you can add a wish, for example `/issue 591 do not change the settings`. `/issue` alone shows the open issues, without a model. The app asks before internet access and uploads here, even with “Everything without asking”. In a fork, the issues of the original repository apply if the fork has no matching ones. This does not work in scheduled tasks, because the text of issues comes from strangers.
 - **Read issues and pull requests:** The model answers “Which issues are open?” or “What is PR 13 about?” with your GitHub account, also in private repositories. If the private repository does not belong to the open project, the app asks first.
 - **Comment, close, merge:** “Close issue 9 with a short reason” or “Merge PR 13” is done with your GitHub account. Every single step asks first and shows the title and the full text, even with “Everything without asking”. Before merging you see the author and whether checks failed, were skipped or are still running. Exactly the version you confirmed is merged. Drafts and pull requests with conflicts are not merged.
@@ -446,7 +447,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.60.7` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.60.8` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.8 – January 1, 2027
+
+**Fixed**
+- **Private email address:** if GitHub refuses the upload because a commit contains your private address, AICA offers the neutral GitHub address. If you agree, it applies to the whole project from then on, and the model rewrites only the commits that are not uploaded yet.
+- **Less waiting after switching branches:** after a switch to another branch the model read everything again. Now one sentence tells it which branch the folder is on. Files that just do not exist there no longer count as deleted.
+- **“Read the comments”:** AICA treated such requests as a search for bugs and demanded a list of places in the code. Now the model is told to say briefly what is written there and what is still open.
+- **Reading pull requests:** the model now learns when there are no comments on lines of code and no reviews, and it sees approvals without text and checks that wait for approval.
+- **Linux commands on Windows:** `NAME=value command` and `sed -n '5,10p'` now work there too, `sed` with the program from Git for Windows.
+
 ## 0.60.7 – January 1, 2027
 
 **Fixed**

@@ -350,7 +350,9 @@ def _comment_part(it: dict, room: int) -> str:
                   quote(f"{it['path']}:{it['line']}" if it["line"] else it["path"])]
         if it["hunk"]:
             parts += ["Code it refers to:", quote(it["hunk"][-(room // 3):])]
-    return "\n".join([*parts, "Text:", quote(it["text"][:room])])
+    if it["kind"] == "review" and (urteil := {"APPROVED": "approved", "CHANGES_REQUESTED": "changes requested"}.get(it.get("state"))):
+        parts.insert(0, f"Verdict: {urteil}")
+    return "\n".join([*parts, "Text:", quote(it["text"][:room])] if it["text"] else parts)
 
 
 def task_data(gh, full: str, number: int, items: list[dict], limit: int = 14000) -> str:

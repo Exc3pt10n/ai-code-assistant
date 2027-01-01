@@ -892,6 +892,42 @@ def _datum(command: str) -> str:
     return _DATUM.sub(ersatz, command)
 
 
+_SED_TEIL = re.compile(r"""(?P<vor>^|[|&]\s*)sed(?P<n>\s+-n\s+)(?P<q>['"]?)(?P<teil>\d+(?:,(?:\d+|\$))?p)(?P=q)(?=\s|$)""")
+_VORANGESTELLT = re.compile(r"""\s*((?:[A-Za-z_]\w*=(?:"[^"%$`]*"|'[^'%$`"]*'|[^\s"'&|;<>^%$`()]*)\s+)+)(?=[^\s&|<>])""")
+
+
+def _sed_von_git() -> str:
+    """sed aus Git für Windows, sonst „“. Git trägt nur git selbst in den Suchpfad ein."""
+    g = gitsicher.finden("git")
+    for ordner in list(Path(g).parents)[:3] if g else []:
+        if (ordner / "usr" / "bin" / "sed.exe").is_file():
+            return str(ordner / "usr" / "bin" / "sed.exe")
+    return ""
+
+
+def _sed_ausschnitt(command: str, which, sed: Callable[[], str] = _sed_von_git) -> str:
+    """„git show x:README.md | sed -n '121,140p'“ (gesehen 01.01.2027). Nur diese lesende Form, und mit Anführungszeichen,
+    die Windows kennt."""
+    if not _SED_TEIL.search(command):
+        return command
+    prog = "sed" if which("sed") else sed()
+    if not prog:
+        return command
+    return _SED_TEIL.sub(lambda m: m[0] if command[:m.start()].count('"') % 2 else
+                         f"{m['vor']}{prog if prog == 'sed' else chr(34) + prog + chr(34)}{m['n']}\"{m['teil']}\"", command)
+
+
+def _variablen(command: str) -> str:
+    """„NAME=wert befehl“ nach „set "NAME=wert"&& befehl“: cmd hält NAME=wert sonst für ein Programm (gesehen 01.01.2027)."""
+    m = _VORANGESTELLT.match(command)
+    if not m:
+        return command
+    setzen = []
+    for name, wert in re.findall(r"""([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)""", m[1]):
+        setzen.append(f'set "{name}={wert[1:-1] if wert[:1] in (chr(34), chr(39)) else wert}"&& ')
+    return "".join(setzen) + command[m.end():]
+
+
 def adapt_command(command: str, root: Path, windows: bool | None = None,
                   which: Callable[[str], str | None] | None = None) -> str:
     """Kleine Modelle schreiben Unix-Befehle und Pfade mit vorangestelltem Projektordner. Beides scheitert
@@ -919,7 +955,8 @@ def adapt_command(command: str, root: Path, windows: bool | None = None,
                     # auch ein vorhandenes tail (Start aus Git Bash) verdeckt rote Prüfungen (gesehen 23.12.2026)
                     or PRUEFT.search(re.split(r"&&|\|\||[&;]", command[:m.start()].replace("2>&1", ""))[-1])):
                 command = (command[:m.start()].rstrip() + " " + command[m.end():].lstrip()).rstrip()
-        command = programmpfad.vorsatz(_datum(_semikolon(command)), root, windows, which)
+        command = _variablen(_sed_ausschnitt(_datum(_semikolon(command)), which))
+        command = programmpfad.vorsatz(command, root, windows, which)
     if not windows or "\n" in command or _SHELL_OPS.search(command):
         return command
     parts = command.split()
@@ -3424,6 +3461,8 @@ class Toolbox:
             extra += self._pr_hinweis(raw)
         weg = pakete.wegraeumen(self.project.root, gebaut)
         extra += self._pakete_hinweis(weg)
+        if code != 0 and not status:
+            extra += self._private_mail(raw)
         r = self._ergebnis(command, original, code, status, raw, dt, extra + self._teststand_pruefen(command), timeout)
         neu = [p for p in dict.fromkeys(weg.values()) if str(p) not in self.pakete_gezeigt]
         if neu:
@@ -3441,6 +3480,41 @@ class Toolbox:
                 + ". It is no longer at the old place: use the new path (in quotes) in further commands and when you tell the user "
                 "where it is. The user sees a card to save it, do not offer it again. Only if the user wants the package inside "
                 "the project, copy it there.]")
+
+    def _private_mail(self, ausgabe: str) -> str:
+        """GitHub lehnt das Hochladen ab, weil die private E-Mail-Adresse in einem Commit steht (gesehen 01.01.2027: Das Modell
+        schrieb nur den einen Commit um, der nächste wäre wieder abgelehnt worden). Der Nutzer entscheidet über seine Adresse."""
+        if not gh.PRIVATE_MAIL.search(ausgabe or ""):
+            return ""
+        root = self.project.root
+        warum = "\n[GitHub refused the upload because a commit contains the user's private email address. "
+        nein = "Do not change the address or the commits yourself. Tell the user, and that Settings → Emails on GitHub controls this.]"
+        if self.settings.get("unattended"):
+            return warum + nein
+        try:
+            neu = self._github().neutrale_mail()
+            alt = gitchat.git(root, "config", "user.email", check=False).strip()
+            offen = gitchat.git(root, "log", "--format=%ae%x09%ce%x09%p", "HEAD", "--not", "--remotes").splitlines()
+        except (gh.GitHubError, gitchat.GitError, OSError):
+            return warum + nein
+        if alt.lower() != neu.lower():
+            if self.ask("git_mail", {"neu": neu}) != "ja":
+                return warum + "The user does not want to use the neutral GitHub address in this project. " + nein
+            try:
+                gitchat.git(root, "config", "user.email", neu)
+            except gitchat.GitError:
+                return warum + nein
+        teile = [z.split("\t") for z in offen]
+        fremd = [t for t in teile if t[0].lower() not in (alt.lower(), neu.lower())]
+        text = warum + f"With the user's approval this project now uses {neu} for commits; do not set an address again. "
+        if not teile or fremd or any(len(t[2].split()) != 1 for t in teile):
+            return text + ("The commits that are not uploaded yet keep the old address. Some of them are merges or from other people, so "
+                           "do not rewrite them. Tell the user.]")
+        umschreiben = "git commit --amend --reset-author --no-edit"
+        if len(teile) > 1:
+            umschreiben = f'git rebase HEAD~{len(teile)} --exec "{umschreiben}"'
+        return text + (f"{len(teile)} commit(s) not uploaded yet still contain the old address. Rewrite only these with `{umschreiben}`, "
+                       "then upload again the same way. Never force the upload.]")
 
     def _pr_modelle(self, base: str) -> list[str]:
         """Modelle für den Hinweis im Pull-Request: die aus den Commits des Zweigs, sonst das aktuelle."""
@@ -4155,7 +4229,7 @@ class Toolbox:
             offen = g.find_pr(full, br)
             pr = offen or g.create_pr(full, br, base, title, body)
         except gh.GitHubError as e:
-            return ToolResult(f"Error: {e}", str(e), ok=False)
+            return ToolResult(f"Error: {e}{self._private_mail(str(e))}", str(e), ok=False)
         except gitchat.GitError as e:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         finally:

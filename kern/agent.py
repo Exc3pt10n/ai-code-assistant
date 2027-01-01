@@ -1588,12 +1588,12 @@ class Agent:
         last = next((m for m in reversed(self.history) if m.get("role") == "user" and m.get("_turn")), None)
         return bool(last) and any(x in str(last.get("content") or "")
                                   for x in ("[Read-only: the user allowed", "[Chat mode: the user wants",    # bis 0.21.0
-                                            ohneauftrag.FRAGE_HINWEIS[1:40], ohneauftrag.SUCH_HINWEIS[1:60], ohneauftrag.TEST_HINWEIS[1:50]))
+                                            ohneauftrag.FRAGE_HINWEIS[1:40], ohneauftrag.SUCH_HINWEIS[1:60], ohneauftrag.LESE_HINWEIS[1:60], ohneauftrag.TEST_HINWEIS[1:50]))
 
     def _vorige_frage(self) -> str:
         """Der vorige Auftrag dieser Unterhaltung samt Hinweisen, wenn er nur eine Antwort verlangte, sonst ""."""
         last = next((str(m.get("content") or "") for m in reversed(self.history) if m.get("role") == "user" and m.get("_turn")), "")
-        return last if any(x in last for x in (ohneauftrag.FRAGE_HINWEIS[1:40], ohneauftrag.SUCH_HINWEIS[1:60], ohneauftrag.TEST_HINWEIS[1:50],
+        return last if any(x in last for x in (ohneauftrag.FRAGE_HINWEIS[1:40], ohneauftrag.SUCH_HINWEIS[1:60], ohneauftrag.LESE_HINWEIS[1:60], ohneauftrag.TEST_HINWEIS[1:50],
                                                "[This is a request for an answer in the chat")) else ""
 
     def free_chat(self) -> bool:
@@ -2070,6 +2070,52 @@ class Agent:
         self.system = s
         self._map_files = set(self.project.files)
         self._map_daten = self._dateien_da() - self._map_files
+        self._map_zweig = self._zweig_gesagt = self._zweig_jetzt()
+
+    _map_zweig = _zweig_gesagt = ""           # Git-Zweig beim Bau der Projektübersicht, und der, von dem das Modell zuletzt erfuhr
+    _hint_zweig = None                        # Zweig, zu dem `_digests` gehört
+
+    def _zweig_jetzt(self) -> str:
+        """Name des ausgecheckten Zweigs, "" ohne Git, ohne Zweig oder ohne Projekt."""
+        if self.free_chat() or getattr(self, "_repo", None) or not (self.project.root / ".git").exists():
+            return ""
+        try:
+            return gitchat.git(self.project.root, "branch", "--show-current", check=False, timeout=10).strip()
+        except (gitchat.GitError, OSError):
+            return ""
+
+    def _gewechselt(self, von: str, nach: str) -> bool:
+        """Zu einem anderen Stand gewechselt? Ein neuer Zweig, der auf `von` aufbaut, zählt nicht: Dort ändern nur Bearbeitungen etwas."""
+        if not von or not nach or von == nach:
+            return False
+        try:
+            n = gitchat.git(self.project.root, "rev-list", "--count", f"refs/heads/{nach}..refs/heads/{von}", "--", check=False, timeout=10)
+        except (gitchat.GitError, OSError):
+            return False
+        return n.strip() not in ("", "0")
+
+    def _nur_zweigwechsel(self, jetzt: set[str]) -> bool:
+        """Fehlen Dateien der Projektübersicht nur, weil ein anderer Zweig offen ist? Dann reicht ein Satz in der Nachricht.
+
+        Gesehen 01.01.2027: Die neue Übersicht ließ das Modell 23.000 Token neu lesen, 31 Sekunden. Sieht der andere Zweig
+        ganz anders aus oder beginnt ein Chat, kommt weiter eine neue Übersicht."""
+        fehlt = self._map_files - jetzt
+        return bool(self.history and len(fehlt) <= 40 and len(fehlt) * 3 <= len(self._map_files)
+                    and self._gewechselt(self._map_zweig, self._zweig_jetzt()))
+
+    def _zweig_hinweis(self, jetzt: set[str]) -> str:
+        """Einmal je Wechsel: auf welchem Zweig der Ordner steht und was die Projektübersicht dort zu viel nennt."""
+        zweig = self._zweig_jetzt()
+        if not self._map_zweig or not zweig or zweig == self._zweig_gesagt \
+                or zweig != self._map_zweig and not self._gewechselt(self._map_zweig, zweig):
+            return ""
+        self._zweig_gesagt = zweig
+        if zweig == self._map_zweig:
+            return f"\n[The folder is on git branch {fremdtext.name(zweig)} again, the one the project map above shows.]"
+        fehlt = sorted(self._map_files - jetzt)
+        return (f"\n[The folder is now on git branch {fremdtext.name(zweig)}; the project map above shows {fremdtext.name(self._map_zweig)}. "
+                "Line numbers can differ." + (" These files of the map do not exist on this branch, they were not deleted: "
+                                             + ", ".join(fremdtext.name(f) for f in fehlt) + "." if fehlt else "") + "]")
 
     _map_daten: set[str] = set()              # Datendateien ohne Text (Excel …) beim Bau der Projektübersicht
 
@@ -2220,7 +2266,13 @@ class Agent:
                 changed.append(p)
         removed = [p for p in self._digests if p not in self.project.files]
         self._digests = {p: e.digest for p, e in self.project.files.items()}
-        if changed or removed:
+        zweig, vorher = self._zweig_jetzt(), self._hint_zweig
+        self._hint_zweig = zweig
+        if (changed or removed) and self._gewechselt(vorher or "", zweig):
+            parts.append(f"The switch from git branch {fremdtext.name(vorher)} to {fremdtext.name(zweig)} replaced files. "
+                         f"{len(changed)} files differ and {len(removed)} do not exist here. This is not the user's edit; read files again "
+                         "before you change them.")
+        elif changed or removed:
             lst = changed[:15] + [f"{p} (deleted)" for p in removed[:5]]
             parts.append("Files changed since the last message: " + ", ".join(lst))
         terms = {t for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]{3,}", text + fremd)}
@@ -4393,7 +4445,7 @@ class Agent:
             self.toolbox.website_gelesen, self.toolbox.website_geaendert, self.toolbox.website_offen = set(), set(), set()
             self._turn_text = text
             excel_da = [] if self.native_tools else [t["function"]["description"] for t in self._excel_specs()]
-            if self.system is None or not map_files <= now_files or not self._map_daten <= self._dateien_da() or excel_da != getattr(self, "_excel_text", []) \
+            if self.system is None or not map_files <= now_files and not self._nur_zweigwechsel(now_files) or not self._map_daten <= self._dateien_da() or excel_da != getattr(self, "_excel_text", []) \
                     or (now_files != map_files and (not map_files or not self.history)) \
                     or getattr(self, "_system_kind", "") != self._kind() \
                     or skills.signature(self._skills_im_system) != skills.signature(skills_now) \
@@ -4427,6 +4479,7 @@ class Agent:
             self._noted_files = noted | set(new_files)
             files_note = (f"\n[Files added to the project since the project map above: {', '.join(fremdtext.name(f) for f in new_files[:20])}"
                           + (f" and {len(new_files) - 20} more" if len(new_files) > 20 else "") + "]") if new_files else ""
+            files_note += "" if self.free_chat() else self._zweig_hinweis(now_files)
             self._turn_text = text
             self._last_check = None
             self._tests_stand = None                   # Stand der Dateien beim letzten gewerteten Testlauf
@@ -4475,7 +4528,7 @@ class Agent:
                            "\n[The user now allows changes: the tools for editing files and running commands are "
                            "available again. Earlier read-only notes no longer apply.]"
                            if self._was_read_only() and not nur_frage else "") + (
-                               ohneauftrag.SUCH_HINWEIS if nur_suche else ohneauftrag.TEST_HINWEIS if tests_nur
+                               ohneauftrag.LESE_HINWEIS if nur_suche and ohneauftrag.nur_vorlesen(text) else ohneauftrag.SUCH_HINWEIS if nur_suche else ohneauftrag.TEST_HINWEIS if tests_nur
                                else ohneauftrag.FRAGE_HINWEIS if nur_frage else "")
             if erklaeren:
                 report_note += ohneauftrag.ERKLAER_HINWEIS + (
