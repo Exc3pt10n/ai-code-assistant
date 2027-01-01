@@ -839,6 +839,8 @@
  "Der Befehl hat sich seit deiner Freigabe geändert.": "The command has changed since your approval.",
  "{0} Skill „{1}“ freigeben?": "{0} Approve skill “{1}”?",
  "{0}Er stammt aus dem Projektordner (<code>{1}</code>). Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust. Ändert sich etwas daran, fragt AI Code Assistant wieder.": "{0}It comes from the project folder (<code>{1}</code>). The model follows these instructions – only approve them if you trust them. If anything changes, AI Code Assistant asks again.",
+ "Ein Befehl in diesem Auftrag hat ihn gerade angelegt. Mit deiner Freigabe nutzt das Modell ihn gleich, sonst arbeitet es ohne ihn weiter.": "A command in this task has just created it. If you approve it, the model uses it right away, otherwise it goes on without it.",
+ "Nicht freigeben": "Do not approve",
  "Der Skill hat sich seit deiner Freigabe geändert.": "The skill has changed since your approval.",
  "und {0} weitere Dateien": "and {0} more files",
  "{0} Hochladen und Pull-Request öffnen?": "{0} Upload and open pull request?",

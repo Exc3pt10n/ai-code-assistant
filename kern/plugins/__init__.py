@@ -152,6 +152,13 @@ def auftragsregeln(settings, dateien: list[str], text: str) -> list[str]:
     return [r for p in angeschaltet(aus(settings)) if (r := p.auftragsregeln(dateien, text))]
 
 
+def neues_projekt(root, settings, dateien: list[str], text: str) -> list[str]:
+    if settings.get("work_mode") == "chat" or settings.get("unattended") or settings.get("messlauf"):
+        return []
+    return [r for p in angeschaltet(aus(settings)) if type(p).neues_projekt is not Plugin.neues_projekt and not p.passt(Path(root))
+            and (r := p.neues_projekt(Path(root), dateien, text))]
+
+
 # ---------------------------------------------------------------- Tests und Programme
 def testwerke(weg=frozenset()) -> list[Testwerk]:
     return [t for p in angeschaltet(weg) for t in p.testwerke]

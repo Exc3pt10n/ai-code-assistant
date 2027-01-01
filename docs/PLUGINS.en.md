@@ -47,6 +47,7 @@ PLUGIN = MyPlugin()
 | `hinweis` | An addition when the task asks for something specific |
 | `sprachregeln` | Rules for files of one language, even if `passt` is false |
 | `auftragsregeln` | Rules based on the file list and the text of the task |
+| `neues_projekt` | Suggestion to start a project here when `passt` does not apply |
 
 They receive what they need as parameters; `anweisung` and `hinweis` get a `Lage` (situation). Texts for the model are always in English.
 

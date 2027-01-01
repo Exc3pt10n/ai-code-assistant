@@ -124,7 +124,7 @@ GRUND = {"formel": "typed value, no formula", "leer": "empty", "fehlt": "no save
 def planen(m: Mappe, result: str, arguments: dict) -> Plan:
     if not isinstance(arguments, dict) or not arguments:
         raise xl.ExcelFehler(sprache.t("Es fehlen die Argumente, zum Beispiel {0}.", '{"menge": "Blatt!D5:D200"}'))
-    ziel = bereich(m, result)
+    ziel = _gelesen(m, bereich(m, result))
     b = m.blaetter[ziel.blatt]
     p = Plan(m, ziel)
     felder = _felder(ziel)
@@ -137,7 +137,7 @@ def planen(m: Mappe, result: str, arguments: dict) -> Plan:
         text = str(text).strip()
         ganz = text.lower().startswith("all:")
         try:
-            r = bereich(m, text[4:] if ganz else text, "" if "!" in text else ziel.blatt)
+            r = _gelesen(m, bereich(m, text[4:] if ganz else text, "" if "!" in text else ziel.blatt))
         except xl.ExcelFehler as e:                  # kleine Modelle geben hier gern Rechenausdrücke oder Wertelisten an
             raise xl.ExcelFehler(f"{e} {_hilfe(m, ziel)}") from e
         zellen = _felder(r)
@@ -193,6 +193,14 @@ def _hilfe(m: Mappe, ziel: Bereich) -> str:
     ein = eingaben(m, ziel)
     return ("Every argument must be a cell range of the file, not a calculation and not a list of values. The app reads the values itself, "
             "also those of formula cells." + (f" The formulas in {ziel.text()} use: {'; '.join(ein[:10])}" if ein else ""))
+
+
+def _gelesen(m: Mappe, r: Bereich) -> Bereich:
+    """Werte hinter dem gelesenen Teil fehlen im Speicher und gälten sonst als leer."""
+    b = m.blaetter[r.blatt]
+    if b.gekuerzt and r.z2 > b.gelesen:
+        raise xl.ExcelFehler(sprache.t("Das Blatt „{0}“ ist sehr groß. Vergleichen geht nur bis Zeile {1}.", b.name, b.gelesen))
+    return r
 
 
 def _felder(r: Bereich) -> list[tuple[int, int]]:

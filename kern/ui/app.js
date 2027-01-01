@@ -3610,10 +3610,11 @@ function handle(ev) {
       } else if (ev.kind === "skill_trust") {
         c.dataset.what = ev.path;
         c.innerHTML = T`<div class="card-title">${ic("info")} Skill „${klar(ev.name)}“ freigeben?</div>
+          ${ev.neu ? T`<div class="explain">Ein Befehl in diesem Auftrag hat ihn gerade angelegt. Mit deiner Freigabe nutzt das Modell ihn gleich, sonst arbeitet es ohne ihn weiter.</div>` : ""}
           <div class="explain">${ev.geaendert ? T("Der Skill hat sich seit deiner Freigabe geändert. ") : ""}Er stammt aus dem Projektordner (<code>${klar(ev.path)}</code>). Das Modell befolgt diese Anleitung – nur freigeben, wenn du ihr vertraust. Ändert sich etwas daran, fragt AI Code Assistant wieder.</div>
           ${skillText(ev.text, ev.files || [])}${ev.more ? T`<div class="explain">und ${ev.more} weitere Dateien</div>` : ""}
-          <div class="card-actions"><button class="btn primary" data-a="ja">Freigeben und ausführen</button>
-          <button class="btn danger" data-a="nein">Nicht ausführen</button></div>`;
+          <div class="card-actions"><button class="btn primary" data-a="ja">${ev.neu ? T("Freigeben") : T("Freigeben und ausführen")}</button>
+          <button class="btn danger" data-a="nein">${ev.neu ? T("Nicht freigeben") : T("Nicht ausführen")}</button></div>`;
       } else if (ev.kind === "github_pr") {
         c.dataset.what = ev.title;
         const commits = (ev.commits || []).map((m) => `<li><code>${klar(m)}</code></li>`).join("");

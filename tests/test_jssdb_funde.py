@@ -6,12 +6,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from kern import server, skills
+from kern import plugins, programmpfad, server, skills
 from kern.agent import Agent
 from kern.project import Project
 from kern.tools import Toolbox
 from test_chat_projekt import _app
-from test_core import settings
+from test_core import FakeBackend, settings
 from test_jssdb import MODELL, _schreiben
 
 BINAER = b"PK\x03\x04\x00\x00"
@@ -189,3 +189,43 @@ def test_small_memory_gets_the_headings_of_the_rest(lang):
     assert len(t) < 6200 and "Teil 14" in t and "kein Titel" not in t
     zeile = int(t.split(" Teil 14")[0].rsplit("line ", 1)[1])
     assert "## Teil 14" in skills.content(lang, 8192, start=zeile).split("\n")[1]
+
+
+# ---------------------------------------------------------------- Ordner, in dem nur Daten liegen (Test vom 1.1.2027)
+def _vorschlag(root, tmp_path, text="Binde die Datei ein und schlage ein Datenmodell vor", **kw):
+    s = settings(tmp_path / "s")
+    s.values.update(**kw)
+    p = _projekt(root)
+    return plugins.neues_projekt(p.root, s, [*p.files, *p.andere], text)
+
+
+def test_folder_with_data_offers_a_project(tmp_path, monkeypatch):
+    root = tmp_path / "p"
+    _datei(root, "daten/online_retail_II.xlsx")
+    monkeypatch.setattr(programmpfad, "finde", lambda name, *a, **k: None)
+    assert not _vorschlag(root, tmp_path)
+    monkeypatch.setattr(programmpfad, "finde", lambda name, *a, **k: "/usr/bin/" + name)
+    assert "ask_user" in _vorschlag(root, tmp_path)[0] and "jssdb app vorschlag . FILE" in _vorschlag(root, tmp_path)[0]
+    assert not _vorschlag(root, tmp_path, work_mode="chat") and not _vorschlag(root, tmp_path, unattended=True)
+    assert not _vorschlag(root, tmp_path, plugins_aus=["jssdb"])
+    assert not _vorschlag(root, tmp_path, "Lege ein JSSDB-Projekt an")        # dafür gibt es schon eine Regel
+    _datei(root, "liesmich.md", b"Daten")
+    assert _vorschlag(root, tmp_path)
+    _datei(root, "import.py", b"x = 1\n")
+    assert not _vorschlag(root, tmp_path)
+
+
+def test_no_offer_without_data_or_with_a_project(tmp_path, monkeypatch):
+    monkeypatch.setattr(programmpfad, "finde", lambda name, *a, **k: "/usr/bin/" + name)
+    _datei(tmp_path / "leer", "notiz.md", b"x")
+    assert not _vorschlag(tmp_path / "leer", tmp_path)
+    assert not _vorschlag(_schreiben(tmp_path / "verkauf", MODELL), tmp_path)
+
+
+def test_offer_reaches_the_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(programmpfad, "finde", lambda name, *a, **k: "/usr/bin/" + name)
+    root = tmp_path / "p"
+    _datei(root, "daten/umsatz.csv", b"a;b\n1;2\n")
+    be = FakeBackend(["Gut.", "Gut."])
+    Agent(_projekt(root), be, settings(tmp_path / "s"), lambda e: None).run_turn("Binde die Datei ein und schlage ein Datenmodell vor")
+    assert "start a JSSDB project here" in be.seen[0][0][-1]["content"]

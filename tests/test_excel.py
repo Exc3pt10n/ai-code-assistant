@@ -545,3 +545,72 @@ def test_names_that_refer_to_each_other_many_times():
     bereiche, gruende = m.bezuege("name_0_x", "T")
     assert [(b.blatt, b.z1, b.s1) for b in bereiche] == [("T", 1, 1)] and not gruende
     assert m.bezuege("name_0_x", "T")[0] == bereiche                       # die Merkliste gilt nur je Formel
+
+
+# ---------------------------------------------------------------- Blätter, die für das ganze Lesen zu groß sind
+@pytest.fixture
+def gross(tmp_path, monkeypatch):
+    """Gesehen 1.1.2027: 525.461 Zeilen wurden zu 51.966, und das zweite Blatt galt als leer."""
+    monkeypatch.setattr(xl, "MAX_ZELLEN", 500)
+    monkeypatch.setattr(xl, "ANFANG_ZELLEN", 20)
+    blatt = {f"{s}{i}": float(i) if i > 1 else f"Spalte {s}" for i in range(1, 3001) for s in "AB"}
+    return schreibe(tmp_path / "gross.xlsx", {"Jahr 1": blatt, "Jahr 2": {**blatt, "A3001": "Ende"}, "Klein": {"A1": "da"}})
+
+
+def test_large_sheets_name_their_real_size(gross):
+    m = xl.lesen(gross)
+    text, kurz = excel.lies(m, {})
+    assert "'Jahr 1': A1:B3000" in text and "'Jahr 2': A1:B3001" in text and ": empty" not in text and "typed values" not in text
+    assert m.blaetter["Klein"].werte and not m.blaetter["Klein"].gekuerzt and "teilweise" in kurz
+    assert "teilweise" not in excel.lies(m, {}, sheet="Klein")[1]
+
+
+def test_any_part_of_a_large_sheet_can_be_read(gross, monkeypatch):
+    m = xl.lesen(gross)
+    assert 'A1: "Spalte A"' in excel.lies(m, {}, cells="'Jahr 2'!A1:B10")[0]
+    text = excel.lies(m, {}, cells="'Jahr 2'!A2999:B3005")[0]
+    assert "A2999: 2999 | B2999: 2999" in text and 'A3001: "Ende"' in text and "A2998" not in text
+    assert excel.lies(m, {}, cells="'Jahr 1'!A:B")[1] == "'Jahr 1'!A1:B3000"
+    assert "all empty" in excel.lies(m, {}, cells="'Jahr 1'!A4000:B4001")[0]
+
+
+def test_rows_are_skipped_without_losing_any(gross, monkeypatch):
+    """Gleiches Ergebnis wie ohne die Abkürzung, auch wenn die Datei in kleinen Stücken ankommt."""
+    m, teil = xl.lesen(gross), "xl/worksheets/sheet2.xml"
+    roh = zipfile.ZipFile(gross).read(teil)
+    for n in (700, 4096, len(roh)):
+        stuecke = [roh[i:i + n] for i in range(0, len(roh), n)]
+        kurz = b"".join(xl._ab_zeile(iter(stuecke), 2500))
+        assert kurz.count(b'<row r="2500"') == 1 and kurz.endswith(roh[roh.index(b'<row r="2500"'):]) and kurz.startswith(roh[:roh.index(b"<row")])
+        monkeypatch.setattr(xl._Zip, "stuecke", lambda self, name, s=stuecke: iter(s))
+        assert xl._letzte_zeile(xl._Zip(gross), teil) == 3001
+    assert len(roh) > 2 * len(kurz) or n == len(roh)
+    assert m.blaetter["Jahr 2"].zeilen == 3001
+
+
+def test_rows_without_numbers_and_shared_formulas(tmp_path, monkeypatch):
+    monkeypatch.setattr(xl, "MAX_ZELLEN", 50)
+    p = schreibe(tmp_path / "a.xlsx", {"T": {"A1": 1.0, **{f"A{i}": f'<c r="A{i}"><f t="shared" si="0"' + (f' ref="A2:A900">A1+1</f>' if i == 2 else "/>")
+                                                          + f"<v>{i}</v></c>" for i in range(2, 901)}}})
+    assert "A850: 850 [=A849+1]" in excel.lies(xl.lesen(p), {}, cells="A850:A851")[0]
+    ohne = tmp_path / "b.xlsx"
+    with zipfile.ZipFile(p) as alt, zipfile.ZipFile(ohne, "w") as neu:
+        for n in alt.namelist():
+            d = alt.read(n)
+            neu.writestr(n, b"<worksheet><sheetData>" + b"<row><c><v>7</v></c></row>" * 900 + b"</sheetData></worksheet>" if "sheet1.xml" in n else d)
+    m = xl.lesen(ohne)
+    assert m.blaetter["T"].zeilen == 900 and "A900: 7" in excel.lies(m, {}, cells="A899:A905")[0]
+
+
+def test_unknown_size_is_said(gross, monkeypatch):
+    monkeypatch.setattr(xl, "MAX_DURCHLAUF", 10)
+    text = excel.lies(xl.lesen(gross), {})[0]
+    assert "'Jahr 1': more than 250 rows" in text and "how far is unknown" in text
+
+
+def test_cells_behind_the_part_read_are_not_called_empty(gross):
+    m = xl.lesen(gross)
+    assert excel.erfunden(m, "Siehe 'Jahr 1'!A2000 und Klein!C9") == ["Klein!C9"]
+    with pytest.raises(xl.ExcelFehler, match="nur bis Zeile"):
+        ev.planen(m, "'Jahr 1'!B2000:B2010", {"a": "A2000:A2010"})
+    assert "keine Formeln" in excel.bilanz(m, "x") and "zu groß" in excel.bilanz(m, "x")

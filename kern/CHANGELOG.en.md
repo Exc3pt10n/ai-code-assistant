@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.5 – January 1, 2027
+
+**New**
+- **Use new skills right away:** if a command creates skills in the project during a task, AICA asks for your approval immediately. The model then uses them in the same task. Until now the question only came with the next one.
+- **Offer JSSDB:** if a folder contains only data files and JSSDB is installed, the model is told to ask first whether you want to start a JSSDB project instead of building a solution of its own.
+
+**Fixed**
+- **Large Excel files:** for very large sheets AICA gave too small a number of rows and took the sheets after them for empty. Now it counts the rows in the whole file, reads the beginning of the sheets and can look at any part, even at the very end.
+
 ## 0.60.4 – January 1, 2027
 
 **Security**

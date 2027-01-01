@@ -45,6 +45,7 @@ PLUGIN = MeinPlugin()
 | `hinweis` | Zusatz, wenn der Auftrag etwas Bestimmtes verlangt |
 | `sprachregeln` | Regeln zu Dateien einer Sprache, auch wenn `passt` nicht zutrifft |
 | `auftragsregeln` | Regeln nach Dateiliste und Text des Auftrags |
+| `neues_projekt` | Vorschlag, hier ein Projekt anzufangen, wenn `passt` nicht zutrifft |
 
 Alle bekommen, was sie brauchen, als Angaben, `anweisung` und `hinweis` eine `Lage`. Texte für das Modell sind immer englisch.
 

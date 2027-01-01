@@ -1,6 +1,6 @@
 # Roadmap AI Code Assistant
 
-Stand: Version 0.60.4 (01.01.2027). Umgesetzte Änderungen stehen in [CHANGELOG.md](CHANGELOG.md), die Arbeit bis 0.30.0 im
+Stand: Version 0.60.5 (01.01.2027). Umgesetzte Änderungen stehen in [CHANGELOG.md](CHANGELOG.md), die Arbeit bis 0.30.0 im
 [Arbeitsprotokoll](SPRINT.md). Termine gibt es nicht.
 
 ## Leitlinien
