@@ -54,6 +54,16 @@ def test_task_with_the_word_report_is_done(tmp_path, ollama):  # noqa: F811
     assert "a + b" in (a.project.root / "rechnen.py").read_text() and not fragen(ev)
 
 
+@pytest.mark.parametrize("text", ["Ich brauche einen neuen Bericht.", "I need a new report."])
+def test_wish_for_a_report_is_a_task(tmp_path, ollama, text):  # noqa: F811
+    """Gesehen 31.12.2026 im Projekt JSSDB: „Ich brauche einen neuen Bericht“ galt als Frage."""
+    a, ev = agent(tmp_path, ollama, KLEIN)
+    ollama.skript = [("write_file", {"path": "bericht.txt", "content": "Summe je Monat\n"}), "Angelegt."]
+    a.run_turn(text)
+    assert (a.project.root / "bericht.txt").exists() and not fragen(ev)
+    assert "Do not create or change files" not in json.dumps(ollama.fragen, ensure_ascii=False)
+
+
 @pytest.mark.parametrize("text", ["Kannst du mir sagen, wo die Summe berechnet wird?", "Gib mir eine Übersicht über das Projekt."])
 @pytest.mark.parametrize("antwort", ["ja", "nein"])
 def test_change_after_a_question_needs_a_yes(tmp_path, ollama, text, antwort):  # noqa: F811

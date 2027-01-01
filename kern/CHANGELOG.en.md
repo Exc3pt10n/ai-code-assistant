@@ -2,6 +2,11 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.2 – January 1, 2027
+
+**Fixed**
+- **Wishes as tasks:** AICA now understands sentences like “I need a new report” or “I need a report showing revenue per month” as a task. Until now they counted as a question, and the model was told not to create anything. If it is about the code, the project or errors found, AICA still answers in the chat.
+
 ## 0.60.1 – December 31, 2026
 
 **Fixed**
