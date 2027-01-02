@@ -2,6 +2,16 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.14 – January 2, 2027
+
+**New**
+- **Model comparison for everyone:** You now choose between easy, medium and hard tasks. Each level says who it is useful for, and the app recommends the right one for your computer.
+- **Your programming languages:** For each level you choose what you work with: Python, JavaScript, TypeScript, Java, C#, Go, PHP or SQL. Eleven tasks are new. The app names what is missing on your computer and does not offer it.
+
+**Changed**
+- **New names:** The task collection is now called “Easy”, the hard tasks “Medium” and the very hard ones “Hard”. The tasks themselves are unchanged, and your earlier results remain comparable. The three standard tasks are now the “Quick test”.
+- **Tidier selection:** Quick test, large project, reliability, your own tasks and the SAP tasks are now under “Measure something else”.
+
 ## 0.60.11 – January 2, 2027
 
 **Security**

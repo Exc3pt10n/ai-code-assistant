@@ -1,0 +1,40 @@
+package words
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+)
+
+func P(name string, f func() bool) {
+	defer func() {
+		if e := recover(); e != nil {
+			fmt.Println("\nFEHLER "+name+":", e)
+		}
+	}()
+	if f() {
+		fmt.Println("\nOK " + name)
+	} else {
+		fmt.Println("\nFEHLER " + name)
+	}
+}
+
+var _ = errors.Is
+
+func zzTop(t string, n int) string {
+	s := ""
+	for _, w := range TopWords(t, n) {
+		s += fmt.Sprintf("%s=%d ", w.Word, w.Count)
+	}
+	return s
+}
+
+func TestZZPruefung(t *testing.T) {
+	P("zählt und sortiert nach Anzahl", func() bool { return zzTop("b a b c b a", 3) == "b=3 a=2 c=1 " })
+	P("höchstens n Wörter", func() bool { return zzTop("b a b c b a", 2) == "b=3 a=2 " })
+	P("gleiche Anzahl nach Alphabet", func() bool { return zzTop("pear apple fig", 5) == "apple=1 fig=1 pear=1 " })
+	P("Groß- und Kleinschreibung egal", func() bool { return zzTop("The the THE end", 1) == "the=3 " })
+	P("Satzzeichen trennen", func() bool { return zzTop("red,blue;red-blue_red", 2) == "red=3 blue=2 " })
+	P("Umlaute und Ziffern gehören zum Wort", func() bool { return zzTop("Über über 3d", 2) == "über=2 3d=1 " })
+	P("leerer Text und n kleiner als 1", func() bool { return zzTop("", 3)+zzTop(" .,! ", 3)+zzTop("a b", 0)+zzTop("a b", -1) == "" })
+}

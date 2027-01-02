@@ -1,0 +1,18 @@
+{
+  "titel": "Raumkalender",
+  "sprache": "Java",
+  "art": "Neu nach Spezifikation",
+  "stufe": "weitere",
+  "niveau": "mittel",
+  "auftrag": "Vervollständige RoomCalendar.java: einen Kalender für einen Raum und einen Tag. Zeiten sind Minuten seit Mitternacht (0 bis 1440), das Ende gehört nicht mehr zur Buchung: 60 bis 120 und 120 bis 180 passen nebeneinander. (1) book(int start, int end, String title) legt eine Buchung an und liefert ihre Nummer. Nummern beginnen bei 1, steigen um 1 und werden nie neu vergeben; abgelehnte Buchungen verbrauchen keine. Ist start kleiner als 0, end größer als 1440 oder start nicht kleiner als end: IllegalArgumentException. Überschneidet sich die Zeit mit einer Buchung: IllegalStateException. Die Zeiten werden zuerst geprüft. (2) move(int id, int start, int end) verlegt eine Buchung. Es gelten dieselben Regeln, aber ihre eigene alte Zeit stört nicht. Bei einem Fehler bleibt alles, wie es war. Das Ergebnis ist true; gibt es die Nummer nicht, false ohne weitere Prüfung. (3) cancel(int id) löscht eine Buchung und liefert true, bei unbekannter Nummer false. (4) bookings() liefert alle Buchungen nach Beginn sortiert. Wer die gelieferte Liste ändert, darf den Kalender damit nicht ändern. (5) freeSlots(int from, int to, int minLength) liefert die freien Zeitspannen zwischen from und to, aufsteigend und auf diesen Bereich zugeschnitten, die mindestens minLength Minuten lang sind. Der Bereich wird auf 0 bis 1440 begrenzt; ist er leer, ist es auch das Ergebnis. minLength unter 1 zählt als 1.",
+  "auftrag_en": "Complete RoomCalendar.java: a calendar for one room and one day. Times are minutes since midnight (0 to 1440), and the end is not part of the booking: 60 to 120 and 120 to 180 fit next to each other. (1) book(int start, int end, String title) creates a booking and returns its number. Numbers start at 1, increase by 1 and are never reused; rejected bookings do not use one up. If start is less than 0, end is greater than 1440 or start is not less than end: IllegalArgumentException. If the time overlaps a booking: IllegalStateException. The times are checked first. (2) move(int id, int start, int end) moves a booking. The same rules apply, but its own old time does not get in the way. On an error everything stays as it was. The result is true; if the number does not exist, false without any further check. (3) cancel(int id) deletes a booking and returns true, or false for an unknown number. (4) bookings() returns all bookings sorted by start. Changing the returned list must not change the calendar. (5) freeSlots(int from, int to, int minLength) returns the free time slots between from and to, ascending and cut to this range, that are at least minLength minutes long. The range is limited to 0 to 1440; if it is empty, so is the result. minLength below 1 counts as 1.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung_start.py",
+    "gemeinsam": "lauf",
+    "braucht": [
+      "javac"
+    ],
+    "zeitlimit": 120
+  }
+}

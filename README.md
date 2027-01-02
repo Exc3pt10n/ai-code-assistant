@@ -116,11 +116,11 @@ Some features are [Windows only](docs/MANUAL.md#installation-on-linux-beta). mac
 
 | Graphics memory | The app recommends | Size | Measured |
 |---|---|---|---|
-| 24 GB | `muse-glimmer-1.5` | 19 GB | 5 of 5 hard tasks, 10 of 20 attempts on a real project |
-| 8 GB | `qwen3.5:9b` | 6.6 GB | 33 of 39 small tasks, 3 of 15 hard ones |
-| no graphics card | `qwen3.5:4b` | 3.3 GB | 2 of 3 simple tasks, 0 of 5 hard ones, many minutes per task |
+| 24 GB | `muse-glimmer-1.5` | 19 GB | 5 of 5 medium tasks, 10 of 20 attempts on a real project |
+| 8 GB | `qwen3.5:9b` | 6.6 GB | 33 of 39 easy tasks, 3 of 15 medium ones |
+| no graphics card | `qwen3.5:4b` | 3.3 GB | 2 of 3 tasks in the quick test, 0 of 5 medium ones, many minutes per task |
 
-*The developer's own measurements with few tasks, not comparable to public leaderboards. 24 GB: RX 7900 XTX, hard tasks in a single run. 8 GB: laptop with an RTX 5050.*
+*The developer's own measurements with few tasks, not comparable to public leaderboards. 24 GB: RX 7900 XTX, medium tasks in a single run. 8 GB: laptop with an RTX 5050.*
 
 32 GB of RAM is recommended, 16 GB is the minimum. You can also use Ollama's cloud models, but then your code leaves your PC.
 

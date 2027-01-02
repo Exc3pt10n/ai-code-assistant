@@ -1,0 +1,18 @@
+{
+  "titel": "Häufigste Wörter",
+  "sprache": "Java",
+  "art": "Neue Funktion",
+  "stufe": "weitere",
+  "niveau": "leicht",
+  "auftrag": "Schreibe in Words.java die Funktion topWords(String text, int n): Sie liefert die n häufigsten Wörter eines Textes mit ihrer Anzahl. Ein Wort ist eine Folge aus Buchstaben und Ziffern, auch mit Umlauten und anderen Buchstaben außerhalb von a bis z; alles andere trennt Wörter. Groß- und Kleinschreibung zählt gleich, im Ergebnis stehen die Wörter klein geschrieben. Das häufigste Wort steht vorn, bei gleicher Anzahl gilt die Reihenfolge der Zeichencodes (a vor b). Ist n kleiner als 1 oder gibt es kein Wort, ist das Ergebnis eine leere Liste.",
+  "auftrag_en": "Write the function topWords(String text, int n) in Words.java: it returns the n most frequent words of a text with their count. A word is a sequence of letters and digits, including umlauts and other letters outside a to z; everything else separates words. Upper and lower case count as the same, and the result contains the words in lower case. The most frequent word comes first; for equal counts the order of the character codes applies (a before b). If n is less than 1 or there is no word, the result is an empty list.",
+  "pruefung": {
+    "mit": "python",
+    "datei": "_pruefung_start.py",
+    "gemeinsam": "lauf",
+    "braucht": [
+      "javac"
+    ],
+    "zeitlimit": 120
+  }
+}

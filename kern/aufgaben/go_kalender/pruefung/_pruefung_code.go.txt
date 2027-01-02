@@ -1,0 +1,101 @@
+package calendar
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+)
+
+func P(name string, f func() bool) {
+	defer func() {
+		if e := recover(); e != nil {
+			fmt.Println("\nFEHLER "+name+":", e)
+		}
+	}()
+	if f() {
+		fmt.Println("\nOK " + name)
+	} else {
+		fmt.Println("\nFEHLER " + name)
+	}
+}
+
+var _ = errors.Is
+
+func zzNeu() *Calendar {
+	c := &Calendar{}
+	c.Book(540, 600, "a")
+	c.Book(720, 780, "b")
+	return c
+}
+
+func zzListe(c *Calendar) string {
+	s := ""
+	for _, b := range c.Bookings() {
+		s += fmt.Sprintf("%d:%d-%d%s ", b.ID, b.Start, b.End, b.Title)
+	}
+	return s
+}
+
+func zzFrei(c *Calendar, a, b, m int) string {
+	s := ""
+	for _, x := range c.FreeSlots(a, b, m) {
+		s += fmt.Sprintf("%d-%d ", x.Start, x.End)
+	}
+	return s
+}
+
+func zzBucht(c *Calendar, a, b int, soll error) bool {
+	id, err := c.Book(a, b, "x")
+	return id == 0 && errors.Is(err, soll)
+}
+
+func TestZZPruefung(t *testing.T) {
+	P("Buchungen nach Beginn sortiert", func() bool {
+		c := zzNeu()
+		id, err := c.Book(0, 60, "c")
+		return id == 3 && err == nil && zzListe(c) == "3:0-60c 1:540-600a 2:720-780b "
+	})
+	P("direkt anschließend ist erlaubt", func() bool { id, err := zzNeu().Book(600, 720, "c"); return id == 3 && err == nil })
+	P("Überschneidung wird abgelehnt", func() bool {
+		c := zzNeu()
+		for _, z := range [][2]int{{540, 600}, {500, 541}, {599, 610}, {550, 560}, {500, 700}} {
+			if !zzBucht(c, z[0], z[1], ErrOverlap) {
+				return false
+			}
+		}
+		return len(c.Bookings()) == 2
+	})
+	P("ungültige Zeiten werden zuerst geprüft", func() bool {
+		c := zzNeu()
+		gut := zzBucht(c, -1, 60, ErrInvalid) && zzBucht(c, 1400, 1441, ErrInvalid) && zzBucht(c, 550, 550, ErrInvalid)
+		id, err := c.Book(1380, 1440, "x")
+		return gut && id == 3 && err == nil
+	})
+	P("Nummern werden nie neu vergeben", func() bool {
+		c := zzNeu()
+		gut := c.Cancel(2) && !c.Cancel(2) && !c.Cancel(9)
+		id, _ := c.Book(720, 780, "n")
+		return gut && id == 3
+	})
+	P("Verlegen über die eigene alte Zeit", func() bool {
+		c := zzNeu()
+		ok, err := c.Move(1, 560, 620)
+		return ok && err == nil && zzListe(c) == "1:560-620a 2:720-780b "
+	})
+	P("Verlegen mit Fehler ändert nichts", func() bool {
+		c := zzNeu()
+		a, e1 := c.Move(1, 700, 730)
+		b, e2 := c.Move(1, 700, 600)
+		d, e3 := c.Move(7, 5, 1)
+		return !a && !b && !d && errors.Is(e1, ErrOverlap) && errors.Is(e2, ErrInvalid) && e3 == nil && zzListe(c) == "1:540-600a 2:720-780b "
+	})
+	P("freie Zeiten zugeschnitten", func() bool {
+		c := zzNeu()
+		return zzFrei(c, 560, 1000, 1) == "600-720 780-1000 " && zzFrei(c, 0, 1440, 130) == "0-540 780-1440 " && zzFrei(c, 600, 720, 120) == "600-720 "
+	})
+	P("freie Zeiten an den Grenzen", func() bool {
+		c := zzNeu()
+		return zzFrei(c, -50, 2000, 0) == "0-540 600-720 780-1440 " && zzFrei(c, 550, 590, 0)+zzFrei(c, 700, 600, 1)+zzFrei(c, 540, 600, -5) == ""
+	})
+	P("gelieferte Liste ist eine Kopie", func() bool { c := zzNeu(); c.Bookings()[0].Title = "z"; return zzListe(c) == "1:540-600a 2:720-780b " })
+}

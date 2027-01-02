@@ -621,3 +621,7 @@ LOESUNGEN.update({
     ENDIF.
 """)},
 })
+
+from aufgaben_loesungen_weitere import LOESUNGEN as _WEITERE  # noqa: E402
+
+LOESUNGEN.update(_WEITERE)

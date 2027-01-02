@@ -1,0 +1,17 @@
+import { topWords } from "../words.ts";
+
+function P(name, f) {
+  try { console.log((f() ? "OK " : "FEHLER ") + name); }
+  catch (e) { console.log("FEHLER " + name + ": " + String((e && e.message) || e).split("\n")[0]); }
+}
+const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const wirft = (art, f) => { try { f(); return false; } catch (e) { return e instanceof art; } };
+
+const top = (t, n) => topWords(t, n).map((w) => `${w.word}=${w.count}`).join(" ");
+P("zählt und sortiert nach Anzahl", () => top("b a b c b a", 3) === "b=3 a=2 c=1");
+P("höchstens n Wörter", () => top("b a b c b a", 2) === "b=3 a=2");
+P("gleiche Anzahl nach Alphabet", () => top("pear apple fig", 5) === "apple=1 fig=1 pear=1");
+P("Groß- und Kleinschreibung egal", () => top("The the THE end", 1) === "the=3");
+P("Satzzeichen trennen", () => top("red,blue;red-blue_red", 2) === "red=3 blue=2");
+P("Umlaute und Ziffern gehören zum Wort", () => top("Über über 3d", 2) === "über=2 3d=1");
+P("leerer Text und n kleiner als 1", () => top("", 3) === "" && top(" .,! ", 3) === "" && top("a b", 0) === "" && top("a b", -1) === "");

@@ -2,6 +2,16 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.60.14 – 02.01.2027
+
+**Neu**
+- **Modellvergleich für alle:** Du wählst jetzt zwischen leichten, mittleren und schweren Aufgaben. Bei jeder Stufe steht, für wen sie sinnvoll ist, und die App empfiehlt die passende für deinen Rechner.
+- **Deine Programmiersprachen:** Zu jeder Stufe wählst du, womit du arbeitest: Python, JavaScript, TypeScript, Java, C#, Go, PHP oder SQL. Elf Aufgaben sind neu. Was auf deinem Rechner fehlt, nennt die App und bietet es nicht zur Auswahl an.
+
+**Geändert**
+- **Neue Namen:** Die Aufgabensammlung heißt jetzt „Leicht“, die schweren Aufgaben „Mittel“ und die sehr schweren „Schwer“. Die Aufgaben selbst sind gleich geblieben, deine früheren Ergebnisse bleiben vergleichbar. Die drei Standardaufgaben heißen „Kurztest“.
+- **Aufgeräumte Auswahl:** Kurztest, großes Projekt, Verlässlichkeit, eigene Aufgaben und die Aufgaben zu SAP stehen unter „Etwas anderes messen“.
+
 ## 0.60.11 – 02.01.2027
 
 **Sicherheit**
