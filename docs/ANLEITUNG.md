@@ -234,7 +234,7 @@ Tippe `/` ins Eingabefeld, dann erscheint die Liste.
 | `/compact` | bisherige Unterhaltung zusammenfassen und Platz im Kontext schaffen |
 | `/precheck`, `/submit` | **Plugin: ioBroker**, nur bei Adaptern: Vorprüfung und Antrag auf Aufnahme |
 
-Dazu kommen deine eigenen Befehle und Skills. Befehle aus einem Plugin erscheinen nur in passenden Projekten und tragen in der Liste den Namen des Plugins, zum Beispiel „Plugin: ioBroker“.
+Dazu kommen deine eigenen Befehle und Skills. Befehle aus einem Plugin erscheinen nur in passenden Projekten, stehen dort am Anfang der Liste und tragen in der Liste den Namen des Plugins, zum Beispiel „Plugin: ioBroker“.
 
 ### Messen und vergleichen
 

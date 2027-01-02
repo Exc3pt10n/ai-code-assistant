@@ -6328,7 +6328,7 @@ async function commandSuggest() {
     label: "/" + c.name, hint: c.argumente, desc: c.beschreibung + (c.modus === "antwort" ? T(" · ändert nichts") : ""),
     badge: c.plugin ? T`Plugin: ${c.plugin}` : QUELLE[c.quelle] || "", plugin: !!c.plugin, name: c.name }));
   if (!items.length && q) return suggestHide();
-  sug.sel = 0;
+  sug.sel = Math.max(0, items.findIndex((c) => c.name === q));      // ganz getippt: auch hinter einem längeren Plugin-Befehl gewählt
   const foot = sug.cmdsDir ? T`Eigene Befehle: Textdatei <code>${esc(sug.cmdsDir)}/name.md</code> im Projekt · <a href="#" data-cmd-example>Beispiel anlegen</a>` : "";
   suggestShow(items, (it) => { inp.value = `/${it.name} `; inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); autosize(); }, foot);
 }

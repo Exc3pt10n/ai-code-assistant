@@ -85,3 +85,8 @@ def test_agent_answer_command_answers_only(tmp_path, monkeypatch):
     assert not (root / "neu.py").exists()          # Antwortmodus: keine Datei angelegt, kein Commit
     assert sum(1 for e in events if e["type"] == "step_end" and not e["ok"]) == 2
     assert not any(e["type"] == "notice" and "Noch nichts" in e.get("text", "") for e in events)
+
+
+def test_list_starts_with_plugin_commands_each_part_alphabetical():
+    alle = [{"name": n, "plugin": p} for n, p in (("test", ""), ("submit", "ioBroker"), ("ändern", ""), ("zeigen", None), ("commit", ""), ("check", "Web"), ("precheck", "ioBroker"))]
+    assert [c["name"] for c in befehle.fuer_liste(alle)] == ["check", "precheck", "submit", "ändern", "commit", "test", "zeigen"]

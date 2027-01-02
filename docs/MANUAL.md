@@ -232,7 +232,7 @@ Type `/` into the input field to see the list.
 | `/compact` | summarize the conversation so far and free up context |
 | `/precheck`, `/submit` | **Plugin: ioBroker**, only for adapters: pre-check and request for inclusion |
 
-Your own commands and skills are listed there too. Commands from a plugin only appear in matching projects and carry the name of the plugin in the list, for example “Plugin: ioBroker”.
+Your own commands and skills are listed there too. Commands from a plugin only appear in matching projects, come first in the list there and carry the name of the plugin in the list, for example “Plugin: ioBroker”.
 
 ### Measure and compare
 
