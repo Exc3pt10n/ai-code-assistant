@@ -58,8 +58,10 @@ Die Reihenfolge ist keine Zusage.
 
 ## Bewusst nicht geplant
 
-Cloud-Sitzungen, Bedienung vom Handy, mehrere große Modelle gleichzeitig und das Laden fremder Plugins. Die Gründe stehen im
-[Vergleich](docs/VERGLEICH.md#bewusst-nicht-geplant).
+- **Cloud-Sitzungen, Handy, Slack:** brauchen einen Server und widersprechen „läuft auf deinem Rechner“.
+- **Mehrere große Modelle gleichzeitig:** passen auf übliche Grafikkarten nicht. Aufträge laufen nacheinander.
+- **Fremde Plugins laden:** Ein Plugin hat alle Rechte der App. Darum gibt es nur geprüfte, die mit ihr ausgeliefert werden.
+  Wer eines beitragen möchte, findet den Weg in [PLUGINS.md](docs/PLUGINS.md). Für eigene Anpassungen gibt es Skills und MCP.
 
 ## Risiken
 

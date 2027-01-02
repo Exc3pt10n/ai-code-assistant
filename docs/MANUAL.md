@@ -6,7 +6,7 @@ As of version 0.60.10 (January 2027). What has changed: [CHANGELOG.en.md](../ker
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
-AI Code Assistant is a chat assistant for your software projects, similar to Claude Code or Codex. The difference: with a local model it runs **entirely on your own computer**. You write what you want. AI Code Assistant searches the project, reads the code, changes files, runs tests and shows you at the end what was changed. You can undo every change with one click.
+AI Code Assistant is a chat assistant for your software projects. With a local model it runs **entirely on your own computer**. You write what you want. AI Code Assistant searches the project, reads the code, changes files, runs tests and shows you at the end what was changed. You can undo every change with one click.
 
 ## System requirements
 

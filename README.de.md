@@ -133,7 +133,7 @@ Empfohlen sind 32 GB Arbeitsspeicher, mindestens 16 GB. Du kannst auch Cloud-Mod
 
 ## Mehr lesen
 
-[Anleitung](docs/ANLEITUNG.md) · [Plugin schreiben](docs/PLUGINS.md) · [Was sich geändert hat](CHANGELOG.md) · [Was geplant ist](ROADMAP.md) · [Vergleich mit Claude Code und Codex](docs/VERGLEICH.md) · [Datenschutz](docs/ANLEITUNG.md#datenschutz-und-sicherheit) · [Sicherheitslücke melden](SECURITY.md) · [Für Entwickler](docs/ANLEITUNG.md#für-entwickler)
+[Anleitung](docs/ANLEITUNG.md) · [Plugin schreiben](docs/PLUGINS.md) · [Was sich geändert hat](CHANGELOG.md) · [Was geplant ist](ROADMAP.md) · [Datenschutz](docs/ANLEITUNG.md#datenschutz-und-sicherheit) · [Sicherheitslücke melden](SECURITY.md) · [Für Entwickler](docs/ANLEITUNG.md#für-entwickler)
 
 Fehler gefunden oder eine Idee? Öffne ein [Issue](https://github.com/Exc3pt10n/ai-code-assistant/issues).
 

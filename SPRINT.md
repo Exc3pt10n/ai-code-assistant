@@ -823,7 +823,7 @@ geprüft, noch nicht auf dem PC. Offen: Warum Ollama am 22.12. ab 09:36 Uhr nich
 
 ## Sprint 19 – „Aufgaben sauber trennen und lenken“ mit Release 0.23.0
 
-Grundlage: [docs/VERGLEICH.md](docs/VERGLEICH.md) (Claude Code, Codex, diese App). Ziel: die Lücken schließen, die bei jeder
+Grundlage: ein Vergleich mit Claude Code und Codex (Dokument am 02.01.2027 entfernt). Ziel: die Lücken schließen, die bei jeder
 Aufgabe stören. Größe: S klein, M mittel, L groß.
 
 | # | Punkt | Größe | Inhalt | Fertig, wenn |
