@@ -138,6 +138,6 @@ Fehler gefunden oder eine Idee? Öffne ein [Issue](https://github.com/Exc3pt10n/
 
 ## Lizenz
 
-[AGPL-3.0](LICENSE), Copyright (C) 2026 Sebastian Jansen. Die Nutzung ist frei, privat und in der Firma. Code, den die App in deinen
-Projekten schreibt, fällt nicht unter diese Lizenz. Für den Einbau in ein nicht offenes Produkt gibt es eine kostenpflichtige Firmenlizenz.
+[AGPL-3.0](LICENSE), Copyright (C) 2026 Sebastian Jansen. Die Nutzung ist kostenlos, privat und in der Firma. Code, den die App in deinen
+Projekten schreibt, fällt nicht unter diese Lizenz.
 [Einzelheiten](docs/ANLEITUNG.md#lizenz) · [Fremdkomponenten](THIRD-PARTY-NOTICES.md)

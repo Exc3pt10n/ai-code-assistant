@@ -128,7 +128,7 @@ python -m pytest tests/test_meinplugin.py tests/test_plugins.py tests/test_sprac
 ## Einreichen
 
 1. **Öffne zuerst ein [Issue](https://github.com/Exc3pt10n/ai-code-assistant/issues)** und beschreib das Gebiet. So klärt sich früh, ob es passt.
-2. **Warte die Vereinbarung ab.** AICA gibt es unter der AGPL und als kostenpflichtige Firmenlizenz. Fremder Code kann deshalb nur mit einer Vereinbarung übernommen werden, die beides erlaubt. Näheres steht in [`AICA.md`](../kern/lizenzen/AICA.md).
+2. **Prüfe die Lizenz.** Dein Beitrag steht danach unter derselben Lizenz wie AICA, also unter der AGPL-3.0 mit den Zusatzerlaubnissen. Näheres steht in [`AICA.md`](../kern/lizenzen/AICA.md).
 3. **Öffne den Pull-Request** mit Plugin, Tests und Übersetzungen. Nenne darin, was du an echten Projekten geprüft hast und was nicht.
 
-Bringt dein Plugin fremde Bestandteile mit, müssen sie zu beiden Lizenzen passen, zum Beispiel MIT, BSD oder Apache 2.0. GPL und LGPL gehen nicht. Trag sie in `THIRD-PARTY-NOTICES.md` ein.
+Bringt dein Plugin fremde Bestandteile mit, müssen sie zur AGPL-3.0 und zu den Zusatzerlaubnissen passen. Das gilt zum Beispiel für MIT, BSD und Apache 2.0. Alles andere, auch GPL und LGPL, klär bitte vorher im Issue. Trag sie in `THIRD-PARTY-NOTICES.md` ein.

@@ -464,7 +464,7 @@
  "Kopieren": "Copy",
  "Im Datenordner liegen Einstellungen, Unterhaltungen (<code>sitzungen</code>), Messwerte (<code>messungen.jsonl</code>), der Modellvergleich und das Fehlerprotokoll (<code>logs</code>). Alles bleibt auf deinem Rechner. Schlüssel und Passwörter liegen unter Windows verschlüsselt darin.": "The data folder contains settings, conversations (<code>sitzungen</code>), metrics (<code>messungen.jsonl</code>), the model comparison and the error log (<code>logs</code>). Everything stays on your computer. On Windows, keys and passwords are stored there encrypted.",
  "Lizenz": "License",
- "© 2026 Sebastian Jansen. Open Source unter der GNU AGPL, Version 3. Du darfst die App unter dieser Lizenz weitergeben, ohne Gewährleistung. Für den Einbau in nicht offene Produkte gibt es eine kostenpflichtige Firmenlizenz.": "© 2026 Sebastian Jansen. Open source under the GNU AGPL, version 3. You may share the app under this license, without any warranty. A paid commercial license is available for building it into products that are not open.",
+ "© 2026 Sebastian Jansen. Kostenlos und Open Source unter der GNU AGPL, Version 3. Du darfst die App unter dieser Lizenz weitergeben, ohne Gewährleistung.": "© 2026 Sebastian Jansen. Free and open source under the GNU AGPL, version 3. You may share the app under this license, without any warranty.",
  "Quelltext und Einzelheiten auf GitHub": "Source code and details on GitHub",
  ". Enthaltene Fremdbausteine stehen unter ihren eigenen Lizenzen.": ". Included third-party components are under their own licenses.",
  "Lizenz zeigen": "Show license",
