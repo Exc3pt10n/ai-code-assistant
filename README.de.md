@@ -32,7 +32,7 @@ Du beschreibst die Aufgabe. Die App liest den Code, ändert Dateien, führt die 
 - 🔒 **Dein Code bleibt bei dir.** Mit einem lokalen Modell verlassen Code und Chat den PC nicht. Es gibt keine Telemetrie.
 - ✅ **Prüft selbst nach.** Nach einer Änderung laufen Tests oder Übersetzer. Schlagen sie fehl, bessert das Modell nach.
 - ↩️ **Alles umkehrbar.** Vor jeder Aufgabe wird der Stand gesichert. Ein Klick macht die Änderungen rückgängig.
-- 🎮 **Passt zu deiner Grafikkarte.** Die App empfiehlt ein Modell, lädt es herunter und stellt die Kontextgröße passend ein.
+- 🎮 **Passt zu deiner Grafikkarte.** Du durchsuchst die Modelle von Ollama in der App, siehst, was in deine Karte passt, und lädst es herunter. Die Kontextgröße stellt die App passend ein.
 
 ## Du entscheidest, was passiert
 
@@ -115,7 +115,9 @@ Einige Funktionen gibt es [nur unter Windows](docs/ANLEITUNG.md#installation-unt
 
 ## Welches Modell?
 
-| Grafikspeicher | Empfehlung der App | Größe | Gemessen |
+Das entscheidest du. Die App zeigt die Liste von Ollama, die beliebtesten zuerst, und empfiehlt selbst kein Modell. Gemessen haben wir diese:
+
+| Grafikspeicher | Gemessenes Modell | Größe | Ergebnis |
 |---|---|---|---|
 | 24 GB | `muse-glimmer-1.5` | 19 GB | 5 von 5 schweren Aufgaben, 10 von 20 Versuchen an einem echten Projekt |
 | 8 GB | `qwen3.5:9b` | 6,6 GB | 33 von 39 kleinen Aufgaben, 3 von 15 schweren |

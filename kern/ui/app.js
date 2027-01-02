@@ -583,21 +583,12 @@ function showSetup() {
     const installed = S.models.map((m) => m.name);
     const pulling = S.pulling && !S.pulling.done ? S.pulling : null;
     body = T`<div class="hw">${hw && !hw.gpu ? "" : T("Erkannt:") + " "}${esc(hwText)}</div>${hw && hw.gpu_note ? `<div class="env-help">${esc(hw.gpu_note)}</div>` : ""}
-      <div class="profiles">${[...S.profiles].sort((a, b) => (hw ? (b.id === hw.recommended_profile) - (a.id === hw.recommended_profile) : 0)).map((p) => {
-        const has = installed.includes(p.model) || installed.includes(p.model + ":latest");
-        const rec = hw && hw.recommended_profile === p.id;
-        return `<button class="profile${rec ? " rec" : ""}" data-model="${esc(p.model)}" ${pulling ? "disabled" : ""}>
-          <div class="p-title">${esc(p.label)} ${rec ? T('<span class="badge">empfohlen</span>') : ""}</div>
-          <div class="p-meta">${esc(p.text)}</div>
-          <div class="p-meta"><code>${esc(p.model)}</code> · ${has ? T("installiert ✓") : `${String(p.size_gb).replace(".", KOMMA)} GB Download`}</div>
-          ${rec || !hw ? "" : `<div class="p-meta">${fitText(p.size_gb)}</div>`}
-        </button>`;
-      }).join("")}</div>
+      ${installed.length ? T`<div class="recent"><b>Bereits installiert</b>${installed.map((m) => T`<button data-use="${esc(m)}">${esc(m)}<small>verwenden</small></button>`).join("")}</div>` : ""}
       ${pulling ? T`<div class="card"><div class="card-title">Lade ${esc(pulling.model)} …</div>
         <div class="progress"><div id="pullBar" style="width:${pulling.total ? (100 * pulling.completed / pulling.total).toFixed(1) : 0}%"></div></div>
         <div class="explain" id="pullText">${esc(pulling.status)}</div></div>` : ""}
       ${S.pulling && S.pulling.error ? T`<div class="error">Download fehlgeschlagen: ${esc(S.pulling.error)}</div>` : ""}
-      ${installed.length ? T`<div class="recent"><b>Bereits installiert</b>${installed.map((m) => T`<button data-use="${esc(m)}">${esc(m)}<small>verwenden</small></button>`).join("")}</div>` : ""}`;
+      ${ollama ? T`<h3 class="setup-sub">Modelle von Ollama</h3>${modellSuche.html()}` : ""}`;
   } else {
     // Drei Wege zu einem Projekt (immer ein Ordner auf diesem PC) – oder ohne Projekt chatten
     body = T`<div class="start-ways">
@@ -620,7 +611,7 @@ function showSetup() {
         : T("AI Code Assistant braucht einen laufenden Modell-Server.") },
     { title: T("Modell auswählen"),
       done: T`Modell: <b>${esc(st.model || "")}</b>.`,
-      todo: T("Das Modell ist das „Gehirn“. Es wird einmal heruntergeladen und läuft danach offline.") },
+      todo: T("Das Modell ist das „Gehirn“. Lokale Modelle werden einmal heruntergeladen und laufen danach offline.") },
     { title: T("Projekt öffnen oder einfach chatten"),
       done: "",
       todo: T("Wähle den Ordner deines Programms. AI Code Assistant liest ihn einmal ein – oder du chattest ohne Projekt.") },
@@ -656,7 +647,7 @@ function showSetup() {
   const fg = $("fromGithub"); if (fg) fg.onclick = githubPicker;
   const fc = $("freeChat"); if (fc) fc.onclick = startFreeChat;
   const np = $("newProject"); if (np) np.onclick = newProjectDialog;
-  $("setup").querySelectorAll("[data-model]").forEach((b) => (b.onclick = () => pickProfile(b.dataset.model)));
+  modellSuche.binden($("setup"));
   $("setup").querySelectorAll("[data-use]").forEach((b) => (b.onclick = () => useModel(b.dataset.use)));
   $("setup").querySelectorAll("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
   clearTimeout(setupTimer);
@@ -743,17 +734,8 @@ async function startFreeChat() {
   } catch (e) { toast(e.message); }
 }
 
-async function pickProfile(model) {
-  const installed = S.models.map((m) => m.name);
-  if (installed.includes(model) || installed.includes(model + ":latest")) return useModel(model);
-  try { await api("/api/pull", { model }); await refresh(); } catch (e) { toast(e.message); }
-}
-
 async function useModel(model) {
-  const prof = S.profiles.find((p) => p.model === model || p.model + ":latest" === model);
-  const upd = { model };
-  if (prof && S.settings.ctx_auto === false) upd.num_ctx = prof.num_ctx;
-  await api("/api/settings", upd);
+  await api("/api/settings", { model });
   await refresh();
 }
 
@@ -2580,7 +2562,6 @@ function renderCompare() {
   const installed = (S && S.models) || [];
   if (!cmpSel.size && S && S.settings.model) cmpSel.add(S.settings.model);
   const names = installed.map((m) => m.name);
-  const sugg = (c.suggestions || []).filter((g) => !names.includes(g.name));
   const pull = S && S.pulling && !S.pulling.done ? S.pulling : null;
   const entries = [];
   installed.forEach((m) => {
@@ -2611,10 +2592,8 @@ function renderCompare() {
       || T('<p class="explain">Noch keine Modelle installiert.</p>')}</div>`;
   if (!running) {
     h += T`<details class="cmp-more"${pull ? " open" : ""}><summary>Weiteres Modell herunterladen …</summary>
-      <p class="explain">Vorschläge (Verfügbarkeit bei Ollama kann sich ändern). Modelle, die größer sind als dein
-        Grafikspeicher, laufen teilweise auf dem Prozessor – deutlich langsamer.</p>
-      <div class="cmp-sugg">${sugg.map((g) => `<button class="chip" data-pull="${esc(g.name)}" title="${esc(g.hint)}">
-        ${esc(g.name)} · ${g.gb ? String(g.gb).replace(".", KOMMA) + " GB" : T("Größe unbekannt")}</button>`).join("")}</div>
+      <p class="explain">Modelle, die größer sind als dein Grafikspeicher, laufen teilweise auf dem Prozessor – deutlich langsamer.</p>
+      ${S.backend.name === "ollama" ? T`<button class="btn" id="cmpSuchen">${ic("search")} Modelle von Ollama durchsuchen …</button>` : ""}
       <div class="cmp-pullrow"><input id="cmpPullName" aria-label="Modellname" placeholder="Modellname, z. B. qwen3:8b">
         <button class="btn" id="cmpPullBtn" ${pull ? "disabled" : ""}>Herunterladen</button></div>
       ${pull ? `<p class="explain" id="cmpPullText">${esc(pull.model)}: ${esc(pull.status)}${pull.total ? T` · ${fmtGB(pull.completed)} von ${fmtGB(pull.total)}` : ""}</p>` : ""}
@@ -2791,13 +2770,13 @@ function crossOfferHtml(last) {
   const models = (S.models || []).map((m) => m.name);
   const strong = [...models.filter(isCloudModel), ...models.filter((m) => !isCloudModel(m))];
   const pick = (r) => {
-    const cat = (S.catalog || []).find((c) => c.name === r.model || c.name + ":latest" === r.model);
-    return cat && cat.probe && models.includes(cat.probe) ? cat.probe : strong.find((m) => m !== r.model) || "";
+    const cloud = r.model + (r.model.includes(":") ? "-cloud" : ":cloud");        // dasselbe Modell in voller Genauigkeit
+    return models.includes(cloud) ? cloud : strong.find((m) => m !== r.model) || "";
   };
   return T`<details class="cmp-more cmp-cross"><summary>Gegenprobe: Liegt es am Modell oder an der Aufgabe?</summary>
     <p class="explain">Ein anderes, möglichst starkes Modell löst die gescheiterten Aufgaben einmal. Schafft es sie, liegt es eher am
       ersten Modell. Scheitert es auch, kann es an der Aufgabe oder der App liegen. Das Ergebnis oben wird dabei ersetzt.</p>
-    ${models.some(isCloudModel) ? "" : T`<p class="explain">Noch kein Cloud-Modell installiert – z. B. <code>gemma4:31b-cloud</code> unter Modelle → „Weitere Modelle herunterladen“ eingeben.</p>`}
+    ${models.some(isCloudModel) ? "" : T`<p class="explain">Noch kein Cloud-Modell installiert. Du findest sie unter Modelle → „Cloud“.</p>`}
     ${cands.map((r, i) => T`<div class="cmp-cross-row"><span><b>${esc(r.model)}</b>: ${failedOf(r).length} gescheitert</span>
       <select data-crossmodel="${i}">${strong.filter((m) => m !== r.model).map((m) => `<option ${m === pick(r) ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
       <button class="btn small" data-cross="${i}" data-of="${esc(r.model)}" ${strong.some((m) => m !== r.model) ? "" : "disabled"}>Gegenprüfen</button></div>`).join("")}
@@ -2873,7 +2852,7 @@ function bindCompare() {
   document.querySelectorAll("#cmpBox input[data-model]").forEach((cb) => {
     cb.onchange = () => { cb.checked ? cmpSel.add(cb.dataset.model) : cmpSel.delete(cb.dataset.model); rerenderCompare(); };
   });
-  document.querySelectorAll("#cmpBox [data-pull]").forEach((b) => (b.onclick = () => cmpPull(b.dataset.pull)));
+  if ($("cmpSuchen")) $("cmpSuchen").onclick = openModels;
   const sh = $("cmpShare");
   if (sh) {
     sh.onclick = () => { $("cmpShareBox").hidden = !$("cmpShareBox").hidden; };
@@ -3373,7 +3352,7 @@ function handle(ev) {
         else if (bar) { bar.style.width = ev.total ? `${(100 * ev.completed / ev.total).toFixed(1)}%` : "0%";
           $("pullText").textContent = ev.total ? T`${ev.status} · ${fmtGB(ev.completed)} von ${fmtGB(ev.total)}` : ev.status; }
         // Nur zeichnen: Eine Abfrage je Meldung überholte sich auf langsamen Rechnern selbst, der Balken kam dann nie
-        else if ($("setup").querySelector("[data-model]")) showSetup();
+        else if ($("setup").querySelector(".ms")) showSetup();
       }
       break;
     case "turn_start": {
@@ -5532,9 +5511,9 @@ function modelTags(m) {
 
 function renderModelMenu() {
   const st = S.settings;
-  const items = S.models.map((m) => `<button class="mm-item${m.name === st.model ? " on" : ""}" data-m="${esc(m.name)}">
+  const items = nachOrt(S.models, (teil) => teil.map((m) => `<button class="mm-item${m.name === st.model ? " on" : ""}" data-m="${esc(m.name)}">
       <span class="mm-check">${m.name === st.model ? ic("check") : ""}</span><span class="mm-name" title="${esc(m.name)}">${esc(m.name)}</span>
-      <small>${[m.params && esc(m.params), isCloudModel(m.name) ? "☁ Cloud" : m.size_gb && String(m.size_gb).replace(".", KOMMA) + " GB"].filter(Boolean).join(" · ")}</small></button>`).join("");
+      <small>${[m.params && esc(m.params), isCloudModel(m.name) ? "☁ Cloud" : m.size_gb && String(m.size_gb).replace(".", KOMMA) + " GB"].filter(Boolean).join(" · ")}</small></button>`).join(""), "mm-ort");
   $("modelMenu").innerHTML = T`${items || T('<div class="sb-empty">Noch kein Modell installiert.</div>')}<hr>${cloudNutzung.menu()}
     <button class="mm-item" data-manage="1"><span class="mm-check">${ic("settings")}</span><span>Modelle verwalten …</span></button>`;
   $("modelMenu").querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { closePops(); switchModel(b.dataset.m); }));
@@ -5565,7 +5544,7 @@ function modelMem() {
 }
 const MEM_WHERE = { vram: T("deine Grafikkarte"), unified: T("deinen gemeinsamen Speicher"), ram: T("deinen Arbeitsspeicher") };
 
-function fitText(gb, minGb) {
+function fitText(gb) {
   const m = modelMem();
   if (!gb) return T('<span class="tag">Größe unbekannt</span>');
   if (!m) return "";
@@ -5573,7 +5552,6 @@ function fitText(gb, minGb) {
     : T('<span class="tag warn">ohne Grafikkarte sehr langsam</span>');
   if (gb + 1.5 <= m.gb) return T`<span class="tag good">passt in ${MEM_WHERE[m.kind]}</span>`;
   if (gb <= m.gb) return T('<span class="tag warn">knapp – kleineres Gedächtnis</span>');
-  if (minGb && minGb <= m.gb) return T('<span class="tag warn">teils im Arbeitsspeicher – läuft trotzdem flüssig</span>');
   return T`<span class="tag warn">größer als ${MEM_WHERE[m.kind]} – deutlich langsamer</span>`;
 }
 
@@ -5627,72 +5605,33 @@ function modelsHtml() {
       ${cloudNutzung.html()}
     </div>` : T`<div class="mg-active"><div class="mg-name">Kein Modell ausgewählt</div><div class="explain">Wähle unten ein installiertes Modell oder lade eines herunter.</div></div>`;
 
-  const recs = S.backend.name === "ollama" ? recommendedModels() : [];
-  const recNames = new Set(recs.map((c) => c.name));
-  const isRec = (name) => recNames.has(name) || recNames.has(name.replace(/:latest$/, ""));
-  const installed = S.models.length ? S.models.map((m) => {
+  const zeile = (m) => {
     const l = loadedInfo(m.name);
     const isCur = m.name === st.model;
     const sub = [m.params, m.quant, m.size_gb ? String(m.size_gb).replace(".", KOMMA) + " GB" : "", m.family].filter(Boolean).join(" · ");
     return `<div class="mg-row${isCur ? " current" : ""}">
-      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${isRec(m.name) ? T('<span class="tag good">empfohlen</span>') : ""}${modelTags(m)}${l ? T`<span class="tag ${l.gpu_percent != null && l.gpu_percent < 100 ? "warn" : "good"}" title="${esc(gpuTitle(l.gpu_percent))}">geladen${l.gpu_percent != null ? " · " + gpuWord(l.gpu_percent) : ""}</span>` : ""}</div>
-        <div class="mg-sub">${esc(sub)}</div></div>
+      <div class="mg-info"><div class="mg-title">${esc(m.name)} ${modelTags(m)}${l ? T`<span class="tag ${l.gpu_percent != null && l.gpu_percent < 100 ? "warn" : "good"}" title="${esc(gpuTitle(l.gpu_percent))}">geladen${l.gpu_percent != null ? " · " + gpuWord(l.gpu_percent) : ""}</span>` : ""}</div>
+        <div class="mg-sub">${esc(sub)}</div>${measureHtml(m.name)}</div>
       <div class="mg-actions">
         ${isCur ? T('<span class="tag accent">aktiv</span>') : T`<button class="btn primary" data-use="${esc(m.name)}">Verwenden</button>`}
         ${l && !isCur ? T`<button class="btn" data-unload="${esc(m.name)}" title="Aus dem Grafikspeicher nehmen">Entladen</button>` : ""}
         ${S.backend.name === "ollama" ? T`<button class="btn danger" data-del="${esc(m.name)}" title="Von der Festplatte löschen">Löschen</button>` : ""}
       </div></div>`;
-  }).join("") : T('<div class="explain">Noch keine Modelle installiert.</div>');
-
-  const recHtml = recs.map((c) => {
-    const has = modelInstalled(c.name), isCur = has && (c.name === st.model || c.name + ":latest" === st.model);
-    return `<div class="mg-rec${isCur ? " current" : ""}">
-      <div class="mg-title">${esc(c.name)} ${has ? T('<span class="tag good">installiert ✓</span>') : ""}${fitText(c.gb, c.min_gb)}</div>
-      <div class="mg-sub">${esc(c.hint)}</div>
-      ${measureHtml(c)}
-      <div class="mg-rec-act">${isCur ? T('<span class="tag accent">aktiv</span>')
-        : has ? T`<button class="btn primary" data-use="${esc(c.name)}">Verwenden</button>`
-        : T`<button class="btn primary" data-pulluse="${esc(c.name)}" ${pulling ? "disabled" : ""}>Installieren &amp; verwenden</button><span class="muted-num">${c.gb ? String(c.gb).replace(".", KOMMA) + " GB" : ""}</span>`}</div>
-    </div>`;
-  }).join("");
-  const mem = modelMem();
-  const why = recs.length && isMeasured(recs[0]) ? T("Das beste Ergebnis unserer Messungen steht vorn.")
-    : T("Nach Größe und Bauart ausgewählt, das erste Modell ist noch nicht gemessen.");
-
-  const catalog = S.backend.name === "ollama" ? (S.catalog || []).filter((c) => !recNames.has(c.name)).map((c) => {
-    const has = modelInstalled(c.name);
-    return `<div class="mg-row">
-      <div class="mg-info"><div class="mg-title">${esc(c.name)} <span class="tag">${esc(c.kind)}</span>${fitText(c.gb, c.min_gb)}</div>
-        <div class="mg-sub">${c.gb ? String(c.gb).replace(".", KOMMA) + " GB · " : ""}${esc(c.hint)}</div></div>
-      <div class="mg-actions">${has ? T('<span class="tag good">installiert ✓</span>')
-        : T`<button class="btn" data-pull="${esc(c.name)}" ${pulling ? "disabled" : ""}>Herunterladen</button>`}</div></div>`;
-  }).join("") : "";
+  };
+  const installed = nachOrt(S.models, (teil) => teil.map(zeile).join(""), "mg-ort") || T('<div class="explain">Noch keine Modelle installiert.</div>');
 
   return T`<h2>Modelle</h2>
     ${active}
-    ${recs.length ? T`<h3 class="form-section">Empfohlen für deinen PC</h3>
-    <div class="explain" style="margin-bottom:8px">${!mem ? T("Grafikspeicher unbekannt – diese Modelle laufen auf den meisten Rechnern.")
-      : mem.kind === "vram" ? T`Passend zu deiner Grafikkarte (${String(mem.gb).replace(".", KOMMA)} GB Grafikspeicher). ${why}`
-      : mem.kind === "unified" ? T`Passend zu deinem gemeinsamen Speicher (rund ${String(mem.gb).replace(".", KOMMA)} GB für Modelle nutzbar). ${why}`
-      : T("Keine eigene Grafikkarte erkannt – kleine Modelle, die auf dem Prozessor laufen, aber langsam.")}</div>
-    <div class="mg-recs">${recHtml}</div>
-    <div id="mgPull">${pullHtml()}</div>` : ""}
     <h3 class="form-section">Installiert</h3>
     <div class="mg-list">${installed}</div>
     ${S.backend.name === "ollama" ? T`
-    <details class="mg-more"><summary>Weitere Modelle herunterladen</summary>
-      ${recs.length ? "" : `<div id="mgPull">${pullHtml()}</div>`}
-      <div class="mg-pullrow"><input id="mgName" aria-label="Modellname" placeholder="Beliebiges Ollama-Modell, z. B. qwen3.5:9b" ${pulling ? "disabled" : ""}>
+    <h3 class="form-section">Modelle von Ollama</h3>
+    <div id="mgPull">${pullHtml()}</div>
+    ${modellSuche.html()}
+    <details class="mg-more"><summary>Modellnamen selbst eingeben</summary>
+      <div class="mg-pullrow"><input id="mgName" aria-label="Modellname" placeholder="Name mit Fassung, z. B. gpt-oss:20b" ${pulling ? "disabled" : ""}>
         <button class="btn primary" id="mgPullBtn" ${pulling ? "disabled" : ""}>Herunterladen</button></div>
-      <div class="explain">Namen findest du unter ollama.com/library. Mit dem Modellvergleich (Messwerte &amp; Vergleich) prüfst du, welches Modell deine Aufgaben am besten löst.</div>
-      <div class="mg-list">${catalog}</div>
-    </details>
-    <details class="mg-more"><summary>☁ Cloud-Modelle von Ollama</summary>
-      <div class="explain">Große Modelle wie Kimi, GLM oder Qwen3-Coder laufen auf den Servern von Ollama statt auf deinem Rechner –
-        viel stärker als lokale Modelle, ohne Grafikspeicher. Dafür gehen deine Aufträge und die gelesenen Projektdateien an ollama.com.
-        So geht's: in Ollama anmelden (Ollama-Programm oder <code>ollama signin</code>), dann unter „Weitere Modelle herunterladen“ den Namen mit <code>:cloud</code> eingeben,
-        z. B. <code>kimi-k2.6:cloud</code> (dauert nur Sekunden). Ein kostenloses Konto hat Nutzungsgrenzen.</div>
-      <div class="card-actions"><button class="btn" id="mgCloudList">Aktuelle Cloud-Modelle ansehen …</button></div>
+      <div class="explain">Auch für Modelle außerhalb dieser Liste, zum Beispiel von Hugging Face. Mit dem Modellvergleich (Messwerte &amp; Vergleich) prüfst du, welches Modell deine Aufgaben am besten löst.</div>
     </details>` : T`<div class="explain">Modelle werden auf dem verbundenen Server verwaltet (${esc(st.openai_url)}).</div>`}
     <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
 }
@@ -5704,28 +5643,18 @@ function measureLine(res) {
     .map((k) => `${SUITE_SHORT[k]} ${res[k].solved}/${res[k].attempts}`).join(" · ");
 }
 
-function measureHtml(c) {
-  // Q3: Messwerte zur Empfehlung – eigene Messung zuerst, dann eigene Cloud-Gegenprobe, dann die des Entwicklers
-  const own = (S.measured || {})[c.name], probe = c.probe && (S.measured || {})[c.probe];
-  let src = "", line = "", title = "";
-  if (own && measureLine(own)) { src = T("gemessen auf deinem PC"); line = measureLine(own); }
-  else if (probe && measureLine(probe)) { src = T("deine Cloud-Gegenprobe"); line = measureLine(probe); title = T`Gemessen mit ${c.probe}; lokal (4-Bit) eher etwas schwächer.`; }
-  else if (c.messung) { src = c.messung.quelle === "gemessen" ? T("Messung des Entwicklers") : T("Cloud-Gegenprobe des Entwicklers"); line = c.messung.text; title = c.messung.detail || ""; }
-  if (!line) return "";
-  return `<div class="mg-measure" title="${esc(title)}"><span class="tag">${esc(src)}</span> ${esc(line)}</div>`;
+// Nur eigene Messungen aus dem Modellvergleich auf diesem PC
+function measureHtml(name) {
+  const line = measureLine((S.measured || {})[name] || {});
+  return line ? T`<div class="mg-measure"><span class="tag">gemessen auf deinem PC</span> ${esc(line)}</div>` : "";
 }
 
-function recommendedModels() {
-  // Welche Modelle zu welcher Speichergröße passen, steht im Katalog („fuer_gb“, ohne Grafikkarte „fuer_ram“). Ob sie schon installiert sind, spielt
-  // keine Rolle: Sonst rückt ein schwächeres Modell nach und sieht wie die beste Wahl aus.
-  const m = modelMem() || { kind: "vram", gb: 8 };        // unbekannt: Modelle, die auf den meisten Rechnern laufen
-  const cat = (S.catalog || []).filter((c) => c.gb && !isCloudModel(c.name));
-  const best = (a, b) => (b.tier || 0) - (a.tier || 0) || b.gb - a.gb;
-  const feld = m.kind === "ram" ? "fuer_ram" : "fuer_gb";
-  return cat.filter((c) => c[feld] && m.gb >= c[feld][0] && (c[feld][1] == null || m.gb < c[feld][1])).sort(best).slice(0, 3);
+// Installierte Modelle nach Lokal und Cloud getrennt; Überschriften nur, wenn es beides gibt
+function nachOrt(modelle, html, klasse) {
+  const cloud = modelle.filter((m) => isCloudModel(m.name)), lokal = modelle.filter((m) => !isCloudModel(m.name));
+  if (!cloud.length || !lokal.length) return html(modelle);
+  return `<div class="${klasse}">${ic("cpu")}${T("Lokal")}</div>${html(lokal)}<div class="${klasse}">${ic("globe")}Cloud</div>${html(cloud)}`;
 }
-
-const isMeasured = (c) => !!(c.messung || measureLine((S.measured || {})[c.name] || {}));
 
 function openModels() {
   refresh().then(() => {
@@ -5738,8 +5667,9 @@ function openModels() {
 function rerenderModels() {
   const box = $("mgBox");
   if (!box || $("modal").hidden) return;
-  const name = $("mgName") ? $("mgName").value : "";
+  const name = $("mgName") ? $("mgName").value : "", sucht = document.activeElement?.classList.contains("ms-suche");
   box.innerHTML = modelsHtml();
+  if (sucht) box.querySelector(".ms-suche")?.focus({ preventScroll: true });
   if ($("mgName") && name) $("mgName").value = name;
   bindModels();
 }
@@ -5757,15 +5687,13 @@ function bindModels() {
     if (!confirm(T`${m} löschen?${info && info.size_gb ? T` Das gibt ${String(info.size_gb).replace(".", KOMMA)} GB frei.` : ""} Du kannst es später wieder herunterladen.`)) return;
     try { await api("/api/models/delete", { model: m }); toast(T`${m} gelöscht.`); await refresh(); rerenderModels(); } catch (e) { toast(e.message, 6000); }
   }));
-  box.querySelectorAll("[data-pull]").forEach((b) => (b.onclick = () => startPull(b.dataset.pull)));
-  box.querySelectorAll("[data-pulluse]").forEach((b) => (b.onclick = () => startPull(b.dataset.pulluse, true)));
+  modellSuche.binden(box);
   box.querySelectorAll("details.mg-more").forEach((d) => {
     const k = "aca.mg." + d.querySelector("summary").textContent;
     if (sessionStorage.getItem(k) === "1") d.open = true;
     d.ontoggle = () => sessionStorage.setItem(k, d.open ? "1" : "0");
   });
   if ($("mgPullBtn")) $("mgPullBtn").onclick = () => startPull($("mgName").value.trim());
-  if ($("mgCloudList")) $("mgCloudList").onclick = () => openUrl("https://ollama.com/search?c=cloud");
   if ($("mgName")) $("mgName").onkeydown = (e) => { if (e.key === "Enter") startPull($("mgName").value.trim()); };
   if ($("mgCancel")) $("mgCancel").onclick = () => api("/api/pull/cancel", {}).catch((e) => toast(e.message));
   if ($("mgUnload")) $("mgUnload").onclick = () => unloadModel(S.settings.model);

@@ -1,0 +1,42 @@
+# Liest die App Ollamas Modellliste noch richtig? Sie kommt von der Webseite ollama.com (kern/modellsuche.py), eine
+# Schnittstelle dafür gibt es nicht. Ändert Ollama die Seite, schlägt dieser Lauf fehl.
+name: Modellliste von Ollama
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - kern/modellsuche.py
+      - kern/web.py
+      - tests/test_modellsuche_echt.py
+      - .github/workflows/modellliste.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: modellliste-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lesen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.14"
+
+      - name: Pakete
+        run: |
+          python -m pip install -q --disable-pip-version-check --require-hashes -r installer/requirements-bau.lock
+          python -m pip install -q --disable-pip-version-check --no-build-isolation --require-hashes --only-binary=:all: --no-binary=proxy-tools -r tests/requirements.lock
+
+      - name: Liste und Fassungen lesen
+        env:
+          KERN_NETZ: "1"
+        run: python -m pytest -q -s tests/test_modellsuche_echt.py

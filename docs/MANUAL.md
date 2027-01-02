@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.60.11 (January 2027). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.61.0 (January 2027). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -36,7 +36,7 @@ On the first start, the app guides you through three steps:
 
 1. It checks whether **Ollama** is running and otherwise shows the download link (https://ollama.com/download).
    Ollama runs the language model on your graphics card and then stays quietly in the background.
-2. You choose a model. For a graphics card with 8 GB, **`qwen3.5:9b`** (6.6 GB) is recommended, for 16 GB `gemma4:26b-a4b` (18 GB, not measured yet), for 24 GB **`muse-glimmer-1.5`** (19 GB) and for 4 to 6 GB `qwen2.5-coder:3b` (1.9 GB, not measured on such cards yet). Without a graphics card and with about 11 GB of RAM or more, the app recommends `qwen3.5:4b` (3.3 GB), but simple tasks then take many minutes. One click starts the download.
+2. You choose a model from Ollama's list, which starts with the most popular ones. Filters and sorting are the same as on ollama.com. “Select” shows the versions with their size and whether they fit your graphics card. One click starts the download.
 3. You choose your project folder (or a repository from GitHub).
 
 After that you only work in the chat. The program installs new versions itself (see “Updates”).
@@ -96,7 +96,7 @@ only your user account can open that folder. macOS has not been tested yet.
 - **Programs keep running:** if the model starts an application or a web server, it keeps running after the task. You see it on the right under “Environment”, also from other chats, and end it with one click. If a program names an address on your PC, “Open” shows it in the browser. It ends with the app at the latest, with “Stop” or an error in the same task, and at the end of the task if write protection is on.
 - **Width of the sidebars:** drag the edge of the sidebar on the left or the environment on the right. The width is remembered, and a double-click on the edge restores the default. On the keyboard: reach the edge with Tab, then use the arrow keys (larger steps with Shift), Enter for the default. The chat always keeps enough room.
 - **Switch the model:** click the model name at the top right.
-- **🧠 Models (bottom left):** shows all installed models with their size, abilities (e.g. “thinks”) and whether they are in graphics memory right now. There you can use models, unload them, delete them and download new ones (with progress and “Cancel”). A list of recommended models shows whether they fit your graphics card. For the active model you set the context size and thinking.
+- **🧠 Models (bottom left):** shows all installed models with their size, abilities (e.g. “thinks”) and whether they are in graphics memory right now. There you can use models, unload them, delete them and download new ones (with progress and “Cancel”). Below that you browse Ollama's models: separated into local and cloud, filtered by capability and download size, sorted by popularity, date, name, price or context. The app does not recommend models itself, it only shows what fits your graphics card. For the active model you set the context size and thinking.
 - **Context display:** below the input field you see how much of the context is used.
 - **Context that fits your graphics memory:** if a model does not fit completely into graphics memory with the chosen context size, AI Code Assistant reduces the context automatically (down to 8,192 tokens) and tells you. A model that runs partly on the processor writes several times slower.
 - **Stopped or an error?** “↻ Continue” or “↻ Send again” appears below the task. Enter never stops a running task, only the ■ button does.
@@ -388,6 +388,7 @@ AI Code Assistant remembers size, position and whether the window was maximized,
 |---|---|---|
 | Local model (default) | nothing – code and chat stay on the PC | – |
 | Cloud model (name ends in `-cloud`) | your task, the file sections read and command output. In small projects, all text files. Whatever looks like credentials in `.env`, `credentials.json` and similar files is replaced with `********` first. The app does not recognize passwords in source code | Ollama cloud |
+| Browsing Ollama's models (first setup and the “Models” window) | search term and chosen filters | ollama.com |
 | Update check | only the request for the latest version | GitHub |
 | GitHub connected | what you explicitly upload or download, plus requests for the checks, comments and state of your pull requests | GitHub |
 | Web search (if turned on) | search terms and web addresses. The model writes them; they can contain parts of the project. With “Ask” you see them first. If they contain a key stored in the app, they are not sent | chosen search service |
@@ -456,7 +457,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.60.11` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.61.0` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

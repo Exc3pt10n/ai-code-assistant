@@ -1,4 +1,4 @@
-"""Hardware-Erkennung für die Modellempfehlung."""
+"""Hardware-Erkennung: welcher Speicher steht für Modelle bereit?"""
 from __future__ import annotations
 
 import os
@@ -10,7 +10,6 @@ import time
 from pathlib import Path
 
 from . import sprache
-from .config import CATALOG, PROFILES
 
 
 def _run(cmd: list[str]) -> str:
@@ -214,20 +213,15 @@ def gpu_info() -> dict | None:
 
 
 def model_memory(gpu: dict | None, ram: float | None) -> dict:
-    """Wie viel Speicher steht für ein Modell bereit, und wo liegt es? Grundlage für Empfehlungen auf jedem Rechner.
+    """Wie viel Speicher steht für ein Modell bereit, und wo liegt es? Grundlage für „passt in deine Grafikkarte“.
 
     kind: „vram“ (eigene Grafikkarte), „unified“ (Apple, gemeinsamer Speicher) oder „ram“ (nur Prozessor)."""
     if gpu and gpu.get("unified"):
         return {"kind": "unified", "gb": gpu["vram_gb"]}
     if gpu and not gpu.get("integrated") and gpu.get("vram_gb", 0) >= 2:
         return {"kind": "vram", "gb": gpu["vram_gb"]}
-    # Nur Prozessor: große Modelle laufen, aber sehr langsam – Empfehlung bleibt bei kleinen
+    # Nur Prozessor: große Modelle laufen, aber sehr langsam – als passend gelten nur kleine
     return {"kind": "ram", "gb": round(min(6.0, (ram or 8) * 0.3), 1)}
-
-
-def passt(grenzen, gb: float) -> bool:
-    """[ab, bis unter] aus dem CATALOG; None: nach oben offen."""
-    return bool(grenzen) and gb >= grenzen[0] and (grenzen[1] is None or gb < grenzen[1])
 
 
 def ram_gb() -> float | None:
@@ -258,16 +252,10 @@ def detect() -> dict:
     gpu = gpu_info()
     ram = ram_gb()
     mem = model_memory(gpu, ram)
-    recommended = PROFILES[-1]["id"]
-    if mem["kind"] == "ram":                 # dieselbe Tabelle wie im Fenster „Modelle“
-        name = next((c["name"] for c in CATALOG if passt(c.get("fuer_ram"), mem["gb"])), "")
-        recommended = next((p["id"] for p in PROFILES if p["model"] == name), recommended)
-    else:
-        recommended = next((p["id"] for p in PROFILES if p["min_vram_gb"] is not None and mem["gb"] >= p["min_vram_gb"]), recommended)
     note = None
     if gpu and gpu.get("integrated"):
         note = (sprache.t("Nur Grafik im Prozessor erkannt ({0}): Modelle laufen größtenteils auf dem Prozessor. "
-                  "Darum empfiehlt AI Code Assistant kleinere Modelle.", gpu['name']))
+                  "Große Modelle sind dort sehr langsam.", gpu['name']))
     elif gpu and gpu.get("vendor") == "apple":
         note = (sprache.t("Apple Silicon: Grafik und Prozessor teilen sich den Arbeitsspeicher. Rund zwei Drittel davon "
                 "stehen für das Modell bereit."))
@@ -285,7 +273,6 @@ def detect() -> dict:
         "ram_gb": ram,
         "gpu": gpu,
         "model_mem": mem,
-        "recommended_profile": recommended,
     }
 
 

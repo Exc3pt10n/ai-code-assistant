@@ -2,6 +2,17 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.61.0 – January 2, 2027
+
+**New**
+- **Choose models like on Ollama:** the first setup and “Models” now show the model list from ollama.com, separated into local and cloud. The most popular ones come first, and you can also sort by newest, name, price and context. Ollama's filters are there too: tools, thinking, vision, embedding, decision and download size.
+- **Download a version with one click:** “Select” shows the versions of a model with their size and whether they fit your graphics card. You no longer have to type names.
+
+**Changed**
+- **No recommendations of our own:** “Recommended for your PC” and the suggestions in the model comparison are gone. What you measured yourself is now shown with your installed models.
+- **Installed models separated:** local models and cloud models are listed separately there and in the model menu at the top.
+- **Request to ollama.com:** the list loads when you open “Models” and during the first setup. Ollama only learns the search term and filters.
+
 ## 0.60.11 – January 2, 2027
 
 **Security**

@@ -18,7 +18,7 @@ Für „immer an“ reicht es nicht, vor allem aus zwei Gründen:
 
 In der App sollte sie „Schutz vor Versehen“ heißen, nicht „sicher“. Lesen und Netz bleiben offen.
 
-**Stand in der App (0.60.11):** eingebaut seit 0.26.0 als Option „Schutz vor Versehen“, anfangs aus (Einstellungen → Arbeitsweise →
+**Stand in der App (0.61.0):** eingebaut seit 0.26.0 als Option „Schutz vor Versehen“, anfangs aus (Einstellungen → Arbeitsweise →
 Schutz für deinen PC). Aufträge ohne Oberfläche (`aica.cmd -p`) und geplante Aufträge laufen unter Windows von selbst damit, ebenso die Prüfung der
 Tests mit eingebauten Fehlern und der Vergleich alt gegen neu. Der Abschnitt „Einbauplan“ unten ist damit für die
 Punkte 1 bis 9 umgesetzt; bei Punkt 6 wird nicht vorab erkannt, sondern nach dem Scheitern gefragt, bei Punkt 9 steht es nur hier.
