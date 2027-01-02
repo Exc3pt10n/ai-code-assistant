@@ -17,7 +17,7 @@ def netz(monkeypatch):
     """Steht für ollama.com; merkt sich die Abrufe."""
     def fetch(url, max_chars, roh=False, kopf=None):
         fetch.abrufe.append(url)
-        assert roh and kopf == {"HX-Request": "true"}        # ohne die Kopfzeile liefert Ollama immer Seite 1
+        assert roh and kopf == {"HX-Request": "true", "Accept": "text/html"}      # sonst immer Seite 1, und Fassungen ohne Größe
         if isinstance(fetch.antwort, Exception):
             raise fetch.antwort
         return {"text": fetch.antwort}

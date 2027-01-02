@@ -23,6 +23,9 @@ SORTIERUNG = ("popular", "newest", "name", "price", "context")      # Ollamas Re
 GROESSEN = ("", "8", "16", "32", "64", "over64")                    # GB Download
 VERBRAUCH = {"low": 1, "medium": 2, "high": 3, "extra high": 4}
 NAME = re.compile(r"[A-Za-z0-9][\w.-]*(?:/[A-Za-z0-9][\w.-]*)?")
+# HX-Request: Ollama schickt nur die Liste statt der ganzen Seite, und nur so gibt es die Seiten ab 2.
+# Accept: Wer auch JSON annimmt, bekommt bei den Fassungen nur Namen, ohne Größe und Kontext.
+KOPF = {"HX-Request": "true", "Accept": "text/html"}
 HALTBAR = 600           # Sekunden, damit Zurückschalten zwischen Filtern nicht jedes Mal neu lädt
 MERKEN = 100
 
@@ -165,8 +168,7 @@ def _holen(pfad: str, lesen):
         bis, alt = _merk.get(pfad, (0.0, None))
     if time.monotonic() < bis:
         return alt
-    # HX-Request: Ollama schickt dann nur die Liste statt der ganzen Seite, und nur so gibt es die Seiten ab 2
-    erg = lesen(web.fetch(SEITE + pfad, web.MAX_BYTES, roh=True, kopf={"HX-Request": "true"})["text"])
+    erg = lesen(web.fetch(SEITE + pfad, web.MAX_BYTES, roh=True, kopf=KOPF)["text"])
     with _lock:
         if len(_merk) >= MERKEN:
             _merk.clear()
