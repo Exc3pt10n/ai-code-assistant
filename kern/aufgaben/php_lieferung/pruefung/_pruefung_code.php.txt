@@ -1,0 +1,28 @@
+<?php
+require_once __DIR__ . '/../report.php';
+function P(string $name, callable $f): void {
+    try { echo ($f() ? "OK " : "FEHLER ") . $name . "\n"; }
+    catch (Throwable $e) { echo "FEHLER $name: " . get_class($e) . ": " . $e->getMessage() . "\n"; }
+}
+function wirft(string $art, callable $f): bool { try { $f(); } catch (Throwable $e) { return $e instanceof $art; } return false; }
+function shop(array $l = []): Shop { $i = new Inventory(); foreach ($l as [$s, $n]) { $i->add($s, $n); } return new Shop($i); }
+function best(Shop $s, string $id, array $l): Order { $o = new Order($id, array_map(fn ($x) => new Line($x[0], $x[1], 100), $l)); $s->addOrder($o); return $o; }
+function liste(array $l): string { return implode(",", $l); }
+function storniert(Shop $s, string $id): bool { return wirft(LogicException::class, fn () => $s->ship($id)) && wirft(LogicException::class, fn () => $s->cancel($id)); }
+function unbekannt(Shop $s, string $id): bool { return wirft(OutOfBoundsException::class, fn () => $s->ship($id)) && wirft(OutOfBoundsException::class, fn () => $s->cancel($id)); }
+function ungueltig(Shop $s): bool { return wirft(InvalidArgumentException::class, fn () => $s->restock("a", 0)); }
+
+P("Bestellung ist anfangs offen", function () { $s = shop(); $o = best($s, "A-1", [["a", 5]]); return $o->status() === "open" && $o->lines[0]->shipped === 0 && $s->ship("A-1") === 0 && $o->status() === "open"; });
+P("Teillieferung", function () { $s = shop([["a", 3]]); $o = best($s, "A-1", [["a", 5], ["b", 1]]); return $s->ship("A-1") === 3 && $o->status() === "partial" && $o->lines[0]->shipped === 3 && $s->inventory->available("a") === 0; });
+P("Rest folgt und Bestellung ist fertig", function () { $s = shop([["a", 3]]); $o = best($s, "A-1", [["a", 5]]); $s->ship("A-1"); $s->inventory->add("a", 10); return $s->ship("A-1") === 2 && $o->status() === "done" && $s->inventory->available("a") === 8 && $s->ship("A-1") === 0; });
+P("gleicher Artikel in zwei Positionen", function () { $s = shop([["a", 4]]); $o = best($s, "A-1", [["a", 3], ["a", 3]]); return $s->ship("A-1") === 4 && $o->lines[0]->shipped === 3 && $o->lines[1]->shipped === 1; });
+P("Stornieren legt Ware zurück", function () { $s = shop([["a", 3]]); $o = best($s, "A-1", [["a", 5]]); $s->ship("A-1"); $s->cancel("A-1"); return $o->status() === "cancelled" && $s->inventory->available("a") === 3 && $o->lines[0]->shipped === 0; });
+P("Stornieren ohne Lieferung", function () { $s = shop([["a", 3]]); $o = best($s, "A-1", [["a", 5], ["b", 1]]); $s->cancel("A-1"); return $o->status() === "cancelled" && $s->inventory->available("a") === 3; });
+P("storniert: liefern und erneut stornieren scheitern", function () { $s = shop([["a", 3]]); best($s, "A-1", [["a", 5]]); $s->cancel("A-1"); return storniert($s, "A-1") && $s->inventory->available("a") === 3; });
+P("unbekannte Bestellung", function () { $s = shop(); return unbekannt($s, "X"); });
+P("Wareneingang beliefert in Reihenfolge", function () { $s = shop(); $b = best($s, "B-2", [["a", 4]]); $a = best($s, "A-1", [["a", 4]]); best($s, "C-3", [["b", 1]]); best($s, "D-4", [["a", 1]]); $s->cancel("D-4"); return liste($s->restock("a", 5)) === "B-2,A-1" && $b->status() === "done" && $a->lines[0]->shipped === 1 && liste($s->restock("z", 1)) === ""; });
+P("Wareneingang mit Menge 0 ändert nichts", function () { $s = shop([["a", 3]]); $o = best($s, "A-1", [["a", 5]]); return ungueltig($s) && $o->status() === "open" && $s->inventory->available("a") === 3; });
+P("offener Wert", function () { $s = shop([["a", 3]]); best($s, "A-1", [["a", 5]]); best($s, "B-2", [["b", 2]]); best($s, "C-3", [["a", 9]]); $s->ship("A-1"); $s->cancel("C-3"); return openValueCents($s) === 400; });
+P("Übersicht nach Nummer sortiert", function () { $s = shop([["a", 3]]); best($s, "C-3", [["b", 1]]); best($s, "A-1", [["a", 5]]); best($s, "B-2", [["b", 2]]); $s->ship("A-1"); $s->cancel("B-2"); return liste(summary($s)) === "A-1: partial (3/5),B-2: cancelled,C-3: open (0/1)"; });
+P("CSV-Export", function () { $s = shop([["a", 3]]); best($s, "C-3", [["a", 2]]); best($s, "A-1", [["a", 5]]); $s->ship("C-3"); $s->ship("A-1"); return csv($s) === "id;shipped\nC-3;yes\nA-1;no\n"; });
+P("Bestellung ohne Positionen", function () { $s = shop(); $o = best($s, "A-1", []); return $o->status() === "done" && liste(summary($s)) === "A-1: done (0/0)"; });

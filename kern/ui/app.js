@@ -2533,7 +2533,8 @@ const NOTHINK = "|ohne-nachdenken";
 let cmpQuality = false;
 let cmpRepeats = 3;
 let cmpCloudCtx = 0;      // 0 = groß (wie in der Cloud)
-let cmpSuite = "standard";
+let cmpSuite = "";            // gewählter Umfang; leer = passend zum Rechner (cmpFit)
+let cmpLangs = null;          // gewählte Programmiersprachen; null = Grundsprachen
 let cmpLive = null;      // {status, rows:[{model, task, ok, detail, seconds, out_tokens, tps}]} während des Laufs
 let cmpTimer = null;
 
@@ -2573,6 +2574,50 @@ function tickCompare() {
   if (st) el.textContent = fmtDur(Date.now() / 1000 - st);
 }
 
+// Umfang, der zu Rechner und Modell passt: ohne Grafikkarte der Kurztest, sonst nach Speicher (Grenzen wie in config.PROFILES)
+function cmpFit() {
+  if (S && isCloudModel(S.settings.model)) return "sehrschwer";
+  const mem = S && modelMem();
+  if (!mem) return "sammlung";
+  return mem.kind === "ram" ? "standard" : mem.gb >= 22 ? "sehrschwer" : mem.gb >= 15 ? "schwer" : "sammlung";
+}
+const cmpNow = () => cmpSuite || cmpFit();
+
+const isLevel = (s) => !!s && s.gruppe === "stufe";
+const cmpFound = () => ((S && S.compare && S.compare.suites) || []).find((x) => x.id === cmpNow());
+// Programmiersprachen einer Stufe. ABAP erscheint nur, wenn das Werkzeug dafür da ist: Die meisten brauchen es nicht
+const levelLangs = (s) => Object.keys(s.sprachen || {}).filter((l) => l !== "ABAP" || !(S.compare.fehlt || {})[l]);
+const pickedLangs = (s) => levelLangs(s).filter((l) => (cmpLangs || S.compare.grundsprachen || []).includes(l) && !(S.compare.fehlt || {})[l]);
+const cmpCount = (s) => !s ? 0 : s.id === "projekt" ? cal().aufgaben.filter((t) => t.bestaetigt).length
+  : isLevel(s) ? pickedLangs(s).reduce((n, l) => n + s.sprachen[l], 0) : s.anzahl;
+
+// Schritt 1: drei Stufen als Karten, dazu die Programmiersprachen; alles andere darunter zum Aufklappen
+function cmpTasksHtml(c, suites, cur) {
+  const fit = cmpFit(), fehlt = c.fehlt || {}, langs = (x) => Object.entries(x.sprachen || {}).map(([k, n]) => `${n} ${k}`).join(", ");
+  const cards = suites.filter(isLevel).map((x) => `<label class="cmp-level${x.id === cur.id ? " on" : ""}">
+      <span class="cmp-level-head"><input type="radio" name="cmpLevel" value="${esc(x.id)}" ${x.id === cur.id ? "checked" : ""}> <b>${esc(x.kurz)}</b></span>
+      <span>${esc(x.hinweis)}</span><small>${esc(x.fuer)}</small>${x.id === fit ? T('<small class="cmp-fit">Empfohlen für dich</small>') : ""}</label>`).join("");
+  let h = T`<h3 class="cmp-step">1. Aufgaben</h3><div class="cmp-levels" role="radiogroup" aria-label="Schwierigkeit">${cards}</div>`;
+  if (isLevel(cur)) {
+    const da = levelLangs(cur).filter((l) => !fehlt[l]), weg = levelLangs(cur).filter((l) => fehlt[l]), an = pickedLangs(cur);
+    h += T`<div class="cmp-langs" role="group" aria-label="Programmiersprachen"><span>Programmiersprachen</span>${da.map((l) =>
+      `<label class="chip"><input type="checkbox" data-cmplang="${esc(l)}" ${an.includes(l) ? "checked" : ""}> ${esc(l)} <small>${cur.sprachen[l]}</small></label>`).join("")}</div>
+      <p class="explain">Wähle, womit du arbeitest. Die Zahl sagt, wie viele Aufgaben es in dieser Stufe gibt.${weg.length ? " " + T`Nicht wählbar: ${esc(weg.map((l) => `${l} (${fehlt[l]})`).join(", "))}.` : ""}</p>
+      ${an.length ? "" : T`<p class="explain cmp-warn">${ic("info")} Bitte mindestens eine Programmiersprache auswählen.</p>`}`;
+  }
+  const gruppen = [["kurz", T("Kurz und Besonderes")], ["code", T("Mit deinem Code")], ["sap", "SAP"]];
+  h += T`<details class="cmp-more"${isLevel(cur) ? "" : " open"}><summary>Etwas anderes messen …</summary>
+    <select id="cmpSuite" aria-label="Andere Aufgaben" class="cmp-wide">${isLevel(cur) ? T('<option value="" selected>Bitte auswählen</option>') : ""}${gruppen.map(([g, name]) =>
+      `<optgroup label="${esc(name)}">${suites.filter((x) => x.gruppe === g).map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)} (${x.anzahl})</option>`).join("")}</optgroup>`).join("")}</select>
+    ${isLevel(cur) ? "" : `<p class="explain">${esc(cur.hinweis)}${isColl(cur.id) && langs(cur) ? ` · ${esc(langs(cur))}` : ""}</p>`}
+    ${cur.id === fit ? T`<p class="explain">${ic("info")} Empfohlen für dich: Ohne Grafikkarte dauert jede Aufgabe viele Minuten. Löst das Modell den Kurztest, nimm als Nächstes die leichten Aufgaben.</p>` : ""}
+    ${cur.id === "ui5" && fehlt.JavaScript ? T`<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Diese Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}
+    ${cur.id === "eigene" ? ownTasksHtml(cur.tasks || []) : ""}
+    ${cur.id === "projekt" ? calHtml() : ""}
+    ${cur.id === "gross" ? T`<p class="explain">${ic("info")} Ohne Internetverbindung beim ersten Lauf werden die Aufgaben übersprungen (nicht als Fehler gezählt).</p>` : ""}</details>`;
+  return h;
+}
+
 function renderCompare() {
   const c = (S && S.compare) || {};
   const running = c.running || cmpLive;
@@ -2592,15 +2637,7 @@ function renderCompare() {
   let h = "";
   // 1. Aufgaben
   if (!running && suites.length) {
-    const cur = suites.find((x) => x.id === cmpSuite) || suites[0];
-    const langs = (x) => Object.entries(x.sprachen || {}).map(([k, n]) => `${n} ${k}`).join(", ");
-    h += T`<h3 class="cmp-step">1. Aufgaben</h3>
-      <select id="cmpSuite" aria-label="Aufgaben" class="cmp-wide">${suites.map((x) => `<option value="${esc(x.id)}" ${x.id === cur.id ? "selected" : ""}>${esc(x.titel)}${isColl(x.id) ? ` (${x.anzahl})` : ""}</option>`).join("")}</select>
-      <p class="explain">${esc(cur.hinweis)}${isColl(cur.id) && langs(cur) ? ` · ${esc(langs(cur))}` : ""}</p>
-      ${isColl(cur.id) && c.node === false && (cur.sprachen || {}).JavaScript ? T`<p class="explain cmp-warn">${ic("info")} node ist nicht installiert: Die JavaScript-Aufgaben werden übersprungen (nicht als Fehler gezählt).</p>` : ""}
-      ${cur.id === "eigene" ? ownTasksHtml(cur.tasks || []) : ""}
-      ${cur.id === "projekt" ? calHtml() : ""}
-      ${cur.id === "gross" ? T`<p class="explain">${ic("info")} Ohne Internetverbindung beim ersten Lauf werden die Aufgaben übersprungen (nicht als Fehler gezählt).</p>` : ""}`;
+    h += cmpTasksHtml(c, suites, cmpFound() || suites[0]);
   }
   // 2. Modelle
   if (!running) h += T`<h3 class="cmp-step">2. Modelle</h3>`;
@@ -2637,15 +2674,15 @@ function renderCompare() {
         Prozessor und dauert sehr lange (pro Modell bis zu einigen Stunden) – am besten über Nacht.</p>
     </details>`;
   }
-  const cur = suites.find((x) => x.id === cmpSuite), count = cur && (cur.id === "projekt" ? cal().aufgaben.filter((t) => t.bestaetigt).length : cur.anzahl);
+  const cur = cmpFound(), count = cmpCount(cur);
   if (!running && ready.length && count) {
     const n = count * cmpRepeats * ready.length;
-    h += T`<p class="explain" id="cmpEffort">Das sind ${n} Versuche (Aufgaben × Durchläufe × Modelle)${cmpQuality ? "" : T`, jeder höchstens ${Math.round(Math.max(420, cur.zeitlimit || 0) / 60)} Minuten`}. Solange nimmt die App keine Aufträge an.</p>`;
+    h += T`<p class="explain" id="cmpEffort">Versuche: ${n} (Aufgaben × Durchläufe × Modelle)${cmpQuality ? "" : T`, jeder höchstens ${Math.round(Math.max(420, cur.zeitlimit || 0) / 60)} Minuten`}. Solange nimmt die App keine Aufträge an.</p>`;
   }
   h += `<div class="modal-actions">${running
     ? T`<div class="cmp-progress">${cmpProgressHtml(c)}</div><button class="btn" id="cmpStop">Abbrechen</button>`
     : pull ? T`<span class="muted">Bitte warten, bis der Download fertig ist.</span>`
-    : T`<button class="btn primary" id="cmpStart" ${ready.length && !calBlock ? "" : "disabled"}>Vergleich starten (${ready.length} Modell${ready.length === 1 ? "" : "e"})</button>`}</div>`;
+    : T`<button class="btn primary" id="cmpStart" ${ready.length && !calBlock && !(isLevel(cur) && !count) ? "" : "disabled"}>Vergleich starten (${ready.length} Modell${ready.length === 1 ? "" : "e"})</button>`}</div>`;
   if (cmpLive && cmpLive.rows.length) {
     // Eine Spalte „Modell“ nur, wenn mehrere Modelle laufen; lange Fehlertexte gekürzt (voller Text beim Darüberfahren)
     const many = new Set(cmpLive.rows.map((r) => r.model)).size > 1;
@@ -2714,7 +2751,7 @@ function renderCompareResult(last) {
   const runs = Math.max(1, ...ok.map((r) => r.repeats || 1));
   const once = runs === 1 && !last.stopped && ok.length ? T('<p class="explain">Nur ein Durchlauf: Modelle antworten nicht jedes Mal gleich. Drei Durchläufe zeigen, ob das Ergebnis hält.</p>') : "";
   const about = [T`Durchläufe je Aufgabe: ${runs}`, last.version ? `Version ${esc(last.version)}` : "", esc(last.karte || "")].filter(Boolean).join(" · ");
-  return T`<p class="explain"><b>${esc((suite && suite.titel) || T("Modellvergleich"))}</b>, ${esc(last.zeit ? fmtStand(last.zeit) : last.time)}${last.stopped ? T(" (abgebrochen)") : ""}<br>${about}</p>
+  return T`<p class="explain"><b>${esc((suite && suite.titel) || T("Modellvergleich"))}</b>${last.sprachen ? ` (${esc(last.sprachen.join(", "))})` : ""}, ${esc(last.zeit ? fmtStand(last.zeit) : last.time)}${last.stopped ? T(" (abgebrochen)") : ""}<br>${about}</p>
     ${last.fazit ? `<div class="verdict">${esc(last.fazit)}</div>` : ""}
     <div class="cmp-scroll"><table class="cmp-table cmp-main">${head}${rows}</table></div>${lateHtml}${skipped}${once}${prevHtml(res)}${beweisHtml(res)}
     ${last.teilen ? T`<button class="btn small" id="cmpShare">Ergebnis teilen …</button>
@@ -2886,16 +2923,28 @@ function bindCompare() {
   const cc = $("cmpCloudCtx");
   if (cc) cc.onchange = () => { cmpCloudCtx = +cc.value; };
   const su = $("cmpSuite");
-  if (su) su.onchange = () => { cmpSuite = su.value; if (cmpSuite === "projekt") cmpRepeats = 2; rerenderCompare(); };
+  if (su) su.onchange = () => { cmpSuite = su.value; if (cmpSuite === "projekt") cmpRepeats = 2; rerenderCompare(); $("cmpSuite").focus(); };
+  document.querySelectorAll('#cmpBox input[name="cmpLevel"]').forEach((r) => (r.onchange = () => {
+    cmpSuite = r.value; rerenderCompare();
+    const neu = document.querySelector('#cmpBox input[name="cmpLevel"]:checked');       // Pfeiltasten sollen weiter gehen
+    if (neu) neu.focus();
+  }));
+  document.querySelectorAll("#cmpBox [data-cmplang]").forEach((b) => (b.onchange = () => {
+    const l = b.dataset.cmplang, alt = cmpLangs || S.compare.grundsprachen || [];
+    cmpLangs = b.checked ? [...alt, l] : alt.filter((x) => x !== l);
+    rerenderCompare();
+    const neu = document.querySelector(`#cmpBox [data-cmplang="${l}"]`);
+    if (neu) neu.focus();
+  }));
   const pb = $("cmpPullBtn");
   if (pb) pb.onclick = () => cmpPull($("cmpPullName").value.trim());
   const st = $("cmpStart");
   if (st) st.onclick = async () => {
     const cloud = [...cmpSel].filter((m) => isCloudModel(m.replace(NOTHINK, "")));
-    if (cloud.length && ownCode(cmpSuite) && !confirm(T`Diese Aufgaben enthalten Code aus deinem Projekt. Er geht dabei an die Server von Ollama (ollama.com): ${cloud.map((m) => m.replace(NOTHINK, "")).join(", ")}.\n\nFortfahren?`)) return;
-    cmpLive = { status: T("startet …"), rows: [], suite: cmpSuite };
+    if (cloud.length && ownCode(cmpNow()) && !confirm(T`Diese Aufgaben enthalten Code aus deinem Projekt. Er geht dabei an die Server von Ollama (ollama.com): ${cloud.map((m) => m.replace(NOTHINK, "")).join(", ")}.\n\nFortfahren?`)) return;
+    cmpLive = { status: T("startet …"), rows: [], suite: cmpNow() };
     rerenderCompare();
-    try { await api("/api/compare", { quality: cmpQuality, repeats: cmpRepeats, suite: cmpSuite, cloud_ctx: cmpCloudCtx || 0, models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
+    try { await api("/api/compare", { quality: cmpQuality, repeats: cmpRepeats, suite: cmpNow(), ...(isLevel(cmpFound()) ? { sprachen: pickedLangs(cmpFound()) } : {}), cloud_ctx: cmpCloudCtx || 0, models: [...cmpSel].filter((m) => (S.models || []).some((x) => x.name === m.replace(NOTHINK, ""))) }); }
     catch (e) { cmpLive = null; toast(e.message, 6000); rerenderCompare(); }
   };
   const sp = $("cmpStop");
@@ -2917,7 +2966,7 @@ async function cmpPull(name) {
 }
 
 async function onCompareEvent(ev) {
-  if (!cmpLive) cmpLive = { status: "", rows: [], suite: cmpSuite };
+  if (!cmpLive) cmpLive = { status: "", rows: [], suite: cmpNow() };
   const prog = cmpLive.prog || (cmpLive.prog = {});
   if (ev.phase === "testprojekt") {          // großes Projekt: Download beim ersten Lauf
     cmpLive.status = ev.text; cmpLive.loading = true;
@@ -5697,10 +5746,10 @@ function modelsHtml() {
     <div class="modal-actions"><button class="btn" id="mgClose">Schließen</button></div>`;
 }
 
-const SUITE_SHORT = { standard: "Standard", sammlung: T("Sammlung"), schwer: T("schwer"), sehrschwer: T("sehr schwer"), sprachen: T("Weitere Sprachen"), gross: T("großes Projekt"), ui5: "UI5", sqlscript: "SQLScript", abap: "ABAP" };
+const SUITE_SHORT = { standard: T("Kurztest"), sammlung: T("leicht"), schwer: T("mittel"), sehrschwer: T("schwer"), sprachen: T("Weitere Sprachen"), gross: T("großes Projekt"), ui5: "UI5", sqlscript: "SQLScript", abap: "ABAP" };
 
 function measureLine(res) {
-  return ["standard", "schwer", "sehrschwer", "sprachen", "ui5", "sqlscript", "abap", "gross", "sammlung"].filter((k) => res[k])
+  return ["standard", "sammlung", "schwer", "sehrschwer", "sprachen", "ui5", "sqlscript", "abap", "gross"].filter((k) => res[k])
     .map((k) => `${SUITE_SHORT[k]} ${res[k].solved}/${res[k].attempts}`).join(" · ");
 }
 

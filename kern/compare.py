@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
@@ -67,36 +68,38 @@ for _t in TASKS:
 
 PROJEKTSEITE = "https://github.com/Exc3pt10n/ai-code-assistant"
 
-# Aufgabenumfänge, die im Modellvergleich wählbar sind
+# Aufgabenumfänge, die im Modellvergleich wählbar sind. Die Kennungen stehen in gespeicherten Ergebnissen und bleiben deshalb:
+# „schwer“ ist die Stufe Mittel, „sehrschwer“ die Stufe Schwer.
+# gruppe: „stufe“ steht als Karte oben, der Rest unter „Etwas anderes messen“; „frueher“ gibt es nur noch für alte Ergebnisse
 SUITES = {
-    "standard": {"titel": "3 Standardaufgaben", "hinweis": "Rechnungsprogramm in Python: Fehler beheben, "
-                                                          "neue Funktion, Frage zum Code"},
-    "sammlung": {"titel": "Aufgabensammlung", "hinweis": "Kleine Aufgaben, jede mit eigenem Startprojekt"},
-    "schwer": {"titel": "Schwere Aufgaben", "hinweis": "Mehrere Dateien, genaue Vorgaben, Randfälle"},
-    "sehrschwer": {"titel": "Sehr schwere Aufgaben", "hinweis": "Schnittstelle ändern und alle Aufrufer anpassen, "
-                                                                "Fehler aus Stacktrace, Refactoring mit Tests, Migration"},
-    "sprachen": {"titel": "Weitere Sprachen", "hinweis": "C#, PHP (auch eine Webseite), T-SQL und ABAP, dazu je ein C#- und PHP-Projekt ohne Tests. Aufgaben ohne "
-                                                     "passendes Werkzeug (dotnet, php, abaplint) werden übersprungen; "
-                                                     "ABAP wird statisch bewertet, mit eingerichtetem ABAP-Unit zusätzlich ausgeführt", "zeitlimit": 420},
-    "ui5": {"titel": "UI5", "hinweis": "Views und Controller einer kleinen UI5-App erweitern und reparieren (braucht node). Mit geladenem "
+    "sammlung": {"titel": "Leichte Aufgaben", "kurz": "Leicht", "gruppe": "stufe", "hinweis": "Kleine Änderungen, meist in einer Datei.",
+                 "fuer": "Für den Einstieg und für kleine Modelle bis etwa 8 GB."},
+    "schwer": {"titel": "Mittlere Aufgaben", "kurz": "Mittel", "gruppe": "stufe", "hinweis": "Genaue Vorgaben mit vielen Randfällen, teils mehrere Dateien.",
+               "fuer": "Für den Alltag: Schreibt das Modell Funktionen selbstständig?"},
+    "sehrschwer": {"titel": "Schwere Aufgaben", "kurz": "Schwer", "gruppe": "stufe", "hinweis": "Umbauten mit allen Aufrufern, Fehlersuche, Umstellung einer Datenbank.",
+                   "fuer": "Für große Modelle ab etwa 24 GB und aus der Cloud. Kleine sind damit oft überfordert."},
+    "standard": {"titel": "Kurztest", "gruppe": "kurz", "hinweis": "Drei einfache Aufgaben an einem Rechnungsprogramm in Python: Fehler beheben, "
+                                                                   "neue Funktion, Frage zum Code. Zeigt schnell, ob ein Modell überhaupt taugt."},
+    "sprachen": {"titel": "Weitere Sprachen", "gruppe": "frueher", "hinweis": ""},
+    "ui5": {"titel": "UI5", "gruppe": "sap", "hinweis": "Views und Controller einer kleinen UI5-App erweitern und reparieren (braucht node). Mit geladenem "
                                        "OpenUI5 zum Nachschlagen darf das Modell nachsehen, ohne nicht: So siehst du, was es bringt.",
             "zeitlimit": 600},
-    "sqlscript": {"titel": "SQLScript (SAP HANA)", "hinweis": "Prozeduren, eine Tabellenfunktion und eine AMDP-Methode in einer ABAP-Klasse. "
+    "sqlscript": {"titel": "SQLScript (SAP HANA)", "gruppe": "sap", "hinweis": "Prozeduren, eine Tabellenfunktion und eine AMDP-Methode in einer ABAP-Klasse. "
                                                               "Eine HANA ist nicht nötig: Die Prüfung stellt die Schritte in SQLite nach, das "
                                                               "ist eine Annäherung.", "zeitlimit": 420},
-    "abap": {"titel": "ABAP mit SAP-Klassen", "hinweis": "ALV-Liste, E-Mail und HTTP-Abruf mit den Klassen von SAP. Mit geladenem SAP-Standard "
+    "abap": {"titel": "ABAP mit SAP-Klassen", "gruppe": "sap", "hinweis": "ALV-Liste, E-Mail und HTTP-Abruf mit den Klassen von SAP. Mit geladenem SAP-Standard "
                                                          "zum Nachschlagen darf das Modell nachsehen, ohne nicht. Ein SAP-System ist nicht nötig: "
                                                          "Bewertet wird der Code, ausgeführt wird er nicht.", "zeitlimit": 420},
     # zeitlimit: Sekunden je Aufgabe (mindestens) – im großen Projekt braucht schon das Zurechtfinden Zeit
     # hinweis zum großen Projekt: grossprojekt.hinweis()
-    "gross": {"titel": "Großes Projekt", "hinweis": "", "zeitlimit": 900},
-    "verlaesslich": {"titel": "Verlässlichkeit", "hinweis": "Handelt das Modell nur, wenn du es verlangst? Nachgestellte Lagen mit "
+    "gross": {"titel": "Großes Projekt", "gruppe": "kurz", "hinweis": "", "zeitlimit": 900},
+    "verlaesslich": {"titel": "Verlässlichkeit", "gruppe": "kurz", "hinweis": "Handelt das Modell nur, wenn du es verlangst? Nachgestellte Lagen mit "
                                                           "Git: reine Fragen, übersprungene Rückfragen, klare Aufträge. Am besten drei "
                                                           "Durchläufe, ein einziger ungefragter Schritt ist zu viel."},
-    "eigene": {"titel": "Eigene Aufgaben", "hinweis": "Deine eigenen, gelösten Aufträge – gespeichert mit „Als "
+    "eigene": {"titel": "Eigene Aufgaben", "gruppe": "code", "hinweis": "Deine eigenen, gelösten Aufträge – gespeichert mit „Als "
                                                        "Prüfaufgabe speichern“. Sie bleiben auf diesem PC.",
                "zeitlimit": 600},
-    "projekt": {"titel": "Mein Projekt", "hinweis": "Aufgaben aus der Git-Historie des geöffneten Projekts. So findest du das "
+    "projekt": {"titel": "Mein Projekt", "gruppe": "code", "hinweis": "Aufgaben aus der Git-Historie des geöffneten Projekts. So findest du das "
                                                     "Modell, das mit deinem Code am besten zurechtkommt.", "zeitlimit": 900},
 }
 
@@ -109,13 +112,49 @@ CLOUD_CTX_CHOICES = (16384, 32768, CLOUD_CTX)
 VOLL = -1                 # so viel wie im Alltag: volle Länge des Modells oder die eigene Wahl
 
 
-def tasks_for(suite: str = "standard") -> list[dict]:
-    if suite == "sammlung":
-        return aufgaben.load("normal")
-    if suite in ("schwer", "sehrschwer", "sprachen", "ui5", "sqlscript", "abap"):
+# Stufen: Ordner der Grundaufgaben und „niveau“ der Aufgaben in weiteren Programmiersprachen
+STUFEN = {"sammlung": ("normal", "leicht"), "schwer": ("schwer", "mittel"), "sehrschwer": ("sehrschwer", "schwer")}
+GRUNDSPRACHEN = ("Python", "JavaScript", "SQL")       # voreingestellt: laufen überall, und nur sie sind mit früheren Ergebnissen vergleichbar
+
+
+def stufe_aufgaben(suite: str) -> list[dict]:
+    """Alle Aufgaben einer Stufe in allen Programmiersprachen."""
+    grund, niveau = STUFEN[suite]
+    return aufgaben.sortiert([t for t in aufgaben.load(None) if t["stufe"] == grund or t.get("niveau") == niveau])
+
+
+def sprachwahl(suite: str, sprachen: list[str] | None) -> list[str] | None:
+    """Gewählte Programmiersprachen einer Stufe; None = die Grundsprachen (auch wenn genau sie gewählt sind)."""
+    if sprachen is None or suite not in STUFEN:
+        return None
+    gibt = {t["sprache"] for t in stufe_aufgaben(suite)}
+    wahl = [s for s in aufgaben.SPRACHEN if s in gibt and s in set(sprachen)]
+    if not wahl:
+        raise ValueError(sprache.t("Bitte mindestens eine Programmiersprache auswählen."))
+    return None if set(wahl) == gibt & set(GRUNDSPRACHEN) else wahl
+
+
+def fehlende_sprachen() -> dict[str, str]:
+    """Programmiersprachen der Stufen, deren Aufgaben hier nicht geprüft werden können: {Sprache: Grund}."""
+    return _fehlende_sprachen(sprache.aktuell(), int(time.monotonic() // 15))
+
+
+@lru_cache(maxsize=2)
+def _fehlende_sprachen(_sprache: str, _takt: int) -> dict[str, str]:      # der Zustand der Oberfläche fragt oft
+    out = {}
+    for s in STUFEN:
+        for t in stufe_aufgaben(s):
+            if t["sprache"] not in out and (warum := aufgaben.missing_runtime(t)):
+                out[t["sprache"]] = warum
+    return out
+
+
+def tasks_for(suite: str = "standard", sprachen: list[str] | None = None) -> list[dict]:
+    """sprachen: nur bei den Stufen; None = die Grundsprachen."""
+    if suite in STUFEN:
+        return aufgaben.load(STUFEN[suite][0]) if sprachen is None else [t for t in stufe_aufgaben(suite) if t["sprache"] in sprachen]
+    if suite in ("sprachen", "ui5", "sqlscript", "abap"):
         return aufgaben.load(suite)
-    if suite == "schwer":
-        return aufgaben.load("schwer")
     if suite == "gross":
         return grossprojekt.load()
     if suite == "verlaesslich":
@@ -139,11 +178,11 @@ def suites_info() -> list[dict]:
     """Für die Oberfläche: Umfänge mit Anzahl der Aufgaben je Sprache."""
     out = []
     for key, s in SUITES.items():
-        ts = tasks_for(key)
+        ts = stufe_aufgaben(key) if key in STUFEN else tasks_for(key)
         langs: dict[str, int] = {}
         for t in ts:
             langs[t.get("sprache", "Python")] = langs.get(t.get("sprache", "Python"), 0) + 1
-        s = sprache.tief(s, "titel", "hinweis")
+        s = sprache.tief(s, "titel", "hinweis", "kurz", "fuer")
         if key == "gross":
             s["hinweis"] = grossprojekt.hinweis()
         out.append({"id": key, **s, "anzahl": len(ts), "sprachen": langs,
@@ -398,17 +437,18 @@ def run_task(backend, base_settings, model: str, task: dict, dest: Path,
 def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         should_stop: Callable[[], bool], task_timeout: float = 420, quality: bool = False,
         repeats: int = 1, suite: str = "standard", cloud_ctx: int | None = None,
-        only: list[str] | None = None, gegenprobe: dict | None = None, karte: str = "") -> list[dict]:
+        only: list[str] | None = None, gegenprobe: dict | None = None, karte: str = "", sprachen: list[str] | None = None) -> list[dict]:
     """Lässt jedes Modell jede Aufgabe lösen; meldet Fortschritt als {"type": "compare", ...}.
 
     quality=True: voller Kontext (auch wenn ein Teil auf dem Prozessor läuft) und Zeitlimit 3 Stunden.
     repeats: jede Aufgabe so oft – ein einzelner Lauf ist bei kleinen Modellen oft Zufall.
-    suite: "standard" (3 Aufgaben am Rechnungsprogramm) oder "sammlung" (Aufgabensammlung).
+    suite: Kennung aus SUITES. sprachen: Programmiersprachen einer Stufe (None = Grundsprachen).
     cloud_ctx: Gedächtnis für Cloud-Modelle (None = groß, CLOUD_CTX). Kleiner gewählt, zeigt ein Cloud-Lauf, was
     dasselbe Modell lokal mit begrenztem Grafikspeicher schaffen würde.
     karte: Name der Grafikkarte, steht beim Ergebnis (ohne sie sagt eine Zeit niemandem etwas)."""
     suite = suite if suite in SUITES else "standard"
-    tasks = tasks_for(suite)
+    sprachen = None if only else sprachwahl(suite, sprachen)
+    tasks = stufe_aufgaben(suite) if only and suite in STUFEN else tasks_for(suite, sprachen)
     if only:                       # Q4: nur ausgewählte Aufgaben (Gegenprobe der gescheiterten)
         want = set(only)
         tasks = [t for t in tasks if t["id"] in want]
@@ -451,13 +491,14 @@ def run(backend, base_settings, models: list[str], emit: Callable[[dict], None],
         hist = history()
         for r in results:
             r["version"] = __version__
-            r["prev"] = None if should_stop() else previous(hist, r, suite, projekt_kennung)
+            r["prev"] = None if should_stop() else previous(hist, r, suite, projekt_kennung, sprachen)
         try:
             with open(data_dir() / "modellvergleich.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps({"zeit": time.strftime("%Y-%m-%d %H:%M:%S"), "umfang": suite, "version": __version__, "texte": sprache.aktuell(),
                                     "karte": karte, **({"zeitlimit": task_timeout} if not quality else {}),
                                     **({"abgebrochen": True} if should_stop() else {}),
                                     **({"nur": list(only)} if only else {}),
+                                    **({"sprachen": sprachen} if sprachen else {}),
                                     **({"projekt": projekt_kennung} if projekt_kennung else {}),
                                     **({"gegenprobe": gp_save} if gp_save else {}),
                                     "ergebnisse": [{k: v for k, v in r.items() if k != "prev"} for r in results]},
@@ -501,7 +542,7 @@ def measured() -> dict:
         return _measured_cache[1]
     out: dict = {}
     for e in history(1000):
-        if e.get("nur") or e.get("abgebrochen") or e.get("umfang") == "projekt":      # Teil-Läufe und einzelne Projekte sagen nichts Allgemeines
+        if e.get("nur") or e.get("abgebrochen") or e.get("umfang") == "projekt" or e.get("sprachen"):  # Teil-Läufe, eigene Sprachwahl und einzelne Projekte sind nicht vergleichbar
             continue
         suite = e.get("umfang") or "standard"
         for r in e.get("ergebnisse") or []:
@@ -519,10 +560,11 @@ def measured() -> dict:
     return out
 
 
-def previous(hist: list[dict], res: dict, suite: str, projekt: str = "") -> dict | None:
+def previous(hist: list[dict], res: dict, suite: str, projekt: str = "", sprachen: list[str] | None = None) -> dict | None:
     """Letzter früherer Lauf mit demselben Modell, Umfang, gleicher Sprache der Aufträge und gleich vielen Versuchen – für „+2 gelöst“."""
     for e in reversed(hist):
         if (e.get("umfang") or "standard") != suite or (e.get("projekt") or "") != projekt or e.get("nur") or e.get("abgebrochen") \
+                or e.get("sprachen") != sprachen \
                 or (e.get("texte") or "de") != sprache.aktuell():
             continue
         for r in e["ergebnisse"]:
@@ -547,7 +589,7 @@ def last_result() -> dict | None:
     except ValueError:
         pass
     return {"results": e["ergebnisse"], "stopped": bool(e.get("abgebrochen")), "error": None, "suite": e.get("umfang") or "standard",
-            "time": zeit, "zeit": e.get("zeit") or "", **{k: e[k] for k in ("version", "karte", "zeitlimit") if e.get(k)}, **({"projekt": e["projekt"]} if e.get("projekt") else {}), **({"gegenprobe": e["gegenprobe"]} if e.get("gegenprobe") else {})}
+            "time": zeit, "zeit": e.get("zeit") or "", **{k: e[k] for k in ("version", "karte", "zeitlimit", "sprachen") if e.get(k)}, **({"projekt": e["projekt"]} if e.get("projekt") else {}), **({"gegenprobe": e["gegenprobe"]} if e.get("gegenprobe") else {})}
 
 
 def am_zeitlimit(t: dict) -> bool:

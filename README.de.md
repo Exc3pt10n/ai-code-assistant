@@ -117,11 +117,11 @@ Einige Funktionen gibt es [nur unter Windows](docs/ANLEITUNG.md#installation-unt
 
 | Grafikspeicher | Empfehlung der App | Größe | Gemessen |
 |---|---|---|---|
-| 24 GB | `muse-glimmer-1.5` | 19 GB | 5 von 5 schweren Aufgaben, 10 von 20 Versuchen an einem echten Projekt |
-| 8 GB | `qwen3.5:9b` | 6,6 GB | 33 von 39 kleinen Aufgaben, 3 von 15 schweren |
-| keine Grafikkarte | `qwen3.5:4b` | 3,3 GB | 2 von 3 einfachen Aufgaben, 0 von 5 schweren, viele Minuten je Aufgabe |
+| 24 GB | `muse-glimmer-1.5` | 19 GB | 5 von 5 mittleren Aufgaben, 10 von 20 Versuchen an einem echten Projekt |
+| 8 GB | `qwen3.5:9b` | 6,6 GB | 33 von 39 leichten Aufgaben, 3 von 15 mittleren |
+| keine Grafikkarte | `qwen3.5:4b` | 3,3 GB | 2 von 3 Aufgaben im Kurztest, 0 von 5 mittleren, viele Minuten je Aufgabe |
 
-*Eigene Messungen des Entwicklers mit wenigen Aufgaben, nicht mit öffentlichen Ranglisten vergleichbar. 24 GB: RX 7900 XTX, schwere Aufgaben in einem Durchlauf. 8 GB: Laptop mit RTX 5050.*
+*Eigene Messungen des Entwicklers mit wenigen Aufgaben, nicht mit öffentlichen Ranglisten vergleichbar. 24 GB: RX 7900 XTX, mittlere Aufgaben in einem Durchlauf. 8 GB: Laptop mit RTX 5050.*
 
 Empfohlen sind 32 GB Arbeitsspeicher, mindestens 16 GB. Du kannst auch Cloud-Modelle von Ollama nutzen, dann verlässt dein Code aber den PC.
 

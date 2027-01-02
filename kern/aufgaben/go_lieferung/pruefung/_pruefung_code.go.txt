@@ -1,0 +1,147 @@
+package shop
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func P(name string, f func() bool) {
+	defer func() {
+		if e := recover(); e != nil {
+			fmt.Println("\nFEHLER "+name+":", e)
+		}
+	}()
+	if f() {
+		fmt.Println("\nOK " + name)
+	} else {
+		fmt.Println("\nFEHLER " + name)
+	}
+}
+
+var _ = errors.Is
+
+type zzL struct {
+	sku string
+	n   int
+}
+
+func zzShop(l ...zzL) *Shop {
+	i := NewInventory()
+	for _, x := range l {
+		i.Add(x.sku, x.n)
+	}
+	return NewShop(i)
+}
+
+func zzBest(s *Shop, id string, l ...zzL) *Order {
+	o := &Order{ID: id}
+	for _, x := range l {
+		o.Lines = append(o.Lines, &Line{SKU: x.sku, Quantity: x.n, UnitCents: 100})
+	}
+	s.AddOrder(o)
+	return o
+}
+
+func zzLiefert(s *Shop, id string, soll int) bool {
+	n, err := s.Ship(id)
+	return err == nil && n == soll
+}
+
+func TestZZPruefung(t *testing.T) {
+	P("Bestellung ist anfangs offen", func() bool {
+		s := zzShop()
+		o := zzBest(s, "A-1", zzL{"a", 5})
+		return o.Status() == "open" && o.Lines[0].Shipped == 0 && zzLiefert(s, "A-1", 0) && o.Status() == "open"
+	})
+	P("Teillieferung", func() bool {
+		s := zzShop(zzL{"a", 3})
+		o := zzBest(s, "A-1", zzL{"a", 5}, zzL{"b", 1})
+		return zzLiefert(s, "A-1", 3) && o.Status() == "partial" && o.Lines[0].Shipped == 3 && s.Inventory.Available("a") == 0
+	})
+	P("Rest folgt und Bestellung ist fertig", func() bool {
+		s := zzShop(zzL{"a", 3})
+		o := zzBest(s, "A-1", zzL{"a", 5})
+		s.Ship("A-1")
+		s.Inventory.Add("a", 10)
+		return zzLiefert(s, "A-1", 2) && o.Status() == "done" && s.Inventory.Available("a") == 8 && zzLiefert(s, "A-1", 0)
+	})
+	P("gleicher Artikel in zwei Positionen", func() bool {
+		s := zzShop(zzL{"a", 4})
+		o := zzBest(s, "A-1", zzL{"a", 3}, zzL{"a", 3})
+		return zzLiefert(s, "A-1", 4) && o.Lines[0].Shipped == 3 && o.Lines[1].Shipped == 1
+	})
+	P("Stornieren legt Ware zurück", func() bool {
+		s := zzShop(zzL{"a", 3})
+		o := zzBest(s, "A-1", zzL{"a", 5})
+		s.Ship("A-1")
+		err := s.Cancel("A-1")
+		return err == nil && o.Status() == "cancelled" && s.Inventory.Available("a") == 3 && o.Lines[0].Shipped == 0
+	})
+	P("Stornieren ohne Lieferung", func() bool {
+		s := zzShop(zzL{"a", 3})
+		o := zzBest(s, "A-1", zzL{"a", 5}, zzL{"b", 1})
+		return s.Cancel("A-1") == nil && o.Status() == "cancelled" && s.Inventory.Available("a") == 3
+	})
+	P("storniert: liefern und erneut stornieren scheitern", func() bool {
+		s := zzShop(zzL{"a", 3})
+		zzBest(s, "A-1", zzL{"a", 5})
+		s.Cancel("A-1")
+		n, err := s.Ship("A-1")
+		return n == 0 && errors.Is(err, ErrCancelled) && errors.Is(s.Cancel("A-1"), ErrCancelled) && s.Inventory.Available("a") == 3
+	})
+	P("unbekannte Bestellung", func() bool {
+		s := zzShop()
+		n, err := s.Ship("X")
+		return n == 0 && errors.Is(err, ErrUnknown) && errors.Is(s.Cancel("X"), ErrUnknown)
+	})
+	P("Wareneingang beliefert in Reihenfolge", func() bool {
+		s := zzShop()
+		b := zzBest(s, "B-2", zzL{"a", 4})
+		a := zzBest(s, "A-1", zzL{"a", 4})
+		zzBest(s, "C-3", zzL{"b", 1})
+		zzBest(s, "D-4", zzL{"a", 1})
+		s.Cancel("D-4")
+		ids, err := s.Restock("a", 5)
+		leer, err2 := s.Restock("z", 1)
+		return err == nil && err2 == nil && strings.Join(ids, ",") == "B-2,A-1" && len(leer) == 0 && b.Status() == "done" && a.Lines[0].Shipped == 1
+	})
+	P("Wareneingang mit Menge 0 ändert nichts", func() bool {
+		s := zzShop(zzL{"a", 3})
+		o := zzBest(s, "A-1", zzL{"a", 5})
+		ids, err := s.Restock("a", 0)
+		return len(ids) == 0 && errors.Is(err, ErrQuantity) && o.Status() == "open" && s.Inventory.Available("a") == 3
+	})
+	P("offener Wert", func() bool {
+		s := zzShop(zzL{"a", 3})
+		zzBest(s, "A-1", zzL{"a", 5})
+		zzBest(s, "B-2", zzL{"b", 2})
+		zzBest(s, "C-3", zzL{"a", 9})
+		s.Ship("A-1")
+		s.Cancel("C-3")
+		return OpenValueCents(s) == 400
+	})
+	P("Übersicht nach Nummer sortiert", func() bool {
+		s := zzShop(zzL{"a", 3})
+		zzBest(s, "C-3", zzL{"b", 1})
+		zzBest(s, "A-1", zzL{"a", 5})
+		zzBest(s, "B-2", zzL{"b", 2})
+		s.Ship("A-1")
+		s.Cancel("B-2")
+		return strings.Join(Summary(s), ",") == "A-1: partial (3/5),B-2: cancelled,C-3: open (0/1)"
+	})
+	P("CSV-Export", func() bool {
+		s := zzShop(zzL{"a", 3})
+		zzBest(s, "C-3", zzL{"a", 2})
+		zzBest(s, "A-1", zzL{"a", 5})
+		s.Ship("C-3")
+		s.Ship("A-1")
+		return CSV(s) == "id;shipped\nC-3;yes\nA-1;no\n"
+	})
+	P("Bestellung ohne Positionen", func() bool {
+		s := zzShop()
+		o := zzBest(s, "A-1")
+		return o.Status() == "done" && Summary(s)[0] == "A-1: done (0/0)"
+	})
+}

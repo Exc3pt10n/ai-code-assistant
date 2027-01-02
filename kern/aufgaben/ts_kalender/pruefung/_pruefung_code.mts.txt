@@ -1,0 +1,22 @@
+import { RoomCalendar, OverlapError } from "../calendar.ts";
+
+function P(name, f) {
+  try { console.log((f() ? "OK " : "FEHLER ") + name); }
+  catch (e) { console.log("FEHLER " + name + ": " + String((e && e.message) || e).split("\n")[0]); }
+}
+const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const wirft = (art, f) => { try { f(); return false; } catch (e) { return e instanceof art; } };
+
+const neu = () => { const c = new RoomCalendar(); c.book(540, 600, "a"); c.book(720, 780, "b"); return c; };
+const liste = (c) => c.bookings().map((b) => `${b.id}:${b.start}-${b.end}${b.title}`).join(" ");
+const frei = (c, a, b, m) => c.freeSlots(a, b, m).map((x) => `${x.start}-${x.end}`).join(" ");
+P("Buchungen nach Beginn sortiert", () => { const c = neu(); return c.book(0, 60, "c") === 3 && liste(c) === "3:0-60c 1:540-600a 2:720-780b"; });
+P("direkt anschließend ist erlaubt", () => neu().book(600, 720, "c") === 3);
+P("Überschneidung wird abgelehnt", () => { const c = neu(); return [[540, 600], [500, 541], [599, 610], [550, 560], [500, 700]].every(([a, b]) => wirft(OverlapError, () => c.book(a, b, "x"))) && c.bookings().length === 2; });
+P("ungültige Zeiten werden zuerst geprüft", () => { const c = neu(); return [[-1, 60], [1400, 1441], [550, 550]].every(([a, b]) => wirft(RangeError, () => c.book(a, b, "x"))) && c.book(1380, 1440, "x") === 3; });
+P("Nummern werden nie neu vergeben", () => { const c = neu(); return c.cancel(2) === true && c.cancel(2) === false && c.cancel(9) === false && c.book(720, 780, "n") === 3; });
+P("Verlegen über die eigene alte Zeit", () => { const c = neu(); return c.move(1, 560, 620) === true && liste(c) === "1:560-620a 2:720-780b"; });
+P("Verlegen mit Fehler ändert nichts", () => { const c = neu(); return wirft(OverlapError, () => c.move(1, 700, 730)) && wirft(RangeError, () => c.move(1, 700, 600)) && c.move(7, 5, 1) === false && liste(c) === "1:540-600a 2:720-780b"; });
+P("freie Zeiten zugeschnitten", () => { const c = neu(); return frei(c, 560, 1000, 1) === "600-720 780-1000" && frei(c, 0, 1440, 130) === "0-540 780-1440" && frei(c, 600, 720, 120) === "600-720"; });
+P("freie Zeiten an den Grenzen", () => { const c = neu(); return frei(c, -50, 2000, 0) === "0-540 600-720 780-1440" && frei(c, 550, 590, 0) + frei(c, 700, 600, 1) + frei(c, 540, 600, -5) === ""; });
+P("gelieferte Liste ist eine Kopie", () => { const c = neu(); const l = c.bookings(); l.length = 0; return c.bookings().length === 2; });

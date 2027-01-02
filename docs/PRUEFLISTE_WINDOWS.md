@@ -1,6 +1,6 @@
 # Prüfliste vor einer Veröffentlichung
 
-Stand: Version 0.60.11. Die automatischen Tests decken das meiste ab. Diese Liste nennt, was vor der Freigabe grün sein muss und
+Stand: Version 0.60.14. Die automatischen Tests decken das meiste ab. Diese Liste nennt, was vor der Freigabe grün sein muss und
 was nur ein echter Rechner zeigen kann. Auffälliges mit **Einstellungen → Über und Hilfe → Fehlerbericht speichern** festhalten.
 
 ## Automatisch, muss grün sein
@@ -21,7 +21,7 @@ was nur ein echter Rechner zeigen kann. Auffälliges mit **Einstellungen → Üb
 
 - [ ] Testreihe „Verlässlichkeit“, drei Durchläufe ([VERLAESSLICHKEIT.md](VERLAESSLICHKEIT.md)), wenn sich am Umgang mit Aufträgen
       und Rückfragen etwas geändert hat
-- [ ] Modellvergleich „Schwere Aufgaben“ und „Aufgabensammlung“, wenn sich am Ablauf des Agenten etwas geändert hat. Vergleichswerte
+- [ ] Modellvergleich „Mittel“ und „Leicht“, wenn sich am Ablauf des Agenten etwas geändert hat. Vergleichswerte
       mit `qwen3.5:9b` auf 8 GB: 3 von 15 und 33 von 39
 
 ## Nur auf einem echten Windows-Rechner zu sehen

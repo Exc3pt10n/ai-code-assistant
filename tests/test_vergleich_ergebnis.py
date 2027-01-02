@@ -142,3 +142,67 @@ def test_recommended_models_for_every_card_size(monkeypatch):
         assert d["model_mem"]["kind"] == "ram" and [profil["model"]] == empfohlen(d["model_mem"]) == [erwartet], ram
         assert groesse[erwartet] == profil["size_gb"] <= d["model_mem"]["gb"] or ram == 3.0
     assert empfohlen(None) == klein                                           # Grafikspeicher unbekannt
+
+
+# ---------------------------------------------------------------- Stufen und Programmiersprachen
+def test_levels_offer_common_languages():
+    info = {s["id"]: s for s in compare.suites_info()}
+    stufen = [s for s in info.values() if s["gruppe"] == "stufe"]
+    assert [s["kurz"] for s in stufen] == ["Leicht", "Mittel", "Schwer"] and all(s["hinweis"] and s["fuer"] for s in stufen)
+    for s in stufen:
+        assert {"Python", "JavaScript", "TypeScript", "Java", "C#", "Go", "PHP", "SQL"} <= set(s["sprachen"]), s["id"]
+        assert len({t["id"] for t in s["tasks"]}) == s["anzahl"]
+    assert {s["gruppe"] for s in info.values()} == {"stufe", "kurz", "code", "sap", "frueher"}
+
+
+def test_default_languages_keep_old_results_comparable():
+    for suite, n in (("sammlung", 13), ("schwer", 5), ("sehrschwer", 5)):
+        grund = compare.tasks_for(suite)
+        assert len(grund) == n and {t["sprache"] for t in grund} == set(compare.GRUNDSPRACHEN)
+        assert compare.sprachwahl(suite, ["SQL", "JavaScript", "Python"]) is None
+        assert {t["id"] for t in compare.tasks_for(suite, list(compare.GRUNDSPRACHEN))} == {t["id"] for t in grund}
+    assert compare.sprachwahl("schwer", ["Go", "Quatsch", "Java"]) == ["Java", "Go"]
+    assert compare.sprachwahl("standard", ["Go"]) is None
+    with pytest.raises(ValueError):
+        compare.sprachwahl("schwer", [])
+
+
+def test_own_language_choice_is_measured_and_kept_apart(tmp_path, monkeypatch):
+    from test_core import SammlungBackend, settings
+    monkeypatch.setenv("KERN_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(compare, "_measured_cache", None)
+    if compare.aufgaben.missing_runtime(next(t for t in compare.aufgaben.load("weitere") if t["id"] == "ts_woerter")):
+        pytest.skip("node ab 22.18 fehlt")
+
+    def lauf(**k):
+        return compare.run(SammlungBackend(), settings(tmp_path), ["m"], lambda e: None, lambda: False, suite="sammlung", **k)[0]
+    erst = lauf(sprachen=["TypeScript"])
+    assert [t["id"] for t in erst["tasks"]] == ["ts_woerter"] and erst["solved"] == 1 and erst["prev"] is None
+    assert compare.measured() == {} and compare.last_result()["sprachen"] == ["TypeScript"]
+    assert lauf(sprachen=["TypeScript"])["prev"]["solved"] == 1
+    assert compare.previous(compare.history(), erst, "sammlung") is None          # Grundsprachen: kein Vergleich mit TypeScript
+    nur = lauf(only=["ts_woerter"])                                              # Gegenprobe findet Aufgaben in jeder Sprache
+    assert [t["id"] for t in nur["tasks"]] == ["ts_woerter"]
+
+
+def test_missing_tools_are_named(monkeypatch):
+    monkeypatch.setattr(compare.aufgaben.shutil, "which", lambda name: None)
+    compare._fehlende_sprachen.cache_clear()
+    try:
+        fehlt = compare.fehlende_sprachen()
+    finally:
+        compare._fehlende_sprachen.cache_clear()
+    assert {"JavaScript", "TypeScript", "Java", "Go", "C#", "PHP"} <= set(fehlt) and not {"Python", "SQL"} & set(fehlt)
+    assert "JDK" in fehlt["Java"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node nicht installiert")
+def test_recommended_level_fits_the_computer():
+    js = (UI / "app.js").read_text(encoding="utf-8")
+    teile = [re.search(rf"^function {f}\(.*?\n}}", js, re.S | re.M)[0] for f in ("isCloudModel", "modelMem", "cmpFit")]
+    for modell, mem, soll in (("m", {"kind": "vram", "gb": 24}, "sehrschwer"), ("m", {"kind": "vram", "gb": 16}, "schwer"),
+                              ("m", {"kind": "unified", "gb": 8}, "sammlung"), ("m", {"kind": "ram", "gb": 32}, "standard"),
+                              ("m", None, "sammlung"), ("m:31b-cloud", {"kind": "ram", "gb": 8}, "sehrschwer")):
+        stand = {"settings": {"model": modell}, "hardware": {"model_mem": mem}}
+        code = "\n".join([f"const S = {json.dumps(stand)};", *teile, "console.log(cmpFit());"])
+        assert subprocess.run(["node", "-"], input=code, capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip() == soll

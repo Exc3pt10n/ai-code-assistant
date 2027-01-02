@@ -1,0 +1,28 @@
+import java.util.*;
+import java.util.concurrent.Callable;
+
+public class Pruefung {
+    static void P(String name, Callable<Boolean> f) {
+        try { System.out.println((f.call() ? "OK " : "FEHLER ") + name); }
+        catch (Throwable e) { System.out.println("FEHLER " + name + ": " + e); }
+    }
+    static boolean wirft(Class<?> art, Runnable r) {
+        try { r.run(); return false; } catch (Throwable e) { return art.isInstance(e); }
+    }
+
+    static RoomCalendar neu() { RoomCalendar c = new RoomCalendar(); c.book(540, 600, "a"); c.book(720, 780, "b"); return c; }
+    static String liste(RoomCalendar c) { StringBuilder s = new StringBuilder(); for (Booking b : c.bookings()) s.append(b.id + ":" + b.start + "-" + b.end + b.title + " "); return s.toString().trim(); }
+    static String frei(RoomCalendar c, int a, int b, int m) { StringBuilder s = new StringBuilder(); for (Slot x : c.freeSlots(a, b, m)) s.append(x.start + "-" + x.end + " "); return s.toString().trim(); }
+    public static void main(String[] args) {
+        P("Buchungen nach Beginn sortiert", () -> { RoomCalendar c = neu(); return c.book(0, 60, "c") == 3 && liste(c).equals("3:0-60c 1:540-600a 2:720-780b"); });
+        P("direkt anschließend ist erlaubt", () -> { RoomCalendar c = neu(); return c.book(600, 720, "c") == 3; });
+        P("Überschneidung wird abgelehnt", () -> { RoomCalendar c = neu(); for (int[] z : new int[][]{{540, 600}, {500, 541}, {599, 610}, {550, 560}, {500, 700}}) if (!wirft(IllegalStateException.class, () -> c.book(z[0], z[1], "x"))) return false; return c.bookings().size() == 2; });
+        P("ungültige Zeiten werden zuerst geprüft", () -> { RoomCalendar c = neu(); return wirft(IllegalArgumentException.class, () -> c.book(-1, 60, "x")) && wirft(IllegalArgumentException.class, () -> c.book(1400, 1441, "x")) && wirft(IllegalArgumentException.class, () -> c.book(550, 550, "x")) && c.book(1380, 1440, "x") == 3; });
+        P("Nummern werden nie neu vergeben", () -> { RoomCalendar c = neu(); return c.cancel(2) && !c.cancel(2) && !c.cancel(9) && c.book(720, 780, "n") == 3; });
+        P("Verlegen über die eigene alte Zeit", () -> { RoomCalendar c = neu(); return c.move(1, 560, 620) && liste(c).equals("1:560-620a 2:720-780b"); });
+        P("Verlegen mit Fehler ändert nichts", () -> { RoomCalendar c = neu(); return wirft(IllegalStateException.class, () -> c.move(1, 700, 730)) && wirft(IllegalArgumentException.class, () -> c.move(1, 700, 600)) && !c.move(7, 5, 1) && liste(c).equals("1:540-600a 2:720-780b"); });
+        P("freie Zeiten zugeschnitten", () -> { RoomCalendar c = neu(); return frei(c, 560, 1000, 1).equals("600-720 780-1000") && frei(c, 0, 1440, 130).equals("0-540 780-1440") && frei(c, 600, 720, 120).equals("600-720"); });
+        P("freie Zeiten an den Grenzen", () -> { RoomCalendar c = neu(); return frei(c, -50, 2000, 0).equals("0-540 600-720 780-1440") && frei(c, 550, 590, 0).isEmpty() && frei(c, 700, 600, 1).isEmpty() && frei(c, 540, 600, -5).isEmpty(); });
+        P("gelieferte Liste ist eine Kopie", () -> { RoomCalendar c = neu(); try { c.bookings().clear(); } catch (UnsupportedOperationException e) { } return c.bookings().size() == 2; });
+    }
+}

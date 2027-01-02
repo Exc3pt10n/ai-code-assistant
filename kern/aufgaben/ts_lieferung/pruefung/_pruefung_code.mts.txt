@@ -1,0 +1,33 @@
+import { Inventory } from "../inventory.ts";
+import { Line, Order, UnknownOrderError, CancelledError } from "../order.ts";
+import { Shop } from "../shop.ts";
+import { openValueCents, summary, csv } from "../report.ts";
+
+function P(name, f) {
+  try { console.log((f() ? "OK " : "FEHLER ") + name); }
+  catch (e) { console.log("FEHLER " + name + ": " + String((e && e.message) || e).split("\n")[0]); }
+}
+const gleich = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const wirft = (art, f) => { try { f(); return false; } catch (e) { return e instanceof art; } };
+
+const shop = (l = []) => { const i = new Inventory(); for (const [s, n] of l) i.add(s, n); return new Shop(i); };
+const best = (s, id, l) => { const o = new Order(id, l.map(([a, n]) => new Line(a, n, 100))); s.addOrder(o); return o; };
+const liste = (l) => l.join(",");
+const storniert = (s, id) => wirft(CancelledError, () => s.ship(id)) && wirft(CancelledError, () => s.cancel(id));
+const unbekannt = (s, id) => wirft(UnknownOrderError, () => s.ship(id)) && wirft(UnknownOrderError, () => s.cancel(id));
+const ungueltig = (s) => wirft(RangeError, () => s.restock("a", 0));
+
+P("Bestellung ist anfangs offen", () => { const s = shop(); const o = best(s, "A-1", [["a", 5]]); return o.status() === "open" && o.lines[0].shipped === 0 && s.ship("A-1") === 0 && o.status() === "open"; });
+P("Teillieferung", () => { const s = shop([["a", 3]]); const o = best(s, "A-1", [["a", 5], ["b", 1]]); return s.ship("A-1") === 3 && o.status() === "partial" && o.lines[0].shipped === 3 && s.inventory.available("a") === 0; });
+P("Rest folgt und Bestellung ist fertig", () => { const s = shop([["a", 3]]); const o = best(s, "A-1", [["a", 5]]); s.ship("A-1"); s.inventory.add("a", 10); return s.ship("A-1") === 2 && o.status() === "done" && s.inventory.available("a") === 8 && s.ship("A-1") === 0; });
+P("gleicher Artikel in zwei Positionen", () => { const s = shop([["a", 4]]); const o = best(s, "A-1", [["a", 3], ["a", 3]]); return s.ship("A-1") === 4 && o.lines[0].shipped === 3 && o.lines[1].shipped === 1; });
+P("Stornieren legt Ware zurück", () => { const s = shop([["a", 3]]); const o = best(s, "A-1", [["a", 5]]); s.ship("A-1"); s.cancel("A-1"); return o.status() === "cancelled" && s.inventory.available("a") === 3 && o.lines[0].shipped === 0; });
+P("Stornieren ohne Lieferung", () => { const s = shop([["a", 3]]); const o = best(s, "A-1", [["a", 5], ["b", 1]]); s.cancel("A-1"); return o.status() === "cancelled" && s.inventory.available("a") === 3; });
+P("storniert: liefern und erneut stornieren scheitern", () => { const s = shop([["a", 3]]); best(s, "A-1", [["a", 5]]); s.cancel("A-1"); return storniert(s, "A-1") && s.inventory.available("a") === 3; });
+P("unbekannte Bestellung", () => { const s = shop(); return unbekannt(s, "X"); });
+P("Wareneingang beliefert in Reihenfolge", () => { const s = shop(); const b = best(s, "B-2", [["a", 4]]); const a = best(s, "A-1", [["a", 4]]); best(s, "C-3", [["b", 1]]); best(s, "D-4", [["a", 1]]); s.cancel("D-4"); return liste(s.restock("a", 5)) === "B-2,A-1" && b.status() === "done" && a.lines[0].shipped === 1 && liste(s.restock("z", 1)) === ""; });
+P("Wareneingang mit Menge 0 ändert nichts", () => { const s = shop([["a", 3]]); const o = best(s, "A-1", [["a", 5]]); return ungueltig(s) && o.status() === "open" && s.inventory.available("a") === 3; });
+P("offener Wert", () => { const s = shop([["a", 3]]); best(s, "A-1", [["a", 5]]); best(s, "B-2", [["b", 2]]); best(s, "C-3", [["a", 9]]); s.ship("A-1"); s.cancel("C-3"); return openValueCents(s) === 400; });
+P("Übersicht nach Nummer sortiert", () => { const s = shop([["a", 3]]); best(s, "C-3", [["b", 1]]); best(s, "A-1", [["a", 5]]); best(s, "B-2", [["b", 2]]); s.ship("A-1"); s.cancel("B-2"); return liste(summary(s)) === "A-1: partial (3/5),B-2: cancelled,C-3: open (0/1)"; });
+P("CSV-Export", () => { const s = shop([["a", 3]]); best(s, "C-3", [["a", 2]]); best(s, "A-1", [["a", 5]]); s.ship("C-3"); s.ship("A-1"); return csv(s) === "id;shipped\nC-3;yes\nA-1;no\n"; });
+P("Bestellung ohne Positionen", () => { const s = shop(); const o = best(s, "A-1", []); return o.status() === "done" && liste(summary(s)) === "A-1: done (0/0)"; });

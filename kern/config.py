@@ -126,7 +126,7 @@ PROFILES = [
         "size_gb": 6.6,
         "min_vram_gb": 7.0,
         "num_ctx": 24576,
-        "text": "Beste Wahl für Grafikkarten mit 8 GB (im Test alle Standardaufgaben gelöst).",
+        "text": "Beste Wahl für Grafikkarten mit 8 GB (im Kurztest alle Aufgaben gelöst).",
     },
     {
         "id": "schnell",
@@ -165,7 +165,7 @@ PROFILES = [
 # Die Grenzen passen zu min_vram_gb in PROFILES, damit Ersteinrichtung und Fenster „Modelle“ dasselbe empfehlen.
 CATALOG = [
     {"name": "qwen3.5:9b", "tier": 3, "gb": 6.6, "kind": "Allgemein · denkt nach", "fuer_gb": [7, 22],
-     "messung": {"quelle": "gemessen", "text": "Standard 3/3 · schwer 0/5",
+     "messung": {"quelle": "gemessen", "text": "Kurztest 3/3 · mittel 0/5",
                  "detail": "RTX 5050 Laptop (8 GB), Gedächtnis 8.192 Token, je ein Durchlauf, Version 0.10.2"},
      "hint": "Empfohlen für Grafikkarten mit 8 GB: braucht wenig Speicher für langen Kontext. Alltägliche "
              "Aufgaben gut, bei schweren Aufgaben deutlich schwächer als große Modelle."},
@@ -177,9 +177,9 @@ CATALOG = [
      "hint": "Empfohlen für Grafikkarten mit 4 bis 6 GB: klein und etwa doppelt so schnell, aber deutlich weniger gründlich. "
              "Auf solchen Karten noch nicht gemessen."},
     {"name": "qwen3.5:4b", "tier": 1, "gb": 3.3, "kind": "Allgemein · denkt nach", "fuer_ram": [3.3, None],
-     "messung": {"quelle": "gemessen", "text": "Standard 2/3 · schwer 0/5",
+     "messung": {"quelle": "gemessen", "text": "Kurztest 2/3 · mittel 0/5",
                  "detail": "4 Prozessorkerne ohne Grafikkarte, 16 GB Arbeitsspeicher, Gedächtnis 16.384 Token, je ein Durchlauf, "
-                           "Version 0.30.50. Einfache Aufgaben 7 bis 20 Minuten, schwere endeten nach 90 Minuten am Zeitlimit."},
+                           "Version 0.30.50. Einfache Aufgaben 7 bis 20 Minuten, mittlere endeten nach 90 Minuten am Zeitlimit."},
      "hint": "Empfohlen ohne Grafikkarte ab etwa 11 GB Arbeitsspeicher: schafft einfache Aufgaben und Fragen, braucht dafür aber "
              "viele Minuten. Für schwere Aufgaben zu schwach."},
     {"name": "qwen2.5-coder:1.5b", "tier": 0, "gb": 1.0, "kind": "Code", "fuer_gb": [0, 4], "fuer_ram": [0, 3.3],
@@ -194,8 +194,8 @@ CATALOG = [
     # Q3: Empfehlungen für größere Grafikkarten. „messung“ = Ergebnis des Entwicklers, auf einem PC gemessen (nicht in der Cloud).
     # „probe“ = Cloud-Fassung desselben Modells, Vorschlag für die Gegenprobe. „tier“ ordnet die Empfehlungen: Messung vor Größe.
     {"name": "muse-glimmer-1.5:latest", "tier": 8, "gb": 19.2, "kind": "Allgemein · denkt nach", "fuer_gb": [22, None],
-     "messung": {"quelle": "gemessen", "text": "schwer 5/5 · echtes Projekt 10/20",
-                 "detail": "RX 7900 XTX (24 GB). Schwere Aufgaben: ein Durchlauf, Version 0.18.0. Echtes Projekt: 10 Aufgaben aus "
+     "messung": {"quelle": "gemessen", "text": "mittel 5/5 · echtes Projekt 10/20",
+                 "detail": "RX 7900 XTX (24 GB). Mittlere Aufgaben: ein Durchlauf, Version 0.18.0. Echtes Projekt: 10 Aufgaben aus "
                            "more-itertools, zwei Durchläufe, im Median 88 s je Aufgabe, Version 0.30.1."},
      "hint": "Empfohlen für Grafikkarten mit 24 GB (z. B. RX 7900 XTX, RTX 3090/4090): löste in unseren Messungen am meisten und "
              "war viel schneller fertig als qwen3.8. Es waren wenige Aufgaben, der Abstand kann Zufall sein."},

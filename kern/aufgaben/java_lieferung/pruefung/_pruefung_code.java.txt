@@ -1,0 +1,31 @@
+import java.util.*;
+import java.util.concurrent.Callable;
+
+public class Pruefung {
+    static void P(String name, Callable<Boolean> f) {
+        try { System.out.println((f.call() ? "OK " : "FEHLER ") + name); }
+        catch (Throwable e) { System.out.println("FEHLER " + name + ": " + e); }
+    }
+    static boolean wirft(Class<?> art, Runnable r) {
+        try { r.run(); return false; } catch (Throwable e) { return art.isInstance(e); }
+    }
+
+    static Shop shop(Object... s) { Inventory i = new Inventory(); for (int k = 0; k < s.length; k += 2) i.add((String) s[k], (Integer) s[k + 1]); return new Shop(i); }
+    static Order best(Shop s, String id, Object... l) { List<Line> z = new ArrayList<>(); for (int k = 0; k < l.length; k += 2) z.add(new Line((String) l[k], (Integer) l[k + 1], 100)); Order o = new Order(id, z); s.addOrder(o); return o; }
+    public static void main(String[] args) {
+        P("Bestellung ist anfangs offen", () -> { Shop s = shop(); Order o = best(s, "A-1", "a", 5); return o.status().equals("open") && o.lines.get(0).shipped == 0 && s.ship("A-1") == 0 && o.status().equals("open"); });
+        P("Teillieferung", () -> { Shop s = shop("a", 3); Order o = best(s, "A-1", "a", 5, "b", 1); return s.ship("A-1") == 3 && o.status().equals("partial") && o.lines.get(0).shipped == 3 && s.inventory.available("a") == 0; });
+        P("Rest folgt und Bestellung ist fertig", () -> { Shop s = shop("a", 3); Order o = best(s, "A-1", "a", 5); s.ship("A-1"); s.inventory.add("a", 10); return s.ship("A-1") == 2 && o.status().equals("done") && s.inventory.available("a") == 8 && s.ship("A-1") == 0; });
+        P("gleicher Artikel in zwei Positionen", () -> { Shop s = shop("a", 4); Order o = best(s, "A-1", "a", 3, "a", 3); return s.ship("A-1") == 4 && o.lines.get(0).shipped == 3 && o.lines.get(1).shipped == 1; });
+        P("Stornieren legt Ware zurück", () -> { Shop s = shop("a", 3); Order o = best(s, "A-1", "a", 5); s.ship("A-1"); s.cancel("A-1"); return o.status().equals("cancelled") && s.inventory.available("a") == 3 && o.lines.get(0).shipped == 0; });
+        P("Stornieren ohne Lieferung", () -> { Shop s = shop("a", 3); Order o = best(s, "A-1", "a", 5, "b", 1); s.cancel("A-1"); return o.status().equals("cancelled") && s.inventory.available("a") == 3; });
+        P("storniert: liefern und erneut stornieren scheitern", () -> { Shop s = shop("a", 3); best(s, "A-1", "a", 5); s.cancel("A-1"); return wirft(IllegalStateException.class, () -> s.ship("A-1")) && wirft(IllegalStateException.class, () -> s.cancel("A-1")) && s.inventory.available("a") == 3; });
+        P("unbekannte Bestellung", () -> { Shop s = shop(); return wirft(IllegalArgumentException.class, () -> s.ship("X")) && wirft(IllegalArgumentException.class, () -> s.cancel("X")); });
+        P("Wareneingang beliefert in Reihenfolge", () -> { Shop s = shop(); Order b = best(s, "B-2", "a", 4), a = best(s, "A-1", "a", 4); best(s, "C-3", "b", 1); best(s, "D-4", "a", 1); s.cancel("D-4"); return new ArrayList<>(s.restock("a", 5)).equals(Arrays.asList("B-2", "A-1")) && b.status().equals("done") && a.lines.get(0).shipped == 1 && new ArrayList<>(s.restock("z", 1)).isEmpty(); });
+        P("Wareneingang mit Menge 0 ändert nichts", () -> { Shop s = shop("a", 3); Order o = best(s, "A-1", "a", 5); return wirft(IllegalArgumentException.class, () -> s.restock("a", 0)) && o.status().equals("open") && s.inventory.available("a") == 3; });
+        P("offener Wert", () -> { Shop s = shop("a", 3); best(s, "A-1", "a", 5); best(s, "B-2", "b", 2); best(s, "C-3", "a", 9); s.ship("A-1"); s.cancel("C-3"); return Report.openValueCents(s) == 400; });
+        P("Übersicht nach Nummer sortiert", () -> { Shop s = shop("a", 3); best(s, "C-3", "b", 1); best(s, "A-1", "a", 5); best(s, "B-2", "b", 2); s.ship("A-1"); s.cancel("B-2"); return new ArrayList<>(Report.summary(s)).equals(Arrays.asList("A-1: partial (3/5)", "B-2: cancelled", "C-3: open (0/1)")); });
+        P("CSV-Export", () -> { Shop s = shop("a", 3); best(s, "C-3", "a", 2); best(s, "A-1", "a", 5); s.ship("C-3"); s.ship("A-1"); return Report.csv(s).equals("id;shipped\nC-3;yes\nA-1;no\n"); });
+        P("Bestellung ohne Positionen", () -> { Shop s = shop(); Order o = best(s, "A-1"); return o.status().equals("done") && Report.summary(s).get(0).equals("A-1: done (0/0)"); });
+    }
+}

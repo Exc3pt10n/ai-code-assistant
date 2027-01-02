@@ -475,7 +475,7 @@ class App:
             "compare": {"running": self.comparing and not self.eichung.laeuft, "last": compare.anzeige(self.compare_last),
                         "progress": self.compare_progress if self.comparing else None,
                         "tasks": [{"id": t["id"], "titel": sprache.t(t["titel"]), "prompt": sprache.t(t["prompt"])} for t in compare.TASKS],
-                        "suites": self._compare_suites(), "node": bool(compare.aufgaben.node_cmd()),
+                        "suites": self._compare_suites(), "fehlt": compare.fehlende_sprachen(), "grundsprachen": compare.GRUNDSPRACHEN,
                         "suggestions": sprache.tief(compare.SUGGESTIONS, "hint")},
             "native_window": self.native_window,
             "notify_available": meldung.verfuegbar(),
@@ -1954,7 +1954,8 @@ class App:
                            only=ids, gegenprobe={"von": of, "modell": model, "basis": base})
 
     def compare_start(self, models: list[str], quality: bool = False, repeats: int = 1, suite: str = "standard",
-                      cloud_ctx: int | None = None, only: list[str] | None = None, gegenprobe: dict | None = None):
+                      cloud_ctx: int | None = None, only: list[str] | None = None, gegenprobe: dict | None = None, sprachen: list[str] | None = None):
+        sprachen = None if only else compare.sprachwahl(suite, sprachen)
         models = [m for m in dict.fromkeys(str(m).strip() for m in models) if m]
         if not models:
             raise ValueError(sprache.t("Bitte mindestens ein Modell auswählen."))
@@ -1991,14 +1992,14 @@ class App:
                     results = compare.run(self.backend, self.settings, models,
                                           publish, lambda: self.compare_stop, quality=quality,
                                           repeats=repeats, suite=suite, cloud_ctx=cloud_ctx, only=only,
-                                          gegenprobe=gegenprobe, karte=karte)
+                                          gegenprobe=gegenprobe, karte=karte, sprachen=sprachen)
             except Exception as e:  # noqa: BLE001
                 error = f"{type(e).__name__}: {e}"
             finally:
                 self.comparing = False
                 self.compare_last = {"results": results, "stopped": self.compare_stop, "error": error, "suite": suite,
                                      "time": time.strftime("%d.%m.%Y %H:%M"), "zeit": time.strftime("%Y-%m-%d %H:%M:%S"),
-                                     "version": __version__, "karte": karte,
+                                     "version": __version__, "karte": karte, **({"sprachen": sprachen} if sprachen else {}),
                                      **({} if quality else {"zeitlimit": max(420, compare.SUITES.get(suite, {}).get("zeitlimit", 0))})}
                 if marke:
                     self.compare_last["projekt"] = marke
@@ -3045,7 +3046,8 @@ def make_handler(app: App):
                     app.compare_start(list(b.get("models") or []), bool(b.get("quality")),
                                       max(1, min(10, int(b.get("repeats") or 1))),
                                       b.get("suite") if b.get("suite") in compare.SUITES else "standard",
-                                      cc if cc in (*compare.CLOUD_CTX_CHOICES, compare.VOLL) else None)
+                                      cc if cc in (*compare.CLOUD_CTX_CHOICES, compare.VOLL) else None,
+                                      sprachen=[str(x) for x in b["sprachen"]] if isinstance(b.get("sprachen"), list) else None)
                 elif p == "/api/ollama_tuning":
                     return self._json({"ok": True, "message": app.enable_ollama_tuning()})
                 elif p == "/api/compare/crosscheck":

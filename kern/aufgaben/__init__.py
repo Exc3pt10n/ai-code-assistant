@@ -23,7 +23,8 @@ from pathlib import Path
 from .. import sprache
 
 HERE = Path(__file__).parent
-SPRACHEN = ("Python", "JavaScript", "SQL", "C#", "PHP", "T-SQL", "ABAP", "UI5", "SQLScript")
+SPRACHEN = ("Python", "JavaScript", "TypeScript", "Java", "C#", "Go", "PHP", "SQL", "T-SQL", "ABAP", "UI5", "SQLScript")
+WERKZEUG = {"javac": "Java (JDK)", "go": "Go"}                 # Name für Nutzer, wo er vom Programm abweicht
 
 
 def _read_dir(d: Path) -> dict[str, str]:
@@ -56,7 +57,7 @@ def begruendung(text: str) -> str:
 
 
 def load(stufe: str | None = "normal") -> list[dict]:
-    """Aufgaben einer Stufe ("normal", "schwer", "sehrschwer", "sprachen", "ui5", "sqlscript", "abap"; None = alle), sortiert nach Sprache und
+    """Aufgaben einer Stufe ("normal", "schwer", "sehrschwer", "sprachen", "weitere", "ui5", "sqlscript", "abap"; None = alle), sortiert nach Sprache und
     Ordnername."""
     tasks = []
     for d in sorted(HERE.iterdir()):
@@ -70,9 +71,12 @@ def load(stufe: str | None = "normal") -> list[dict]:
         t.update(id=d.name, sammlung=True, ordner=str(d))
         t["prompt"] = auftragstext(t)
         tasks.append(t)
+    return sortiert(tasks)
+
+
+def sortiert(tasks: list[dict]) -> list[dict]:
     order = {s: i for i, s in enumerate(SPRACHEN)}
-    tasks.sort(key=lambda t: (order.get(t["sprache"], 99), t["id"]))
-    return tasks
+    return sorted(tasks, key=lambda t: (order.get(t["sprache"], 99), t["id"]))
 
 
 def start_files(task: dict) -> dict[str, str]:
@@ -87,6 +91,19 @@ def check_files(task: dict) -> dict[str, str]:
 
 def node_cmd() -> str | None:
     return shutil.which("node")
+
+
+@lru_cache(maxsize=4)
+def _node_kann_typescript(node: str | None) -> bool:
+    """Führt node .ts-Dateien direkt aus (ab 22.18 und 23.6)? Ältere bräuchten einen Übersetzer."""
+    if not node:
+        return False
+    from ..project import NO_WINDOW
+    try:
+        r = subprocess.run([node, "-p", "process.features.typescript"], capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.stdout.strip() in ("strip", "transform")
 
 
 # Das eingebettete Python des Installers hat eine „._pth“-Datei: Dann fehlen Skriptordner und Arbeitsordner im
@@ -137,8 +154,11 @@ def missing_runtime(task: dict) -> str | None:
                 import sqlglot  # noqa: F401
             except ImportError:
                 return sprache.t("{0} ist nicht installiert", "sqlglot")
+        elif tool == "typescript":
+            if not _node_kann_typescript(node_cmd()):
+                return sprache.t("{0} ist nicht installiert", sprache.t("node ab Version 22.18"))
         elif not shutil.which(tool):
-            return sprache.t("{0} ist nicht installiert", tool)
+            return sprache.t("{0} ist nicht installiert", WERKZEUG.get(tool, tool))
     return None
 
 

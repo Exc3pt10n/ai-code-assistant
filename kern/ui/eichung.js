@@ -8,7 +8,7 @@ let calHintKey = "";
 
 const cal = () => (S && S.eichung) || { aufgaben: [] };
 const ownCode = (suite) => suite === "projekt" || suite === "eigene";
-const calBlocked = () => cmpSuite === "projekt" && (!!cal().laeuft || !cal().aufgaben.some((t) => t.bestaetigt));
+const calBlocked = () => cmpNow() === "projekt" && (!!cal().laeuft || !cal().aufgaben.some((t) => t.bestaetigt));
 
 function calProgressText(l) {
   return T`${l.geprueft} von ${l.von || "?"} Commits geprüft, ${l.gefunden} ${l.gefunden === 1 ? T("Aufgabe") : T("Aufgaben")} gefunden`;
@@ -88,7 +88,7 @@ async function onCalEvent(ev) {
   if (ev.stand) {                                 // Fortschritt: nur die zwei Zeilen, nicht das ganze Fenster
     if (S && S.eichung) S.eichung.laeuft = ev.stand;
     if ($("calStand")) { $("calStand").textContent = calProgressText(ev.stand); $("calTitel").textContent = ev.stand.titel || ""; }
-    else if (cmpSuite === "projekt") rerenderCompare();
+    else if (cmpNow() === "projekt") rerenderCompare();
     return;
   }
   await refresh();

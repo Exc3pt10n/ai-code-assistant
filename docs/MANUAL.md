@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.60.11 (January 2027). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.60.14 (January 2027). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -237,15 +237,21 @@ Your own commands and skills are listed there too. Commands from a plugin only a
 ### Measure and compare
 
 - **📊 Metrics & comparison** (sidebar) has three tabs: model comparison, speed and error report.
-- **Model comparison:** several installed models solve the same tasks, and automatic checks score them. The model never sees the checks. Your own project is not touched. These task sets are available:
+- **Model comparison:** several installed models solve the same tasks, and automatic checks score them. The model never sees the checks. Your own project is not touched. First you choose a level. The app recommends one that fits your computer:
+
+  | Level | Contents | Useful for |
+  |---|---|---|
+  | Easy | small changes, mostly in one file | getting started, small models up to about 8 GB |
+  | Medium | exact requirements with many edge cases, such as an INI reader or a room calendar | everyday work, graphics cards from about 16 GB |
+  | Hard | changes that affect all callers, errors from a stack trace, migrating a database | large models from about 24 GB and cloud models |
+
+  Then you choose your **programming languages**: Python, JavaScript, TypeScript, Java, C#, Go, PHP, SQL or T-SQL. Not every level has all of them; the number next to each shows how many tasks there are. Java needs a JDK, Go, C# (dotnet) and PHP need the respective program, and TypeScript needs node version 22.18 or later. ABAP appears once abaplint is set up. Python, JavaScript and SQL are preselected. Only this selection is compared with results of earlier versions and shown in the “Models” window.
+
+  Under **Measure something else** you also find:
 
   | Task set | Contents |
   |---|---|
-  | 3 standard tasks | invoicing program in Python: fix errors, new function with a test, question about the code |
-  | Task collection | 13 small tasks in Python, JavaScript and SQL |
-  | Hard tasks | 5 larger tasks, such as errors across several files, an INI reader or a cache with expiry |
-  | Very hard tasks | 5 tasks, such as changing an interface with all its callers, finding an error from a stack trace or migrating a database |
-  | More languages | C#, PHP, T-SQL and ABAP; tasks without a matching tool are skipped |
+  | Quick test | 3 simple tasks in an invoicing program in Python. Recommended without a graphics card |
   | UI5 | 4 tasks in a small UI5 app, with or without looking things up in OpenUI5 (needs node) |
   | SQLScript (SAP HANA) | 4 tasks with procedures, a table function and an AMDP method; checked approximately in SQLite, without HANA |
   | ABAP with SAP classes | 4 tasks on ALV, e-mail and HTTP requests, with or without looking up SAP names; the code is graded, without an SAP system |
@@ -442,7 +448,7 @@ decide who gets it.
 
 ## Limits (honestly)
 
-- **The quality depends heavily on the model.** Measured on a laptop with an RTX 5050 (8 GB) and `qwen3.5:9b`: 33 of 39 solved in the task collection, but only 3 of 15 hard tasks (several files, exact specification, edge cases). The 22 GB `qwen3.5:35b` also solved 3 of 15. On an RX 7900 XTX (24 GB), `muse-glimmer-1.5` solved 5 of 5 hard tasks in a single run and 10 of 20 attempts at tasks from a real project. `qwen3.8` reached 6 of 20 there and took many times as long per task. Small models mainly miss edge cases that are stated in the task. AI Code Assistant catches a lot (self-test rule by rule, its own test runs, an honest “tests fail” message), but it cannot replace missing intelligence.
+- **The quality depends heavily on the model.** Measured on a laptop with an RTX 5050 (8 GB) and `qwen3.5:9b`: 33 of 39 easy tasks solved, but only 3 of 15 medium ones (several files, exact specification, edge cases). The 22 GB `qwen3.5:35b` also solved 3 of 15. On an RX 7900 XTX (24 GB), `muse-glimmer-1.5` solved 5 of 5 medium tasks in a single run and 10 of 20 attempts at tasks from a real project. `qwen3.8` reached 6 of 20 there and took many times as long per task. Small models mainly miss edge cases that are stated in the task. AI Code Assistant catches a lot (self-test rule by rule, its own test runs, an honest “tests fail” message), but it cannot replace missing intelligence.
 - **Test files:** if AI Code Assistant changes a test file, it is marked in the change overview. For Python and JavaScript/TypeScript the chat also names existing tests that were renamed, are missing or expect something different. Please check whether the test still checks the right thing.
 - A large cloud model is better at new, difficult problems.
 
@@ -456,7 +462,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.60.11` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.60.14` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

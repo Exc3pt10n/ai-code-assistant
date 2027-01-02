@@ -1006,6 +1006,17 @@ details.mg-more[open] > summary { margin-bottom: 8px; }
 .drawer h3 { font-size: 15px; margin: 18px 0 6px; }
 .drawer h3.cmp-step { margin-top: 16px; }
 .drawer .cmp-wide { width: 100%; }
+.cmp-levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.cmp-more #cmpSuite { margin-top: 8px; }
+.cmp-level { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; cursor: pointer; }
+.cmp-level:hover { border-color: var(--accent); }
+.cmp-level.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.cmp-level-head { display: flex; gap: 8px; align-items: center; font-size: 15px; }
+.cmp-level small { color: var(--muted); font-size: 12.5px; }
+.cmp-level .cmp-fit { color: var(--ok); margin-top: auto; }
+.cmp-langs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 12px; font-size: 14px; }
+.cmp-langs .chip { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.cmp-langs .chip small { color: var(--muted); }
 .cmp-opts { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; }
 .cmp-opts label { display: flex; gap: 8px; align-items: center; }
 #cmpBox > .modal-actions { position: sticky; bottom: -20px; background: var(--panel); padding: 10px 0 20px; margin-top: 8px; border-top: 1px solid var(--border); }

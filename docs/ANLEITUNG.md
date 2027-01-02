@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.60.11 (Januar 2027). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md)
+Stand: Version 0.60.14 (Januar 2027). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -239,15 +239,21 @@ Dazu kommen deine eigenen Befehle und Skills. Befehle aus einem Plugin erscheine
 ### Messen und vergleichen
 
 - **📊 Messwerte & Vergleich** (Seitenleiste) hat drei Reiter: Modellvergleich, Tempo und Fehlerbericht.
-- **Modellvergleich:** Mehrere installierte Modelle lösen dieselben Aufgaben, automatische Prüfungen bewerten sie. Die Prüfungen bekommt das Modell nicht zu sehen. Dein eigenes Projekt bleibt unberührt. Diese Umfänge gibt es:
+- **Modellvergleich:** Mehrere installierte Modelle lösen dieselben Aufgaben, automatische Prüfungen bewerten sie. Die Prüfungen bekommt das Modell nicht zu sehen. Dein eigenes Projekt bleibt unberührt. Zuerst wählst du eine Stufe. Die App empfiehlt eine, die zu deinem Rechner passt:
+
+  | Stufe | Inhalt | Sinnvoll für |
+  |---|---|---|
+  | Leicht | kleine Änderungen, meist in einer Datei | den Einstieg, kleine Modelle bis etwa 8 GB |
+  | Mittel | genaue Vorgaben mit vielen Randfällen, etwa ein INI-Leser oder ein Raumkalender | den Alltag, Grafikkarten ab etwa 16 GB |
+  | Schwer | Umbauten mit allen Aufrufern, Fehler aus dem Stacktrace, Umstellung einer Datenbank | große Modelle ab etwa 24 GB und Cloud-Modelle |
+
+  Dazu wählst du deine **Programmiersprachen**: Python, JavaScript, TypeScript, Java, C#, Go, PHP, SQL oder T-SQL. Nicht jede gibt es in jeder Stufe, die Zahl daneben nennt die Aufgaben. Für Java brauchst du ein JDK, für Go und C# (dotnet) und PHP das jeweilige Programm, für TypeScript node ab Version 22.18. ABAP erscheint, wenn abaplint eingerichtet ist. Voreingestellt sind Python, JavaScript und SQL. Nur diese Auswahl vergleicht die App mit Ergebnissen früherer Versionen und zeigt sie im Fenster „Modelle“.
+
+  Unter **Etwas anderes messen** gibt es außerdem:
 
   | Umfang | Inhalt |
   |---|---|
-  | 3 Standardaufgaben | Rechnungsprogramm in Python: Fehler beheben, neue Funktion mit Test, Frage zum Code |
-  | Aufgabensammlung | 13 kleine Aufgaben in Python, JavaScript und SQL |
-  | Schwere Aufgaben | 5 größere Aufgaben, etwa Fehler über mehrere Dateien, ein INI-Leser oder ein Zwischenspeicher mit Ablaufzeit |
-  | Sehr schwere Aufgaben | 5 Aufgaben, etwa eine Schnittstelle mit allen Aufrufern ändern, einen Fehler aus dem Stacktrace finden oder eine Datenbank umstellen |
-  | Weitere Sprachen | C#, PHP, T-SQL und ABAP; Aufgaben ohne passendes Werkzeug werden übersprungen |
+  | Kurztest | 3 einfache Aufgaben an einem Rechnungsprogramm in Python. Empfohlen ohne Grafikkarte |
   | UI5 | 4 Aufgaben an einer kleinen UI5-App, mit oder ohne Nachschlagen in OpenUI5 (braucht node) |
   | SQLScript (SAP HANA) | 4 Aufgaben mit Prozeduren, einer Tabellenfunktion und einer AMDP-Methode; geprüft wird angenähert in SQLite, ohne HANA |
   | ABAP mit SAP-Klassen | 4 Aufgaben zu ALV, E-Mail und HTTP-Abruf, mit oder ohne Nachschlagen von SAP-Namen; bewertet wird der Code, ohne SAP-System |
@@ -448,7 +454,7 @@ und du entscheidest, wem du ihn schickst.
 
 ## Grenzen (ehrlich)
 
-- **Die Qualität hängt stark vom Modell ab.** Gemessen auf einem Laptop mit RTX 5050 (8 GB) und `qwen3.5:9b`: Aufgabensammlung 33 von 39 gelöst; schwere Aufgaben (mehrere Dateien, genaue Spezifikation, Randfälle) nur 3 von 15 – mit 22 GB großem `qwen3.5:35b` ebenfalls 3 von 15. Auf einer RX 7900 XTX (24 GB) löste `muse-glimmer-1.5` in einem Durchlauf 5 von 5 schweren Aufgaben und 10 von 20 Versuchen an Aufgaben aus einem echten Projekt. `qwen3.8` kam dort auf 6 von 20 und brauchte je Aufgabe ein Vielfaches der Zeit. Kleine Modelle übersehen vor allem Randfälle, die im Auftrag stehen. AI Code Assistant fängt viel ab (Selbsttest Regel für Regel, eigene Testläufe, ehrliche Meldung „Tests schlagen fehl“), kann fehlende Intelligenz aber nicht ersetzen.
+- **Die Qualität hängt stark vom Modell ab.** Gemessen auf einem Laptop mit RTX 5050 (8 GB) und `qwen3.5:9b`: leichte Aufgaben 33 von 39 gelöst; mittlere Aufgaben (mehrere Dateien, genaue Spezifikation, Randfälle) nur 3 von 15 – mit 22 GB großem `qwen3.5:35b` ebenfalls 3 von 15. Auf einer RX 7900 XTX (24 GB) löste `muse-glimmer-1.5` in einem Durchlauf 5 von 5 mittleren Aufgaben und 10 von 20 Versuchen an Aufgaben aus einem echten Projekt. `qwen3.8` kam dort auf 6 von 20 und brauchte je Aufgabe ein Vielfaches der Zeit. Kleine Modelle übersehen vor allem Randfälle, die im Auftrag stehen. AI Code Assistant fängt viel ab (Selbsttest Regel für Regel, eigene Testläufe, ehrliche Meldung „Tests schlagen fehl“), kann fehlende Intelligenz aber nicht ersetzen.
 - **Testdateien:** Ändert AI Code Assistant eine Testdatei, wird sie in der Änderungsübersicht markiert. In Python und JavaScript/TypeScript nennt der Chat außerdem vorhandene Tests, die anders heißen, fehlen oder etwas anderes erwarten. Bitte prüfen, ob der Test noch das Richtige prüft.
 - Neue, schwierige Probleme löst ein großes Cloud-Modell besser.
 
@@ -546,7 +552,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.60.11` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.60.14` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

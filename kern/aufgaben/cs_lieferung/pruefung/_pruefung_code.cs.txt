@@ -1,0 +1,28 @@
+using Shop;
+Console.OutputEncoding = System.Text.Encoding.UTF8;
+void P(string name, Func<bool> f) {
+    try { Console.WriteLine((f() ? "OK " : "FEHLER ") + name); }
+    catch (Exception e) { Console.WriteLine("FEHLER " + name + ": " + e.GetType().Name + ": " + e.Message); }
+}
+bool wirft<T>(Action a) where T : Exception { try { a(); } catch (T) { return true; } catch (Exception) { return false; } return false; }
+Store shop((string, int)[] l) { var i = new Inventory(); foreach (var (s, n) in l) i.Add(s, n); return new Store(i); }
+Order best(Store s, string id, (string, int)[] l) { var o = new Order(id, l.Select(x => new Line(x.Item1, x.Item2, 100)).ToList()); s.AddOrder(o); return o; }
+string liste(IEnumerable<string> l) => string.Join(",", l);
+bool storniert(Store s, string id) => wirft<InvalidOperationException>(() => s.Ship(id)) && wirft<InvalidOperationException>(() => s.Cancel(id));
+bool unbekannt(Store s, string id) => wirft<KeyNotFoundException>(() => s.Ship(id)) && wirft<KeyNotFoundException>(() => s.Cancel(id));
+bool ungueltig(Store s) => wirft<ArgumentOutOfRangeException>(() => s.Restock("a", 0));
+
+P("Bestellung ist anfangs offen", () => { var s = shop(Array.Empty<(string, int)>()); var o = best(s, "A-1", new[] { ("a", 5) }); return o.Status() == "open" && o.Lines[0].Shipped == 0 && s.Ship("A-1") == 0 && o.Status() == "open"; });
+P("Teillieferung", () => { var s = shop(new[] { ("a", 3) }); var o = best(s, "A-1", new[] { ("a", 5), ("b", 1) }); return s.Ship("A-1") == 3 && o.Status() == "partial" && o.Lines[0].Shipped == 3 && s.Inventory.Available("a") == 0; });
+P("Rest folgt und Bestellung ist fertig", () => { var s = shop(new[] { ("a", 3) }); var o = best(s, "A-1", new[] { ("a", 5) }); s.Ship("A-1"); s.Inventory.Add("a", 10); return s.Ship("A-1") == 2 && o.Status() == "done" && s.Inventory.Available("a") == 8 && s.Ship("A-1") == 0; });
+P("gleicher Artikel in zwei Positionen", () => { var s = shop(new[] { ("a", 4) }); var o = best(s, "A-1", new[] { ("a", 3), ("a", 3) }); return s.Ship("A-1") == 4 && o.Lines[0].Shipped == 3 && o.Lines[1].Shipped == 1; });
+P("Stornieren legt Ware zurück", () => { var s = shop(new[] { ("a", 3) }); var o = best(s, "A-1", new[] { ("a", 5) }); s.Ship("A-1"); s.Cancel("A-1"); return o.Status() == "cancelled" && s.Inventory.Available("a") == 3 && o.Lines[0].Shipped == 0; });
+P("Stornieren ohne Lieferung", () => { var s = shop(new[] { ("a", 3) }); var o = best(s, "A-1", new[] { ("a", 5), ("b", 1) }); s.Cancel("A-1"); return o.Status() == "cancelled" && s.Inventory.Available("a") == 3; });
+P("storniert: liefern und erneut stornieren scheitern", () => { var s = shop(new[] { ("a", 3) }); best(s, "A-1", new[] { ("a", 5) }); s.Cancel("A-1"); return storniert(s, "A-1") && s.Inventory.Available("a") == 3; });
+P("unbekannte Bestellung", () => { var s = shop(Array.Empty<(string, int)>()); return unbekannt(s, "X"); });
+P("Wareneingang beliefert in Reihenfolge", () => { var s = shop(Array.Empty<(string, int)>()); var b = best(s, "B-2", new[] { ("a", 4) }); var a = best(s, "A-1", new[] { ("a", 4) }); best(s, "C-3", new[] { ("b", 1) }); best(s, "D-4", new[] { ("a", 1) }); s.Cancel("D-4"); return liste(s.Restock("a", 5)) == "B-2,A-1" && b.Status() == "done" && a.Lines[0].Shipped == 1 && liste(s.Restock("z", 1)) == ""; });
+P("Wareneingang mit Menge 0 ändert nichts", () => { var s = shop(new[] { ("a", 3) }); var o = best(s, "A-1", new[] { ("a", 5) }); return ungueltig(s) && o.Status() == "open" && s.Inventory.Available("a") == 3; });
+P("offener Wert", () => { var s = shop(new[] { ("a", 3) }); best(s, "A-1", new[] { ("a", 5) }); best(s, "B-2", new[] { ("b", 2) }); best(s, "C-3", new[] { ("a", 9) }); s.Ship("A-1"); s.Cancel("C-3"); return Report.OpenValueCents(s) == 400; });
+P("Übersicht nach Nummer sortiert", () => { var s = shop(new[] { ("a", 3) }); best(s, "C-3", new[] { ("b", 1) }); best(s, "A-1", new[] { ("a", 5) }); best(s, "B-2", new[] { ("b", 2) }); s.Ship("A-1"); s.Cancel("B-2"); return liste(Report.Summary(s)) == "A-1: partial (3/5),B-2: cancelled,C-3: open (0/1)"; });
+P("CSV-Export", () => { var s = shop(new[] { ("a", 3) }); best(s, "C-3", new[] { ("a", 2) }); best(s, "A-1", new[] { ("a", 5) }); s.Ship("C-3"); s.Ship("A-1"); return Report.Csv(s) == "id;shipped\nC-3;yes\nA-1;no\n"; });
+P("Bestellung ohne Positionen", () => { var s = shop(Array.Empty<(string, int)>()); var o = best(s, "A-1", Array.Empty<(string, int)>()); return o.Status() == "done" && liste(Report.Summary(s)) == "A-1: done (0/0)"; });

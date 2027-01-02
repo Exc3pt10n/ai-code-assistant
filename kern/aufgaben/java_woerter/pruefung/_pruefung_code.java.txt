@@ -1,0 +1,27 @@
+import java.util.*;
+import java.util.concurrent.Callable;
+
+public class Pruefung {
+    static void P(String name, Callable<Boolean> f) {
+        try { System.out.println((f.call() ? "OK " : "FEHLER ") + name); }
+        catch (Throwable e) { System.out.println("FEHLER " + name + ": " + e); }
+    }
+    static boolean wirft(Class<?> art, Runnable r) {
+        try { r.run(); return false; } catch (Throwable e) { return art.isInstance(e); }
+    }
+
+    static String top(String t, int n) {
+        StringBuilder s = new StringBuilder();
+        for (WordCount w : Words.topWords(t, n)) s.append(w.word).append('=').append(w.count).append(' ');
+        return s.toString().trim();
+    }
+    public static void main(String[] args) {
+        P("zählt und sortiert nach Anzahl", () -> top("b a b c b a", 3).equals("b=3 a=2 c=1"));
+        P("höchstens n Wörter", () -> top("b a b c b a", 2).equals("b=3 a=2"));
+        P("gleiche Anzahl nach Alphabet", () -> top("pear apple fig", 5).equals("apple=1 fig=1 pear=1"));
+        P("Groß- und Kleinschreibung egal", () -> top("The the THE end", 1).equals("the=3"));
+        P("Satzzeichen trennen", () -> top("red,blue;red-blue_red", 2).equals("red=3 blue=2"));
+        P("Umlaute und Ziffern gehören zum Wort", () -> top("\u00dcber \u00fcber 3d", 2).equals("\u00fcber=2 3d=1"));
+        P("leerer Text und n kleiner als 1", () -> top("", 3).isEmpty() && top(" .,! ", 3).isEmpty() && top("a b", 0).isEmpty() && top("a b", -1).isEmpty());
+    }
+}
