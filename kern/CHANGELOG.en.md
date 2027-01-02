@@ -2,6 +2,15 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.12 – January 2, 2027
+
+**New**
+- **See active plugins:** on the right under “Environment”, the project now has a “Plugins” line with the plugins that take part in it, for example “ioBroker”. A click opens their settings.
+- **Plugin commands first:** in matching projects, the list after “/” starts with the commands of the plugins. All others follow, both in alphabetical order.
+
+**Fixed**
+- **Command list after “/”:** when browsing with the arrow keys, the selected entry disappeared behind the note about custom commands. Now it stays visible.
+
 ## 0.60.11 – January 2, 2027
 
 **Security**

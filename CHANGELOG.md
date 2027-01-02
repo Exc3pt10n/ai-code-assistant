@@ -2,6 +2,15 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.60.12 – 02.01.2027
+
+**Neu**
+- **Aktive Plugins sehen:** Rechts unter „Umgebung“ zeigt das Projekt jetzt in der Zeile „Plugins“, welche Plugins darin mitarbeiten, zum Beispiel „ioBroker“. Ein Klick öffnet die Einstellungen dazu.
+- **Befehle der Plugins zuerst:** Die Liste nach „/“ beginnt in passenden Projekten mit den Befehlen der Plugins. Danach folgen alle anderen, beides alphabetisch.
+
+**Behoben**
+- **Befehlsliste nach „/“:** Beim Blättern mit den Pfeiltasten verschwand der gewählte Eintrag hinter dem Hinweis auf eigene Befehle. Jetzt bleibt er sichtbar.
+
 ## 0.60.11 – 02.01.2027
 
 **Sicherheit**

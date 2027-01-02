@@ -18,6 +18,7 @@ gibt es keinen, fragt die App beim ersten Aufruf nach der Freigabe.
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import Path
 
 from . import projekttexte, sprache
@@ -201,6 +202,12 @@ def projektbefehle(root) -> list[dict]:
                      "ersetzt": sprache.t("eigene Befehl für alle Projekte") if name in eigene else
                      sprache.t("eingebaute Befehl") if name in BUILTIN or name in FRUEHER else "", **c}
     return list(out.values())
+
+
+def fuer_liste(alle: list[dict]) -> list[dict]:
+    """Reihenfolge der Liste nach „/“ (Wunsch vom 02.01.2027): zuerst die Befehle der Plugins, dann alle anderen, je alphabetisch.
+    Umlaute stehen beim Grundbuchstaben."""
+    return sorted(alle, key=lambda c: (not c.get("plugin"), unicodedata.normalize("NFD", c["name"].casefold())))
 
 
 def all_commands(root=None) -> list[dict]:

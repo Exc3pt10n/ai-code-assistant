@@ -2980,7 +2980,7 @@ def make_handler(app: App):
                         {**{k: c.get(k, "") for k in ("name", "beschreibung", "argumente", "quelle", "plugin", "modus")},
                          **({"beschreibung": (c["beschreibung"] + sprache.t(" · braucht deine Freigabe")).strip(" ·")}
                             if c.get("frei") is False else {})}
-                        for c in alle], "dir": befehle.PROJECT_DIR if root else ""})
+                        for c in befehle.fuer_liste(alle)], "dir": befehle.PROJECT_DIR if root else ""})
                 elif p == "/api/files/find":
                     # C3: Vorschläge für „@datei“ – Name zuerst, dann Pfad; Ordner mit Punkt am Anfang zuletzt
                     q = str(b.get("q", "")).lower().replace("\\", "/")

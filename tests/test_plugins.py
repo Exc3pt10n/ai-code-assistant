@@ -87,6 +87,8 @@ def test_switch_is_stored_and_shown(tmp_path):
     s, root = settings(tmp_path), _adapter(tmp_path)
     stand = lambda r=root: next(p for p in plugins.uebersicht(r, s)["plugins"] if p["id"] == "iobroker")  # noqa: E731
     assert stand()["an"] and stand()["passt"] and not stand(tmp_path)["passt"] and not stand(None)["passt"]
+    # Die Umgebung zeigt aktive Plugins nur zum Ordner, für den die Antwort gilt (beim Ansehen einer anderen Unterhaltung ein anderer)
+    assert plugins.uebersicht(root, s)["ordner"] == str(root) and plugins.uebersicht(None, s)["ordner"] == ""
     plugins.schalten(s, "iobroker", False)
     plugins.schalten(s, "iobroker", False)
     assert not stand()["an"] and s["plugins_aus"] == ["iobroker"] and type(s)(s.path)["plugins_aus"] == ["iobroker"]

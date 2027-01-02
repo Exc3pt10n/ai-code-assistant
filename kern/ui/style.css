@@ -1294,6 +1294,7 @@ pre.mcp-args { margin: 0; max-height: 220px; overflow: auto; font-size: 12.5px; 
 .env-pick { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; border: 1px solid var(--border); background: none; color: inherit; font: inherit; border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; text-align: left; cursor: pointer; }
 .env-pick:hover { background: var(--raised); }
 .env-pick .ic { flex: none; }
+.env-plugins { display: flex; flex-wrap: wrap; gap: 4px; }
 
 /* Umgebung: Bereiche zum Auf- und Zuklappen */
 .envpanel .env-sec { padding: 0; }

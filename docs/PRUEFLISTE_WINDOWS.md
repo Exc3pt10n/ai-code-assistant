@@ -1,6 +1,6 @@
 # Prüfliste vor einer Veröffentlichung
 
-Stand: Version 0.60.11. Die automatischen Tests decken das meiste ab. Diese Liste nennt, was vor der Freigabe grün sein muss und
+Stand: Version 0.60.12. Die automatischen Tests decken das meiste ab. Diese Liste nennt, was vor der Freigabe grün sein muss und
 was nur ein echter Rechner zeigen kann. Auffälliges mit **Einstellungen → Über und Hilfe → Fehlerbericht speichern** festhalten.
 
 ## Automatisch, muss grün sein
