@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import gitchat, herkunft, sprache, warteschlange, zweigname
 from .gitchat import GitError, git
-from .github import SECRET_PATTERNS, default_branch
+from .github import default_branch, entmerken, nie_hochladen
 
 PREFIX = "ai/"
 # „direkt auf main“, „ohne eigenen Zweig“: der Nutzer will ausdrücklich keinen Zweig
@@ -77,8 +77,9 @@ def leave(root: Path, message: str = "", modelle=None) -> dict:
         raise GitError(sprache.t("Das geht nur auf einem Zweig, den AI Code Assistant angelegt hat."))
     if not _exists(root, f"refs/heads/{base}"):
         raise GitError(sprache.t("Den Hauptzweig {0} gibt es auf diesem PC nicht.", base))
-    files = [p for _c, p in gitchat.changed_files(root) if not SECRET_PATTERNS.search(p)]
-    files = sorted(_real(files))
+    entmerken(root, lambda args: git(root, *args))      # sonst nähme der Commit mit, was schon vorgemerkt war
+    alle = changed(root)
+    files = sorted(alle - set(nie_hochladen(root, alle)))
     if files:
         who = [] if git(root, "config", "user.email", check=False).strip() else [
             "-c", f"user.name={warteschlange.FALLBACK_NAME}", "-c", f"user.email={warteschlange.FALLBACK_MAIL}"]

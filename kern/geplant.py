@@ -28,7 +28,7 @@ from pathlib import Path
 from . import beweis, gitchat, herkunft, protokoll, sessions, sprache, wach, warteschlange, zweig, zweigname
 from .config import broad_folder, data_dir, ersetzen, is_free_dir
 from .gitchat import GitError, git
-from .github import SECRET_PATTERNS
+from .github import entmerken, nie_hochladen
 from .lauf import Lauf, LaufSettings, projekt
 
 ERST_NACH = 60               # Sekunden nach dem Start der App: erst einmal in Ruhe ankommen
@@ -280,10 +280,11 @@ def kopie_abschliessen(root: Path, ordner: Path, text: str, branch: str = "", mo
     if jetzt != branch:                                # ein Skript hat umgeschaltet: Dateien behalten, Zweig richtigstellen
         _g(ordner, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
         _g(ordner, "reset", "-q")
+    entmerken(ordner, lambda args: git(ordner, *args))      # ein Skript kann etwas vorgemerkt haben
     alle = zweig.changed(ordner)
-    files = sorted(f for f in alle if not SECRET_PATTERNS.search(f))
+    files = sorted(alle - set(nie_hochladen(ordner, alle)))
     if len(files) < len(alle):
-        note = sprache.t("Dateien mit möglichen Zugangsdaten wurden nicht gesichert.")
+        note = sprache.t("Dateien mit möglichen Zugangsdaten und gesperrte Ordner wurden nicht gesichert.")
     if files:
         who = [] if git(ordner, "config", "user.email", check=False).strip() else [
             "-c", f"user.name={warteschlange.FALLBACK_NAME}", "-c", f"user.email={warteschlange.FALLBACK_MAIL}"]

@@ -3228,8 +3228,8 @@ class Toolbox:
     def _gesperrter_ordner(self, command: str) -> ToolResult | None:
         name = sperre.im_befehl(command, self.project.root)
         return ToolResult(f"BLOCKED: this command touches the folder '{name}', which is closed to you because it holds credentials or a database. "
-                          "It is never executed. Do not work around it, neither with a script nor with another spelling. If you meant something "
-                          "else, name the files or folders you need. Otherwise tell the user what to do there.",
+                          "It is never executed. Do not work around it, neither with a script nor with another spelling. Commands that take the whole project "
+                          "('.', '*', git add -A) count as well, unless git ignores the folder. If you meant something else, name the files or folders you need. Otherwise tell the user what to do there.",
                           sprache.t("gesperrt: Der Ordner „{0}“ ist für das Modell tabu", name), ok=False) if name else None
 
     def _start_frei(self) -> bool:
@@ -3258,7 +3258,7 @@ class Toolbox:
             for z in zweige:
                 gitchat.git(root, "rev-parse", "--verify", "-q", z + "^{commit}")
             neu = [p for _, p in gitchat.changed_files(root)] if taten else []       # was der Commit davor mitnimmt
-            if any(gh.SECRET_PATTERNS.search(p) for p in neu):
+            if gh.nie_hochladen(root, neu):
                 return False
             res = gh.scan_secrets(root, files=neu, revs=[*zweige, "--not", "--remotes=origin"])
             return not res["findings"] and not res.get("truncated")
@@ -4427,7 +4427,7 @@ class Toolbox:
             return ToolResult(f"Error: {e}", str(e), ok=False)
         note = ""
         if repo.get("skipped"):
-            note = f" Not uploaded (look like secrets): {', '.join(repo['skipped'])}."
+            note = f" Not uploaded (look like secrets or lie in a closed folder): {', '.join(repo['skipped'])}."
         self.project.refresh()
         return ToolResult(f"Created {repo['html_url']} ({'private' if repo['private'] else 'public'}) and pushed "
                           f"the project.{note}", f"{repo['html_url']}",

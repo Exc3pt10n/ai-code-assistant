@@ -32,7 +32,7 @@ import urllib.request
 import weakref
 from pathlib import Path
 
-from . import programme, sprache, webbedienung
+from . import geheimdateien, programme, sperre, sprache, webbedienung
 from .project import NO_WINDOW
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -162,6 +162,13 @@ def file_from_url(url: str, root: Path) -> Path | None:
     return p if p == base or p.is_relative_to(base) else None
 
 
+def gesperrt(p: Path, root: Path) -> bool:
+    """Zugangsdaten und gesperrte Ordner gehören weder in ein Foto der Seite noch in ihre Meldungen."""
+    root = root.resolve()
+    rel = "" if p == root else p.relative_to(root).as_posix()
+    return sperre.ordner_von(p) is not None or bool(rel) and geheimdateien.ist_geheimdatei(rel)
+
+
 def allowed(url: str, root: Path | None) -> bool:
     """Darf die Seite diese Adresse laden? Gilt für die Seite selbst und für alles, was sie nachlädt."""
     try:
@@ -174,7 +181,8 @@ def allowed(url: str, root: Path | None) -> bool:
     if u.scheme in ("http", "https", "ws", "wss"):
         return (host or "") in LOCAL_HOSTS and (port or 80) not in own_ports()
     if u.scheme == "file" and root is not None:
-        return file_from_url(url, root) is not None
+        p = file_from_url(url, root)
+        return p is not None and not gesperrt(p, root)
     return False
 
 

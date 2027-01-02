@@ -50,12 +50,12 @@ def _ordner(app: App, name: str, neu: bool = False) -> tuple[str, object]:
     da = [p.relative_to(app.root).as_posix() for p in modellordner.projekte(app.root)]
     name = str(name or "").strip().replace("\\", "/").rstrip("/").removeprefix("./")
     if not name and (len(da) == 1 or neu and not da):
-        return da[0] if da else ".", None
+        return modellordner.wort(da[0]) if da else ".", None
     if not name:
         return "", _fehler(f"say which project: {', '.join(da)}." if da else "there is no JSSDB project in this folder yet. Start one with jssdb_propose.",
                            sprache.t("Projekt nicht eindeutig") if da else sprache.t("kein JSSDB-Projekt"))
     if name in da or neu and _sicher(app, name):
-        return name, None
+        return modellordner.wort(name), None
     return "", _fehler(f"'{name}' is not a JSSDB project. There are: {', '.join(da) or 'none'}.", sprache.t("kein JSSDB-Projekt"))
 
 
@@ -111,7 +111,7 @@ def vorschlagen(app: App, file: str = "", table: str = "", source: str = "", nam
         file = file.replace("\\", "/").removeprefix("./")
         if not _sicher(app, file) or not (app.root / file).is_file():
             return _fehler(f"{file} is not a file in the open folder.", sprache.t("Datei nicht gefunden: {0}", file))
-    worte = ["vorschlag", ordner, file or table, *(["--quelle", source] if source else []), *(["--name", name] if name else []),
+    worte = ["vorschlag", ordner, modellordner.wort(file) or table, *(["--quelle", source] if source else []), *(["--name", name] if name else []),
              *(["--blatt", sheet] if sheet else []), *bereich]
     return _ende(*_starte(app, *worte), "Ask the user every question listed above with ask_user before any data is loaded, then correct the files. "
                  "Only then call jssdb_preview.", sprache.t("Modell angelegt, Fragen sind offen"))

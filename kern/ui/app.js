@@ -1293,7 +1293,7 @@ function renderGithubHub() {
     toast(r.result.pr ? T`Hochgeladen – Pull-Request #${r.result.pr.number} ist bereit zum Prüfen.`
       : r.result.committed ? T`${r.result.committed} Datei(en) hochgeladen.` : T("Hochgeladen."));
     if (r.result.pr_error) toast(T`Hochgeladen, aber der Pull-Request konnte nicht angelegt werden: ${r.result.pr_error}`, 9000);
-    if (r.result.skipped && r.result.skipped.length) toast(T`Nicht hochgeladen (sehen nach Zugangsdaten aus): ${r.result.skipped.join(", ")}`, 8000);
+    if (r.result.skipped && r.result.skipped.length) toast(T`Nicht hochgeladen (Zugangsdaten oder gesperrter Ordner): ${r.result.skipped.join(", ")}`, 8000);
   }));
   on("hubPull", () => ghRun($("hubPull"), T("Hole …"), async () => {
     const r = await api("/api/git/pull", {});
@@ -1306,7 +1306,7 @@ function renderGithubHub() {
     const r = await ghConfirmed($("hubBox"), (f) => ghApi("/api/github/publish", { name, private: priv, ...f }));
     if (!r) return toast(T("Nicht veröffentlicht."));
     toast(T("Auf GitHub veröffentlicht."));
-    if (r.repo.skipped && r.repo.skipped.length) toast(T`Nicht hochgeladen (sehen nach Zugangsdaten aus): ${r.repo.skipped.join(", ")}`, 8000);
+    if (r.repo.skipped && r.repo.skipped.length) toast(T`Nicht hochgeladen (Zugangsdaten oder gesperrter Ordner): ${r.repo.skipped.join(", ")}`, 8000);
   }));
   bindGhLicense();
   on("hubScan", () => ghRun($("hubScan"), T("Prüfe …"), async () => {
@@ -1603,7 +1603,7 @@ function showGithubCreated(url, skipped, turn) {
   const c = el("div", "card");
   c.innerHTML = T`<div class="card-title">${ic("check")} Auf GitHub hochgeladen</div>
     <div style="margin-top:6px"><a href="#" class="gh-link">${esc(url)}</a></div>
-    ${skipped && skipped.length ? T`<div class="explain">Nicht hochgeladen (sehen nach Zugangsdaten aus): ${skipped.map(esc).join(", ")}</div>` : ""}`;
+    ${skipped && skipped.length ? T`<div class="explain">Nicht hochgeladen (Zugangsdaten oder gesperrter Ordner): ${skipped.map(esc).join(", ")}</div>` : ""}`;
   c.querySelector(".gh-link").onclick = (e) => { e.preventDefault(); openUrl(url); };
   (turn ? turnCtx(turn).el : $("messages")).appendChild(c);
   scrollDown(true);

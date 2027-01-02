@@ -22,7 +22,7 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
 - **Lokaler Server:** nur an `127.0.0.1` gebunden, mit einem bei jedem Start neu erzeugten Schlüssel und Prüfung des
   `Host`-Kopfes. Webseiten im Browser können die App nicht fernsteuern.
 - **Befehle:** laufen nur im Projektordner. Eine Sperrliste verhindert bekannte gefährliche Befehle in jedem Modus; bei bekannten
-  riskanten Befehlen (z. B. `git push`, ganze Ordner löschen) fragt die App nach. Sie erkennt beides am Text des
+  riskanten Befehlen (z. B. `git push`, ganze Ordner löschen, Dateien außerhalb des Projekts ändern) fragt die App nach. Sie erkennt beides am Text des
   Befehls: Verschleierte Befehle und Skripte erfasst sie nicht. Ausnahme: Ein normales Hochladen, das dein Auftrag verlangt,
   läuft bei „Alles ohne Nachfrage“ ohne Rückfrage, solange nichts nach Zugangsdaten aussieht. Programme aus dem Projekt selbst laufen ohne
   Rückfrage nur im Modus „Alles ohne Nachfrage“. Programme sucht die App nur im Suchpfad, nie im Projektordner.
@@ -65,8 +65,9 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
   nur Pull-Requests zur Auswahl, deren Commits nachweislich vom Bot stammen.
 - **Plugins:** Die App lädt nur Plugins, die mit ihr ausgeliefert werden.
 - **Gesperrte Ordner:** Ordner mit Zugangsdaten oder einer Datenbank, bisher `zugang` und `datenbank` in JSSDB-Projekten, sind für
-  das Modell zu: für Dateiwerkzeuge, Suche, Befehle, das Linux zum Testen und Rückgängig. Inhalte daraus streicht die App aus
-  Ausgaben. Befehle erkennt sie am Text. Ein Skript, das das Modell selbst schreibt und startet, hält sie nicht auf.
+  das Modell zu: für Dateiwerkzeuge, Suche, Befehle, Unterschiede, Seitenansicht, das Linux zum Testen und Rückgängig. In Commits und
+  beim Hochladen lässt die App sie aus. Inhalte daraus streicht sie aus Ausgaben. Befehle erkennt sie am Text, auch solche, die das
+  ganze Projekt erfassen. Ein Skript, das das Modell selbst schreibt und startet, hält sie nicht auf.
 - **Unterschrift:** Der Herausgeber unterschreibt jede Version auf seinem eigenen Rechner (Ed25519). Ab 0.30.56 prüft der
   Updater das mit dem öffentlichen Schlüssel in `kern/unterschrift.py` und installiert nur noch unterschriebene
   Versionen. Der private Schlüssel liegt weder im Repository noch bei GitHub.

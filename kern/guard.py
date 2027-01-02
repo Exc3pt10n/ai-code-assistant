@@ -54,6 +54,8 @@ BLOCK_RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\b(iex|invoke-expression)\b[^;&]*(downloadstring|invoke-webrequest|iwr|irm|net\.webclient)", _I),
      "Skript aus dem Internet direkt ausführen"),
     (re.compile(r"\bsudo\b", _I), "Administratorrechte (sudo)"),
+    (re.compile(r"(?:^|[|;&(){}\n\"'`]|\b(?:do|then|else|env|exec|nohup|time)\s)\s*(?:/usr/bin/|/bin/)?(?:pkexec|doas|gsudo|run0)\s+\S", _I),
+     "Administratorrechte anfordern"),
     (re.compile(r"\b(start-process)\b[^;&]*-verb\s+runas", _I), "Administratorrechte anfordern"),
     (re.compile(r"\b(takeown|icacls)\b[^;&]*\b[a-z]:\\(windows|program files)", _I), "Systemrechte verändern"),
 ]
@@ -149,7 +151,29 @@ ASK_TUN: list[tuple[re.Pattern, str]] = [
                 r"\bschtasks(?:\.exe)?\b[^;&|]*\s/(?:create|delete|change|run)\b|\b(?:un)?register-scheduledtask\b|"
                 r"\bcrontab\s+(?!-l\b)\S|\bnet1?(?:\.exe)?\s+(?:user|localgroup)\b[^;&|]*\s/(?:add|delete|active)\b|"
                 r"\bsc(?:\.exe)?\s+(?:create|delete|config|stop)\b|\bnetsh\b[^;&|]*\s(?:add|set|delete|reset)\b|"
-                r"\bsystemctl\s+(?:--\S+\s+)*(?:stop|disable|enable|mask|restart)\b", _I), "ändert Einstellungen des Rechners"),
+                r"\bsystemctl\s+(?:--\S+\s+)*(?:stop|disable|enable|mask|restart)\b|"
+                r"\b(?:set|add|remove)-mppreference\b|\bicacls(?:\.exe)?\b[^;&|]*\s/(?:grant|deny|reset|setowner|remove|inheritance|restore)\b|"
+                r"\bwbadmin(?:\.exe)?\s+(?:delete|disable)\b|\bwevtutil(?:\.exe)?\s+(?:cl|clear-log)\b|\bcertutil(?:\.exe)?\b[^;&|]*\s[-/]addstore\b", _I),
+     "ändert Einstellungen des Rechners"),
+    (re.compile(_CMD_POS + r"(?:mshta|regsvr32|rundll32|msiexec)(?:\.exe)?\s+\S|\bwmic(?:\.exe)?\s+process\s+call\s+create\b|"
+                r"\bcertutil(?:\.exe)?\b[^;&|]*\s[-/]urlcache\b|\bbitsadmin(?:\.exe)?\b[^;&|]*\s/(?:transfer|addfile|setnotifycmdline)\b", _I),
+     "lädt oder startet etwas über ein Windows-Programm"),
+    (re.compile(r"\bprisma\b[^;&|]*\s(?:migrate\s+reset\b|db\s+push\b[^;&|]*--force-reset\b)|\bmigrate:(?:fresh|reset|refresh)\b|"
+                r"\bdb:(?:drop|reset|wipe|purge|schema:load)\b|\bschema:drop\b|" + _CMD_POS + r"dropdb\s+(?!--(?:help|version))\S|"
+                r"\bredis-cli\b[^;&|]*\bflush(?:all|db)\b|\bsupabase\s+db\s+reset\b|\bdropdatabase\(|\bmanage\.py\s+(?:flush|reset_db)\b|"
+                r"\b(?:psql|mysql|mariadb|sqlcmd|mysqladmin)\b[^;&|]*[\"'\s;](?:truncate\s+\w|drop\s+\w)", _I), "löscht Daten in einer Datenbank"),
+    (re.compile(r"(?<![\w./-])(?:bun|uv|poetry|flit|hatch|pdm|jsr|deno|vsce|ovsx|lerna)(?:\.cmd|\.exe)?\s+(?:-\S+\s+)*publish\b|"
+                r"\b(?:docker|podman)\s+(?:image\s+|compose\s+)?push\b|\b(?:docker|podman)\s+(?:buildx\s+)?build\b[^;&|]*\s--push\b", _I),
+     "veröffentlicht ein Paket"),
+    (re.compile(r"(?<![\w./-])(?:vercel(?:\.cmd)?\s[^;&|]*(?:--prod\b|\b(?:deploy|promote|rollback|remove|rm)\b)|"
+                r"(?:netlify|ntl|firebase|wrangler|flyctl|fly|serverless|sls|sam|cdk|eas|railway|amplify)(?:\.cmd)?\s[^;&|]*?"
+                r"(?<![\w./-])(?:deploy|destroy|remove|publish|submit|up|delete|hosting:disable|functions:delete|firestore:delete)(?![\w./-])|"
+                r"heroku(?:\.cmd)?\s+(?:\w+:(?:destroy|reset|promote|rollback|set|unset|delete|push|release)|run|restart)\b|"
+                r"ansible-playbook\s(?![^;&|]*--(?:check|syntax-check|list-\w+|version|help)\b))", _I), "verändert Server oder Daten in der Cloud"),
+    (re.compile(r"\b(?:docker|podman)\b[^;&|]*\s--(?:privileged|pid[=\s]host|cap-add[=\s](?:all|sys_admin))(?![\w-])", _I),
+     "gibt einem Container Zugriff auf Ordner außerhalb des Projekts"),
+    (re.compile(r"\.Upload(?:File|String|Data|Values)(?:Async|TaskAsync)?\s*\(|\bopenssl\s+s_client\b[^;&|]*<\s*(?!/dev/null|[&<])\S|"
+                r"\b(?:cat|type|tar|base64|gzip)\b[^;&]*\|\s*openssl\s+s_client\b", _I), "schickt Daten ins Internet"),
 ]
 
 # Text, der erst beim Ausführen zum Befehl wird: „echo … | base64 -d | sh“, „eval "$(…)"“
@@ -177,7 +201,7 @@ _ANFUEHRUNG = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'", re.S)
 GIT_ERLEDIGT = re.compile(r"\bgit(?:\.exe)?\s+(?:-\S+\s+(?:[^\s-]\S*\s+)?)*(?:push|merge|rebase|commit|cherry-pick|revert|"
                           r"tag\s+[^\s-]\S*|branch\s+(?:-[dDmMf]|--delete|--move|--force))(?![\w-])", _I)
 
-_DELETE_CMDS = {"rm", "del", "erase", "rd", "rmdir", "remove-item", "ri", "rimraf", "rmtree", "unlink", "shred"}
+_DELETE_CMDS = {"rm", "del", "erase", "rd", "rmdir", "remove-item", "ri", "rimraf", "rmtree", "unlink", "shred", "del-cli"}
 _RECURSIVE = re.compile(r"(^|\s)(-\w*r\w*|--recursive|/s|-recurse)\b", _I)
 _ENV_HOME = re.compile(r"(^~|\$home\b|\$env:|%\w+%|\$\{?\w+\}?)", _I)
 _SPLIT = re.compile(r"\s*(?:&&|\|\||;|\||&)\s*")
@@ -311,9 +335,9 @@ def normal(cmd: str, windows: bool | None = None) -> str:
 
 
 # danach folgt der eigentliche Befehl: „if exist x rd /s /q y“, „for … do del …“, „call del …“
-_DAVOR = {"if", "for", "else", "call", "do", "then", "time", "env", "xargs", "nohup", "command", "exec"}
+_DAVOR = {"if", "for", "else", "call", "do", "then", "time", "env", "xargs", "nohup", "command", "exec", "builtin", "!"}
 # startet nur das Programm dahinter
-_VORSATZ = {"timeout", "nice", "ionice", "stdbuf", "watch", "setsid", "busybox", "winpty", "doas"}
+_VORSATZ = {"timeout", "nice", "ionice", "stdbuf", "watch", "setsid", "busybox", "winpty"}
 
 
 def _name(t: str) -> str:
@@ -419,6 +443,17 @@ def _git_verwirft(rest: list[str]) -> str:
         return sprache.t("verwirft Änderungen an allen Dateien")
     if sub == "branch" and (hat("", "D") or hat("--delete", "d") and hat("--force", "f")):
         return sprache.t("löscht einen Zweig ohne Rückfrage")
+    if sub == "update-ref" and (hat("", "d") or hat("--stdin")) or sub == "reflog" and args[:1] in (["expire"], ["delete"]) \
+            or sub == "gc" and any(t.startswith("--prune=") and t != "--prune=never" for t in args):
+        return sprache.t("löscht Stände aus dem Git-Verlauf")
+    if sub == "remote" and args[:1] == ["set-url"]:
+        return sprache.t("ändert, wohin git hochlädt")
+    if sub == "config" and any(t in ("--global", "--system") for t in args):
+        frei = [t for t in args if not t.startswith("-")]
+        liest = any(t.startswith("--get") or t in ("-l", "--list") for t in args) or frei[:1] in (["get"], ["list"])
+        if not liest and (len(frei) > 1 or any(t.startswith(("--unset", "--add", "--replace", "--edit", "--rename", "--remove")) or t == "-e" for t in args)
+                          or frei[:1] == ["edit"]):
+            return sprache.t("ändert Einstellungen des Rechners")
     if sub in ("rebase", "filter-branch", "filter-repo"):
         return sprache.t("schreibt die Versionsgeschichte um")
     return ""
@@ -552,6 +587,69 @@ def _ohne_suchtext(cmd: str, windows: bool) -> str:
     return " ; ".join(out)
 
 
+_EGAL = re.compile(r"[*?./\\]*")                     # Muster, die auf alles passen: „*“, „*.*“, „./*“
+
+
+def find_grenzt_ein(toks: list[str]) -> bool:
+    """Trifft „find … -delete“ nur Dateien mit bestimmtem Namen? Jeder Zweig hinter „-o“ muss einen nennen, „!“ zählt als alles."""
+    zweig_ok = False
+    for i, t in enumerate(toks[:-1]):
+        if t in ("!", "-not"):
+            return False
+        if t in ("-o", "-or", ","):
+            if not zweig_ok:
+                return False
+            zweig_ok = False
+        elif t in ("-name", "-iname", "-path", "-ipath", "-wholename", "-regex", "-iregex") and not _EGAL.fullmatch(toks[i + 1]) or t == "-empty":
+            zweig_ok = True
+    return zweig_ok or toks[-1:] == ["-empty"]
+
+
+def find_loescht(toks: list[str]) -> bool:
+    """Löscht „find …“ selbst, mit -delete oder mit einem Löschbefehl hinter -exec?"""
+    ab = next((i for i, t in enumerate(toks) if t in ("-exec", "-execdir", "-ok", "-okdir")), None)
+    return "-delete" in toks or ab is not None and any(_name(w) in _DELETE_CMDS for t in toks[ab + 1:] for w in t.split())
+
+
+_STARTER = {"npx", "bunx", "pnpx"}
+
+
+def _ohne_starter(toks: list[str]) -> list[str]:
+    """„npx rimraf x“, „pnpm dlx rimraf x“, „npm exec -- rimraf x“ → „rimraf x“, aber nur für Löschbefehle."""
+    name = _name(toks[0]) if toks else ""
+    if name in _STARTER or name in ("npm", "pnpm", "yarn", "bun") and toks[1:2] and toks[1] in ("exec", "dlx", "x"):
+        ab = next((i for i, t in enumerate(toks) if i and not t.startswith("-") and re.sub(r"(?<=\w)@[\w.^~]+$", "", _name(t)) in _DELETE_CMDS), None)
+        if ab is not None and ab <= 4:
+            return [re.sub(r"(?<=\w)@[\w.^~]+$", "", toks[ab]), *toks[ab + 1:]]
+    return toks
+
+
+def _mount_aussen(toks: list[str], root: Path, cwd: Path) -> bool:
+    """Gibt „docker run“ einem Container einen Ordner außerhalb des Projekts? $PWD und Namen von Volumes zählen nicht."""
+    def fremd(quelle: str) -> bool:
+        q = quelle.strip("\"'")
+        if re.match(r"(?i)\$\(pwd\)|`pwd`|\$\{?pwd\b|%cd%", q) and ".." not in q:
+            return False
+        return bool(re.match(r"[/~\\.$%]|[A-Za-z]:", q)) and _outside(q, root, cwd)
+    for i, t in enumerate(toks):
+        wert = toks[i + 1] if i + 1 < len(toks) else ""
+        if t in ("-v", "--volume") or t.startswith(("--volume=", "-v=")) or re.match(r"-v[/~.$]", t):
+            v = wert if t in ("-v", "--volume") else t.split("=", 1)[1] if "=" in t[:9] else t[2:]
+            if fremd(re.match(r"(?:[A-Za-z]:(?=[\\/]))?[^:]*", v)[0]):
+                return True
+        elif t == "--mount" or t.startswith("--mount="):
+            if m := re.search(r"(?:^|,)(?:src|source)=([^,]+)", wert if t == "--mount" else t[8:]):
+                if fremd(m[1]):
+                    return True
+    return False
+
+
+def _ganze_ordner(name: str, toks: list[str]) -> bool:
+    """Gleicht das Programm einen Ordner ab und löscht dabei, was in der Quelle fehlt?"""
+    return name == "rsync" and any(re.match(r"--del(?:ete|$)", t) for t in toks) and not any(t == "--dry-run" or re.match(r"-[a-zA-Z]*n", t) for t in toks) \
+        or name == "robocopy" and any(t.lower() in ("/mir", "/purge") for t in toks) and not any(t.lower() == "/l" for t in toks)
+
+
 def check(command: str, root: Path, _ort: dict | None = None, windows: bool | None = None) -> tuple[str, str]:
     """Liefert ("block" | "ask" | "ok", Begründung)."""
     roh, cmd = command.strip(), normal(command.strip(), windows)
@@ -582,8 +680,17 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
             if ab is not None:
                 toks = toks[ab:]
                 name = kurz(toks[0])
-        toks = _weiter(toks)
+        toks = _ohne_starter(_weiter(toks))
         name = kurz(toks[0])
+        geladen = ort.get("geladen", ())
+        if geladen and (kurz(toks[0]) in geladen or name in _KONSOLE | _INTERAKTIV | {"source", "."} and any(kurz(t) in geladen for t in toks[1:])):
+            ask = ask or sprache.t("startet eine Datei, die derselbe Befehl aus dem Internet lädt")
+        if name in _LAEDT and any(not _LOKAL.match(a) for a in _NETZADRESSE.findall(seg)):
+            ziele = [*_ziele(name, toks), *re.findall(r">\s*[\"']?([^\s\"'>|&]+)", seg),
+                     *(b for a, b in zip(toks, toks[1:]) if a.lower() == "-outfile")]
+            if name == "wget" or any(t == "--remote-name" or re.match(r"-[a-zA-Z]*O", t) for t in toks):
+                ziele += [a.split("?")[0] for a in _NETZADRESSE.findall(seg)]
+            ort["geladen"] = {*geladen, *(kurz(z) for z in ziele)}
         if name in _DELETE_CMDS and "(" not in toks[-1]:
             toks[-1] = toks[-1].rstrip(")") or "."
         if name in ("cd", "chdir", "pushd", "set-location", "sl"):
@@ -611,15 +718,31 @@ def check(command: str, root: Path, _ort: dict | None = None, windows: bool | No
                 ask = ask or sprache.t("löscht den ganzen Projektinhalt")
             elif _RECURSIVE.search(seg):
                 ask = ask or sprache.t("löscht ganze Ordner")
-        if name == "find" and ("-delete" in toks or any(t in ("-exec", "-execdir", "-ok") and kurz(n) in _DELETE_CMDS
-                                                        for t, n in zip(toks, toks[1:]))):
+            elif any(re.search(r"%%?~?\w*$", t) for t in toks[1:]) or not any(
+                    not t.startswith("-") and not _WIN_SWITCH.match(t) for t in toks[1:]) and toks[1:2] not in (["--help"], ["--version"]):
+                ask = ask or sprache.t("löscht Dateien per Skript")          # „for %i in (*) do del %i“, „gci | Remove-Item“
+        if name == "forfiles" and any(kurz(w) in _DELETE_CMDS for t in toks[1:] for w in t.split()):
+            if any(_outside(b, root, ort["cwd"]) for a, b in zip(toks, toks[1:]) if a.lower() == "/p"):
+                return "block", sprache.t("löscht Dateien außerhalb des Projektordners")
+            ask = ask or sprache.t("löscht Dateien per Skript")
+        if _ganze_ordner(name, toks):
+            ask = ask or sprache.t("löscht ganze Ordner")
+        if name in ("docker", "podman") and _mount_aussen(toks, root, ort["cwd"]):
+            ask = ask or sprache.t("gibt einem Container Zugriff auf Ordner außerhalb des Projekts")
+        if name == "find" and find_loescht(toks):
             orte = toks[1:next((i for i, t in enumerate(toks) if i and t.startswith("-")), 1)]
             if any(_outside(t, root, ort["cwd"]) for t in orte):
                 return "block", sprache.t("löscht Dateien außerhalb des Projektordners")
+            if not find_grenzt_ein(toks) or "-delete" not in toks and any(re.fullmatch(r"-\w*[rR]\w*|--recursive", w) for t in toks for w in t.split()
+                                                                          if not w.startswith(("-regex", "-prune", "-perm", "-or", "-print", "-user", "-group"))):
+                ask = ask or sprache.t("löscht ganze Ordner")
         if name in ("move", "mv", "move-item", "copy", "cp", "copy-item", "robocopy", "xcopy") and len(toks) > 2:
             dest = [t for t in toks[1:] if not t.startswith("-") and not _WIN_SWITCH.match(t)]
             if dest and _outside(dest[-1], root, ort["cwd"]):
                 ask = ask or sprache.t("schreibt Dateien außerhalb des Projektordners")
+            if name in ("move", "mv", "move-item") and any(
+                    _outside(t, root, ort["cwd"]) and _outside(t, Path(tempfile.gettempdir()), ort["cwd"]) for t in dest):
+                ask = ask or sprache.t("verschiebt Dateien von außerhalb des Projektordners")
     ask = kills_programs(cmd) or kills_programs(roh) or ask
     if ask:
         return "ask", ask
@@ -687,6 +810,7 @@ def _teile(command: str, windows: bool) -> list[tuple[str, str]]:
     return [*out, (command[a:], maske[a:])]
 
 
+_LAEDT = {"curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod"}
 _PS_SCHREIBT = {"out-file", "set-content", "add-content", "tee-object", "sc", "ac"}
 
 
@@ -707,6 +831,24 @@ def _ziele(name: str, toks: list[str]) -> list[str]:
         if name != "unzip" and not re.match(r"-?\w*x|--extract|--get", rest[0] if rest else ""):
             return []
         return [rest[i + 1] for i, t in enumerate(rest[:-1]) if t in lang] + [t.split("=", 1)[1] for t in rest if t.startswith("--directory=")]
+    offen = [t for t in rest if not t.startswith("-")]
+    if name == "dd":
+        return [t[3:] for t in rest if t.startswith("of=")]
+    if name in ("truncate", "chmod", "chown", "chgrp"):
+        werte = {i + 1 for i, t in enumerate(rest) if t in ("-s", "--size", "-r", "--reference")}
+        frei = [t for i, t in enumerate(rest) if i not in werte and not t.startswith("-")]
+        # „chmod +x $DATEI“: Der Ordner ist nicht zu erkennen, das allein ist keine Frage wert
+        return [t for t in (frei if name == "truncate" else frei[1:]) if not re.match(r"\$\{?(?!home\b|env:)\w", t, _I)]
+    if name in ("ln", "install", "mklink"):
+        nach = [rest[i + 1] for i, t in enumerate(rest[:-1]) if t in ("-t", "--target-directory")] + \
+            [t.split("=", 1)[1] for t in rest if t.startswith("--target-directory=")]
+        if name == "mklink":
+            return [t for t in offen if not _WIN_SWITCH.match(t)][:1]
+        alle = offen if any(t in ("-d", "--directory") for t in rest) and name == "install" else offen[-1:] if len(offen) > 1 else []
+        return nach or alle
+    if name in ("clear-content", "clc", "rename-item", "rni", "ren", "rename"):
+        nach = [rest[i + 1] for i, t in enumerate(rest[:-1]) if t.lower() in ("-path", "-literalpath")]
+        return nach or offen[:1]
     if name in ("curl", "wget"):
         lang = ("-o", "--output", "--output-dir") if name == "curl" else ("-O", "-P", "--output-document", "--directory-prefix")
         return [rest[i + 1] for i, t in enumerate(rest[:-1]) if t in lang] + \

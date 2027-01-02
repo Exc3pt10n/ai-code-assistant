@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.60.10 (Januar 2027). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md)
+Stand: Version 0.60.11 (Januar 2027). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -344,7 +344,7 @@ Außerdem kann AI Code Assistant:
 
 - **Repositories öffnen:** bei der Projektwahl **„Von GitHub …“**. AI Code Assistant lädt das Repository nach `AI Code Assistant Projekte` (auf Englisch `AI Code Assistant Projects`) in deinem Benutzerordner herunter (oder aktualisiert es dort) und öffnet es.
 - **Im Chat mit GitHub arbeiten:** z. B. „Welche Repos habe ich?“, „Was steht in der README von meinem Repo xyz?“, „Lade mein Repo xyz herunter“, „Erstelle ein privates Repo für dieses Projekt“. Vor dem Zugriff auf private Repositories, die nicht zum offenen Projekt gehören, fragt die App einmal.
-- **Neue Repositories anlegen und das Projekt hochladen.** Das fragt AI Code Assistant immer vorher, auch im Modus „Alles ohne Nachfrage“. Eine `.gitignore` wird angelegt, und Dateien wie `.env` oder Schlüsseldateien gehen nicht mit hoch.
+- **Neue Repositories anlegen und das Projekt hochladen.** Das fragt AI Code Assistant immer vorher, auch im Modus „Alles ohne Nachfrage“. Eine `.gitignore` wird angelegt, und Dateien wie `.env` oder Schlüsseldateien gehen nicht mit hoch, ebenso wenig die Ordner `zugang` und `datenbank` eines JSSDB-Projekts.
 - **`git push` / `git pull`** über Befehle ausführen. Die Anmeldung kommt automatisch mit, der Schlüssel landet aber nie in `.git/config` oder einer anderen Projektdatei.
 
 Für Herunterladen und Hochladen muss **Git** installiert sein: https://git-scm.com/download/win
@@ -417,7 +417,7 @@ und du entscheidest, wem du ihn schickst.
 - Der AI Code Assistant-Server ist nur von deinem eigenen Rechner erreichbar und mit einem pro Start neu erzeugten Schlüssel geschützt. Webseiten im Browser können ihn nicht fernsteuern.
 - Befehle laufen im Projektordner. Ohne deine Erlaubnis (Standard) wird kein Befehl ausgeführt.
 - **Sperrliste:** Manche Befehle führt AI Code Assistant nie aus, auch nicht bei „Alles ohne Nachfrage“: Löschen außerhalb des Projektordners, Laufwerke formatieren, Rechner herunterfahren, Registrierung ändern, Skripte aus dem Internet direkt ausführen, `sudo`. Das Modell bekommt dann die Meldung „gesperrt“. Die App erkennt das am Text des Befehls; verschleierte Befehle und Skripte erfasst sie nicht.
-- **Riskante Befehle** werden immer nachgefragt und lassen sich nicht dauerhaft erlauben: z. B. ganze Ordner löschen, `git push` (vor allem `--force`; ein normales Hochladen fragt bei „Alles ohne Nachfrage“ nicht, wenn dein Auftrag es nennt und nichts nach Zugangsdaten aussieht), `git reset --hard`, `git clean`, `gh`-Befehle, die etwas ändern, Pakete veröffentlichen, globale Installationen.
+- **Riskante Befehle** werden immer nachgefragt und lassen sich nicht dauerhaft erlauben: z. B. ganze Ordner löschen, Dateien außerhalb des Projekts ändern, Datenbanken leeren, `git push` (vor allem `--force`; ein normales Hochladen fragt bei „Alles ohne Nachfrage“ nicht, wenn dein Auftrag es nennt und nichts nach Zugangsdaten aussieht), `git reset --hard`, `git clean`, `gh`-Befehle, die etwas ändern, Pakete oder Websites veröffentlichen, globale Installationen.
 - **Sicherungspunkt vor jeder Aufgabe:** AI Code Assistant hält vor jeder Aufgabe den Stand aller Projektdateien fest (in einem eigenen Speicher im Datenordner, das Projekt selbst wird nicht angefasst). Haben Befehle Dateien verändert, erscheint im Chat **„Stand vor dieser Aufgabe“** – damit setzt du die Dateien dieses Auftrags zurück; die App zeigt sie vorher an und sichert den jetzigen Stand. Per `.gitignore` ausgeschlossene Dateien und Bau-/Paketordner (`node_modules`, `build`, …) werden nicht gesichert.
 - Die Regeln sind eine Schutzschicht gegen typische Fehlgriffe eines Modells, keine vollständige Abschottung. Bei fremden, unbekannten Projekten bleib bei „Vor Änderungen fragen“.
 - Daten liegen unter `%LOCALAPPDATA%\AI Code Assistant` (Windows) bzw. `~/.kern`:
@@ -546,7 +546,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.60.10` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.60.11` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 
