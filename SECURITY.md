@@ -58,6 +58,11 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
 - **Linux zum Testen (freiwillig):** Programme und Tests laufen in einem Container ohne Netz mit einer Kopie des Projekts.
   Eine Datei daraus kommt nur nach Ansicht der Änderung und Zustimmung ins Projekt.
   Grenzen: [docs/LINUX.md](docs/LINUX.md).
+- **Makros und Add-ins in Office:** Jeder Lauf in Excel oder Word braucht eine Zustimmung. Excel bekommt eine Kopie der Arbeitsmappe.
+  Arbeitsmappen, die Windows als heruntergeladen kennzeichnet, führt die App nicht aus. Makros laufen trotzdem mit deinen
+  Rechten und ohne Schreibschutz.
+- **Mergen:** nur nach Ansicht und Zustimmung, und nur genau der angezeigte Stand. Bei Updates von Dependabot und Renovate stehen
+  nur Pull-Requests zur Auswahl, deren Commits nachweislich vom Bot stammen.
 - **Plugins:** Die App lädt nur Plugins, die mit ihr ausgeliefert werden.
 - **Gesperrte Ordner:** Ordner mit Zugangsdaten oder einer Datenbank, bisher `zugang` und `datenbank` in JSSDB-Projekten, sind für
   das Modell zu: für Dateiwerkzeuge, Suche, Befehle, das Linux zum Testen und Rückgängig. Inhalte daraus streicht die App aus
@@ -78,7 +83,7 @@ Sicherheitskorrekturen gibt es nur für die jeweils neueste Version. Die App akt
 
 - Über eine harte Verknüpfung im Projektordner kann die App eine Datei lesen, die auch außerhalb liegt. Anlegen kann so
   etwas nur, wer schon in den Projektordner schreiben darf.
-- Geplante Aufträge auf eigenem Zweig: Befehle des Modells und Skripte laufen mit deinen Rechten. Sie können das Netz
+- Geplante Aufträge auf eigenem Zweig und `/rollout`: Befehle des Modells und Skripte laufen mit deinen Rechten. Sie können das Netz
   erreichen und dabei Daten verschicken, unter Linux auch andere Ordner ändern.
 - Ohne eigenes Fenster (Linux, macOS) bekommt der Browser einen Code über seine Startzeile, die andere Benutzer desselben
   Rechners lesen können. Er gilt nur einmal und höchstens drei Minuten.

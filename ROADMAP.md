@@ -19,9 +19,9 @@ Stand: Version 0.60.10 (02.01.2027). Umgesetzte Änderungen stehen in [CHANGELOG
 | Fundament | Modell-Empfehlung nach Grafik- und Arbeitsspeicher, Kontextgröße nach freiem Grafikspeicher (Ollama), Cloud-Modelle mit voller Länge, Oberfläche auf Deutsch und Englisch, Linux als Beta |
 | Präzision | Linter und Typprüfer nach jeder Änderung, Projektregeln, Plan zuerst, Selbsttest, Nachschlagen von Namen, kleine Fehler ohne Modell |
 | Verstehen | Sprachserver, Index der Abhängigkeiten, `/impact`, eigene Aufträge als Prüfaufgabe, Aufgaben aus der Git-Historie |
-| Arbeitsablauf | Änderungen je Abschnitt ablehnen, Warteschlange, geplante Aufträge und Nachtschicht, Issues und Pull-Requests, `/watch`, Linux zum Testen |
+| Arbeitsablauf | Änderungen je Abschnitt ablehnen, Warteschlange, geplante Aufträge und Nachtschicht, Issues und Pull-Requests, `/watch`, `/updates`, `/rollout`, Linux zum Testen mit Datenbanken, eigene Server über SSH, Website-Pflege |
 | Fachgebiete | Plugins für ioBroker, SAP, VSTO, WordPress, Web und JSSDB, mit [Anleitung](docs/PLUGINS.md) für weitere |
-| Sicherheit | mehrere Prüfungen, unterschriebene Updates, keine Telemetrie |
+| Sicherheit | mehrere Prüfungen, unterschriebene Updates, wöchentliche Suche nach neuen Fassungen der Bausteine, `/audit` für eigene Projekte, keine Telemetrie |
 
 ## Offen
 

@@ -63,7 +63,8 @@ cd ai-code-assistant
 Der erste Start richtet alles ein. Die App öffnet sich als eigenes Fenster von Chrome, Chromium oder Edge, sonst im
 Standardbrowser. Updates kommen über `git pull`, auch aus der App heraus. Einstellungen liegen in `~/.kern`.
 
-Nur unter Windows gibt es bisher: Texterkennung in Bildern, Meldung bei fertigem Auftrag, „Schutz vor Versehen“,
+Nur unter Windows gibt es bisher: Texterkennung in Bildern, Meldung bei fertigem Auftrag, „Schutz vor Versehen“, den Vergleich
+alt gegen neu nach einem Umbau, eingebaute Fehler bei „Aussagekraft der Tests“, Makros und Add-ins in echtem Office,
 Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen die Zugangsdaten unverschlüsselt in
 `~/.kern`; den Ordner kann nur dein Benutzerkonto öffnen. macOS ist noch nicht getestet.
 
@@ -94,7 +95,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 ### Oberfläche und Modelle
 
 - **Umgebung (rechts, Knopf ◫ oben):** Bereiche zum Auf- und Zuklappen, über das Zahnrad frei anordbar, zweite Spalte über „Erweitert“. Zeigt den Plan des Modells, Hintergrundaufgaben, das Projekt mit Git-Zweig und offenen Änderungen, das aktive Modell, was der laufende oder letzte Auftrag geändert und getestet hat (Klick auf eine Datei zeigt den Unterschied, frühere Aufträge sind eingeklappt), und wie voll der Kontext ist. Optional zeigt der Bereich „System“ alle 2,5 Sekunden Auslastung und Takt des Prozessors, Arbeitsspeicher (auch den Anteil von Ollama), Grafikkarte, Grafikspeicher und freien Festplattenplatz. Temperatur, Leistung und Lüfter der Grafikkarte kommen vom NVIDIA- oder AMD-Treiber. Den Git-Zweig wechselst du dort mit einem Klick.
-- **Programme laufen weiter:** Startet das Modell eine Anwendung oder einen Webserver, läuft sie nach dem Auftrag weiter. Rechts unter „Umgebung“ siehst du sie, auch aus anderen Unterhaltungen, und beendest sie mit einem Klick. Sie endet spätestens mit der App, mit „Stopp“ oder einem Fehler im selben Auftrag, und mit eingeschaltetem Schreibschutz am Ende des Auftrags.
+- **Programme laufen weiter:** Startet das Modell eine Anwendung oder einen Webserver, läuft sie nach dem Auftrag weiter. Rechts unter „Umgebung“ siehst du sie, auch aus anderen Unterhaltungen, und beendest sie mit einem Klick. Nennt ein Programm eine Adresse auf deinem PC, öffnet „Öffnen“ sie im Browser. Es endet spätestens mit der App, mit „Stopp“ oder einem Fehler im selben Auftrag, und mit eingeschaltetem Schreibschutz am Ende des Auftrags.
 - **Breite der Leisten:** Am Rand der Leiste links oder der Umgebung rechts ziehen. Die Breite bleibt gemerkt, ein Doppelklick auf den Rand stellt den Standard wieder her. Mit der Tastatur: Rand mit Tab ansteuern, dann Pfeiltasten (mit Umschalt größere Schritte), Enter für den Standard. Der Chat behält immer genug Platz.
 - **Modell wechseln:** oben rechts auf den Modellnamen klicken.
 - **🧠 Modelle (links unten):** zeigt alle installierten Modelle mit Größe, Fähigkeiten (z. B. „denkt nach“) und ob sie gerade im Grafikspeicher liegen. Dort kannst du Modelle verwenden, aus dem Speicher nehmen, löschen und neue herunterladen (mit Fortschritt und „Abbrechen“). Eine Liste empfohlener Modelle zeigt, ob sie in deine Grafikkarte passen. Für das aktive Modell stellst du Kontextgröße und Nachdenken ein.
@@ -111,7 +112,8 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 
 ### Ergebnis prüfen
 
-- **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach. Gibt es keine Tests, prüft er, ob sich das Projekt übersetzen lässt – bei Python zusätzlich, ob alle benutzten Namen definiert oder importiert sind (fängt den häufigen „Import vergessen“-Fehler ab, bevor er beim Ausführen auffällt). Außerdem bittet er das Modell, seine Änderung mit einem kurzen **Selbsttest-Skript** (`_selbsttest…`) auszuprobieren; das Skript wird danach automatisch gelöscht. Dafür zerlegt die App den Auftrag selbst (ohne Modell) in nummerierte Regeln; das Prüfskript muss jede Regel mit einem Kommentar wie `# R3` abdecken, sonst fordert die App die fehlenden Regeln gezielt nach. Abschaltbar unter Einstellungen → Arbeitsweise → Ergebnis prüfen.
+- **Selbstprüfung:** Hat AI Code Assistant etwas geändert und gibt es Tests, führt AI Code Assistant sie **selbst** aus, bevor er „fertig“ meldet. Schlagen sie fehl, bekommt das Modell das echte Ergebnis und bessert nach. Bei „Repariere den Fehler“ startet die App die Tests schon vorher und gibt dem Modell die Fehlermeldung mit. Gibt es keine Tests, prüft er, ob sich das Projekt übersetzen lässt – bei Python zusätzlich, ob alle benutzten Namen definiert oder importiert sind (fängt den häufigen „Import vergessen“-Fehler ab, bevor er beim Ausführen auffällt). Außerdem bittet er das Modell, seine Änderung mit einem kurzen **Selbsttest-Skript** (`_selbsttest…`) auszuprobieren; das Skript wird danach automatisch gelöscht. Dafür zerlegt die App den Auftrag selbst (ohne Modell) in nummerierte Regeln; das Prüfskript muss jede Regel mit einem Kommentar wie `# R3` abdecken, sonst fordert die App die fehlenden Regeln gezielt nach. Abschaltbar unter Einstellungen → Arbeitsweise → Ergebnis prüfen.
+- **Zweiter Blick:** Nach einem bestandenen Selbsttest liest das Modell den fertigen Code noch einmal und prüft ihn Regel für Regel gegen deinen Auftrag. Findet es eine Lücke, bessert es nach. Das kostet einen zusätzlichen Modellaufruf und lässt sich an derselben Stelle abschalten.
 - **Linter und Typprüfer:** Nach jeder Änderung laufen die Prüfprogramme mit, die im Projekt oder auf deinem PC vorhanden sind, zum Beispiel ruff, mypy, tsc, eslint, go vet, shellcheck, actionlint und Sprachserver. Nur neue Fehler gehen ans Modell zurück. Programme aus dem Projektordner laufen nur mit „Alles ohne Nachfrage“ oder nach deiner Freigabe.
 - **Aussagekraft der Tests:** Nach bestandenen Tests prüft die App im Hintergrund und ohne Modell, wie viel diese Tests aussagen. In einer Kopie des Projekts sollen sie mit dem alten Code scheitern und absichtlich eingebaute Fehler bemerken. Der Befund („hoch“, „mittel“, „gering“) steht unter der Ergebniskarte und in neuen Pull-Requests. Er bewertet nur die Tests. Ob das Modell den Auftrag richtig verstanden hat, zeigt er nicht, denn meist hat es die Tests selbst geschrieben: In einer Messung mit schweren Aufgaben war trotz des besten Befunds nur etwa die Hälfte der Lösungen richtig (18 von 35). Eingebaute Fehler gibt es bisher nur für Python unter Windows, weil sie einen Schreibschutz brauchen. Überall sonst endet der Befund höchstens bei „mittel“.
 
@@ -143,7 +145,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **Umbenennen ohne Modell:** „Benenne `getUser` in `fetchUser` um“ (oder „Rename getUser to fetchUser“) erledigt ein festes Werkzeug in Sekunden statt Minuten: im ganzen Projekt, in allen gängigen Sprachen, ohne Texte in Anführungszeichen, Kommentare oder längere Namen (`user` in `username`) anzufassen. Danach laufen die Tests, und wie immer gibt es „Rückgängig“. Geändert wird nur, was gemeint ist: Gibt es den Namen mehrfach, fragt die App, welcher es sein soll, und unklare Stellen nennt sie, statt sie zu ändern. Am genauesten ist das bei Python und JavaScript/TypeScript mit Sprachserver („Werkzeuge einrichten“). Gibt es den neuen Namen schon, wird nichts geändert und das Modell fragt nach. Bei anderen Aufträgen kann das Modell das Werkzeug ebenfalls benutzen.
 - **Verschieben ohne Modell:** „Verschiebe `app/util.py` nach `lib/helpers.py`“ (oder „Move src/a.js to src/lib/“) verschiebt die Datei und passt alle Importe an – in Python (absolute und relative Importe, `import paket.modul`, `from paket import modul`) und JavaScript/TypeScript (relative `import`/`require`/`import()`). Die Importe der verschobenen Datei selbst werden mitgerechnet, ein fehlendes `__init__.py` im Zielordner wird angelegt. Danach laufen die Tests, „Rückgängig“ stellt alles wieder her. Verweise in anderen Sprachen und in Texten (README) werden nicht angepasst.
 - **Funktionen verschieben und auslagern ohne Modell:** „Verschiebe die Funktion `preis` aus `a.py` nach `b.py`“ passt alle Importe an, „Lagere die Zeilen 10-20 in `a.py` in die Funktion `rabatt` aus“ macht daraus eine eigene Funktion. Beides geht in Python und mit Sprachserver in TypeScript. Könnte sich das Verhalten ändern, bleibt alles, wie es ist, und die App nennt den Grund. Tests, die etwas über den alten Ort ersetzen, nennt sie zum Nachsehen.
-- **Parameter umbenennen ohne Modell (Python):** „Benenne den Parameter `satz` der Funktion `brutto` in `steuersatz` um“ ändert den Parameter im Funktionskopf, im Rumpf und überall dort, wo er als Schlüsselwort übergeben wird (`brutto(100, satz=0.07)`). Texte, Kommentare, `self.satz` und gleichnamige Schlüsselwörter anderer Aufrufe bleiben unberührt. Gibt es mehrere Funktionen dieses Namens, wird die genommen, die den Parameter hat. Bei „Repariere den Fehler“ führt AI Code Assistant die Tests zuerst selbst aus und gibt dem Modell die Fehlermeldung samt den geprüften Programmdateien mit (z. B. `CalcTest.java` → `Calc.java`, `calc.test.ts` → `calc.ts`).
+- **Parameter umbenennen ohne Modell (Python):** „Benenne den Parameter `satz` der Funktion `brutto` in `steuersatz` um“ ändert den Parameter im Funktionskopf, im Rumpf und überall dort, wo er als Schlüsselwort übergeben wird (`brutto(100, satz=0.07)`). Texte, Kommentare, `self.satz` und gleichnamige Schlüsselwörter anderer Aufrufe bleiben unberührt. Gibt es mehrere Funktionen dieses Namens, wird die genommen, die den Parameter hat.
 - **Was hängt daran? (`/impact`)** `/impact getUser` zeigt ohne Modell, welche Dateien eine Änderung direkt und über andere Funktionen trifft und welche Tests sie erreichen. `/impact` allein nennt Importe im Kreis und wahrscheinlich unbenutzten Code, gelöscht wird nichts. Ausgewertet werden Python, JavaScript/TypeScript, PHP, C#, Java/Kotlin, Go, SQL und ABAP. Aufrufe über Objekte (`kunde.speichern()`) und durch ein Rahmenwerk sieht die Auswertung nicht.
 
 ### Pull-Requests
@@ -352,13 +354,17 @@ Der Schlüssel liegt nur in `settings.json` im Datenordner des Programms und wir
 
 Die Einstellungen sind in Seiten gegliedert: Allgemein, Modell, Arbeitsweise, Internet, Git und GitHub, Programmiersprachen, dazu die Erweiterungen (Plugins, Skills, Helfer-Rollen, Datenbank, Server (SSH), MCP-Server, Anmeldedaten) sowie Über und Hilfe. Jede Änderung wird sofort gespeichert. Unter „Über und Hilfe“ steht der Pfad zum Datenordner.
 
-- **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp).
+- **Allgemein:** Sprache, Größe der Oberfläche (auch mit Strg + Mausrad), Meldungen und Updates.
+- **Modell-Server:** Ollama (empfohlen) oder ein beliebiger OpenAI-kompatibler lokaler Server (z. B. `llama-server` aus llama.cpp oder LM Studio).
 - **Modell und Kontextgröße:** in der Modellverwaltung (🧠 Modelle). Die Kontextgröße bestimmt, wie viel AI Code Assistant gleichzeitig „im Kopf“ hat; auf 8 GB sind 24 576 Token ein guter Wert. Cloud-Modelle bekommen automatisch so viel, wie das Modell kann.
 - **Cloud-Nutzung:** Bei Cloud-Modellen von Ollama steht unter dem Eingabefeld, wie viel du verbraucht hast oder wie viel Guthaben noch da ist.
 - **Kosten je Chat:** Bei Cloud-Modellen steht unter dem Eingabefeld neben dem Guthaben, was dieser Chat bisher gekostet hat. Das ist eine Schätzung aus den Token und Ollamas Preisliste, denn Ollama nennt keine Kosten je Anfrage. Verbindlich ist die Abrechnung auf ollama.com.
 - **Werkzeug-Aufrufe:** *automatisch* nutzt die eingebaute Werkzeug-Unterstützung des Modells. Fehlt sie, schaltet AI Code Assistant selbst auf ein Textprotokoll um (Suchen/Ersetzen-Blöcke, funktioniert mit jedem Modell).
+- **Arbeitsspeicher (Seite „Modell“, mit Ollama):** Beim Schließen entlädt die App das Modell. Passt es ganz in den Grafikspeicher, liegt die Modelldatei nicht zusätzlich im Arbeitsspeicher. Beides lässt sich umstellen.
+- **Arbeitsweise:** Plan zuerst, Notizen, Nachrichten, Texterkennung, die Prüfungen nach einer Änderung, „Schutz vor Versehen“ und das Linux zum Testen.
+- **Grenzen (Seite „Arbeitsweise“):** höchstens 30 Schritte je Aufgabe und 180 Sekunden je Befehl. Macht das Modell Fortschritte, arbeitet es von selbst weiter, höchstens bis zum Achtfachen der Schritte. Beide Grenzen kannst du ändern, das Weiterarbeiten abschalten.
 
-Tipp für mehr Kontext bei gleichem Grafikspeicher: In den Windows-Umgebungsvariablen `OLLAMA_FLASH_ATTENTION=1` und `OLLAMA_KV_CACHE_TYPE=q8_0` setzen und Ollama neu starten. Das halbiert den Speicherbedarf des Kontexts ungefähr.
+Tipp für mehr Kontext bei gleichem Grafikspeicher: Schalte unter Windows auf der Seite „Modell“ den **Speichersparmodus** ein. Er halbiert den Speicherbedarf des Kontexts ungefähr und startet Ollama neu. Unter Linux setzt du dafür selbst die Umgebungsvariablen `OLLAMA_FLASH_ATTENTION=1` und `OLLAMA_KV_CACHE_TYPE=q8_0` für Ollama.
 
 ## Internet-Recherche
 
@@ -389,9 +395,10 @@ AI Code Assistant merkt sich Größe, Position und ob das Fenster maximiert war,
 | Lokales Modell (Standard) | nichts – Code und Chat bleiben auf dem PC | – |
 | Cloud-Modell (Name endet auf `-cloud`) | dein Auftrag, die gelesenen Dateiausschnitte und Befehlsausgaben. In kleinen Projekten alle Textdateien. Was in `.env`, `credentials.json` und ähnlichen Dateien nach Zugangsdaten aussieht, wird vorher durch `********` ersetzt. Passwörter im Quelltext erkennt die App nicht | Ollama-Cloud |
 | Update-Prüfung | nur die Abfrage der neuesten Version | GitHub |
-| GitHub verbunden | was du ausdrücklich hoch- oder herunterlädst | GitHub |
+| GitHub verbunden | was du ausdrücklich hoch- oder herunterlädst, dazu Abfragen zu Prüfungen, Kommentaren und Stand deiner Pull-Requests | GitHub |
 | Internet-Recherche (falls eingeschaltet) | Suchbegriffe und Webadressen. Die formuliert das Modell; sie können Teile aus dem Projekt enthalten. Bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, werden sie nicht gesendet | gewählter Suchdienst |
-| Werkzeuge und Nachschlagewerke laden | nur die Downloads, die du anstößt | Seiten der Hersteller, npm, NuGet, GitHub, wordpress.org |
+| Pakete nachschlagen | Name und Version des Pakets, nach den Regeln für die Internet-Recherche. Der osv-scanner schickt vor einem Pull-Request nach Rückfrage Namen und Versionen deiner Pakete | npm, PyPI, NuGet, Packagist, osv.dev |
+| Werkzeuge und Nachschlagewerke laden | die Downloads, die du anstößt, und die Frage nach neueren Fassungen der geladenen Werkzeuge | Seiten der Hersteller, npm, NuGet, GitHub, wordpress.org |
 | Linux zum Testen (falls eingerichtet) | Downloads beim Einrichten. Danach nur Befehle, denen du einzeln Internet erlaubst; sie erreichen auch die Kopie deines Projekts | Docker Hub, PyPI, je nach Befehl |
 | Datenbank oder MCP-Server (falls eingerichtet) | Abfragen und Angaben des Modells, jeweils nach deiner Zustimmung | der Server, den du einträgst |
 | Server per SSH (falls eingerichtet) | lesende Befehle von selbst, alles andere und Dateien nach deiner Zustimmung. Die Ausgabe geht an das Modell, übliche Zugangsdaten sind darin verdeckt | nur Server aus deiner Liste |
@@ -414,6 +421,7 @@ und du entscheidest, wem du ihn schickst.
 - **Sicherungspunkt vor jeder Aufgabe:** AI Code Assistant hält vor jeder Aufgabe den Stand aller Projektdateien fest (in einem eigenen Speicher im Datenordner, das Projekt selbst wird nicht angefasst). Haben Befehle Dateien verändert, erscheint im Chat **„Stand vor dieser Aufgabe“** – damit setzt du die Dateien dieses Auftrags zurück; die App zeigt sie vorher an und sichert den jetzigen Stand. Per `.gitignore` ausgeschlossene Dateien und Bau-/Paketordner (`node_modules`, `build`, …) werden nicht gesichert.
 - Die Regeln sind eine Schutzschicht gegen typische Fehlgriffe eines Modells, keine vollständige Abschottung. Bei fremden, unbekannten Projekten bleib bei „Vor Änderungen fragen“.
 - Daten liegen unter `%LOCALAPPDATA%\AI Code Assistant` (Windows) bzw. `~/.kern`:
+  - `sitzungen/`: deine Unterhaltungen; `anhaenge/`: angehängte Bilder und Dateien; `notizen/`: Notizen zu Projekten
   - `settings.json`: Einstellungen (Schlüssel verschlüsselt). Ist die Datei beschädigt, wird sie als
     `settings.json.defekt-<Zeit>` gesichert und die App startet mit Standardwerten.
   - `logs/app.log`: Fehlerprotokoll (höchstens 4 × 1 MB, ohne Schlüssel)
@@ -423,6 +431,7 @@ und du entscheidest, wem du ihn schickst.
   - `modellvergleich.jsonl`: Ergebnisse des Modellvergleichs (Arbeitskopien im Ordner `modellvergleich`)
   - `projekt_aufgaben`: Aufgaben und Ergebnisse der Projekt-Eichung, enthalten Code aus deinen Projekten
   - `letzter_verlauf.json`: der letzte Gesprächsverlauf mit dem Modell (zur Fehlersuche)
+  - `pakete/`: von AICA gebaute Pakete; `werkzeuge/`: geladene Entwicklerwerkzeuge
   - `sicherungspunkte/`: Sicherungspunkte vor jeder Aufgabe (je Projekt die letzten 60)
 
 ## Fehlerbehebung
