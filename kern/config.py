@@ -89,138 +89,14 @@ def data_dir() -> Path:
     return p
 
 
+# Gewünschte Kontextgröße für Modelle, bei denen sich ein anderer Wert als der Standard bewährt hat
+CTX_JE_MODELL = {"qwen2.5-coder:3b": 32768, "qwen3.5:4b": 16384, "qwen2.5-coder:1.5b": 16384, "gemma4:26b-a4b": 16384}
+
+
 def default_ctx(model: str) -> int:
-    """Gewünschte Kontextgröße für ein Modell (Profil, sonst Standard) – Ausgangspunkt fürs Anpassen."""
-    for p in PROFILES:
-        if p["model"] == model:
-            return int(p["num_ctx"])
-    return 24576
+    """Gewünschte Kontextgröße für ein Modell – Ausgangspunkt fürs Anpassen."""
+    return CTX_JE_MODELL.get(model, 24576)
 
-
-# Modellprofile. Die Namen sind Ollama-Modellnamen; jedes installierte Modell
-# kann zusätzlich frei gewählt werden.
-PROFILES = [
-    {
-        "id": "gross",
-        "label": "Sehr gründlich",
-        "model": "muse-glimmer-1.5:latest",
-        "size_gb": 19.2,
-        "min_vram_gb": 22.0,
-        "num_ctx": 24576,
-        "text": "Für Grafikkarten mit 24 GB. Löste in unseren Messungen auf einer RX 7900 XTX am meisten.",
-    },
-    {
-        "id": "mittel",
-        "label": "Gründlich",
-        "model": "gemma4:26b-a4b",
-        "size_gb": 18.0,
-        "min_vram_gb": 15.0,
-        "num_ctx": 16384,
-        "text": "Für Grafikkarten mit 16 GB. Rechnet pro Wort nur mit einem Teil – flüssig, auch wenn es "
-                "nicht ganz hineinpasst. Noch nicht gemessen.",
-    },
-    {
-        "id": "qualitaet",
-        "label": "Qualität",
-        "model": "qwen3.5:9b",
-        "size_gb": 6.6,
-        "min_vram_gb": 7.0,
-        "num_ctx": 24576,
-        "text": "Beste Wahl für Grafikkarten mit 8 GB (im Test alle Standardaufgaben gelöst).",
-    },
-    {
-        "id": "schnell",
-        "label": "Schnell",
-        "model": "qwen2.5-coder:3b",
-        "size_gb": 1.9,
-        "min_vram_gb": 4.0,
-        "num_ctx": 32768,
-        "text": "Für Grafikkarten mit 4 bis 6 GB: etwa doppelt so schnell, etwas weniger gründlich. "
-                "Auf solchen Karten noch nicht gemessen.",
-    },
-    {
-        "id": "prozessor",
-        "label": "Ohne Grafikkarte",
-        "model": "qwen3.5:4b",
-        "size_gb": 3.3,
-        "min_vram_gb": None,            # nur nach dem Arbeitsspeicher empfohlen („fuer_ram“ im CATALOG)
-        "num_ctx": 16384,
-        "text": "Ab etwa 11 GB Arbeitsspeicher. Löste ohne Grafikkarte zwei von drei einfachen Aufgaben, brauchte dafür aber "
-                "7 bis 20 Minuten je Aufgabe.",
-    },
-    {
-        "id": "klein",
-        "label": "Wenig Speicher",
-        "model": "qwen2.5-coder:1.5b",
-        "size_gb": 1.0,
-        "min_vram_gb": 0.0,
-        "num_ctx": 16384,
-        "text": "Für wenig Speicher: läuft auch nur auf dem Prozessor, deutlich einfacher. Noch nicht gemessen.",
-    },
-]
-
-# Modelle zum Herunterladen (Modellverwaltung und Modellvergleich). Größen in GB laut Ollama, soweit bekannt.
-# „fuer_gb“ = [ab, bis unter] GB Speicher, für die „Empfohlen für deinen PC“ das Modell nennt (None: nach oben offen).
-# „fuer_ram“ = dasselbe ohne Grafikkarte, in GB Arbeitsspeicher für das Modell (hardware.model_memory).
-# Die Grenzen passen zu min_vram_gb in PROFILES, damit Ersteinrichtung und Fenster „Modelle“ dasselbe empfehlen.
-CATALOG = [
-    {"name": "qwen3.5:9b", "tier": 3, "gb": 6.6, "kind": "Allgemein · denkt nach", "fuer_gb": [7, 22],
-     "messung": {"quelle": "gemessen", "text": "Standard 3/3 · schwer 0/5",
-                 "detail": "RTX 5050 Laptop (8 GB), Gedächtnis 8.192 Token, je ein Durchlauf, Version 0.10.2"},
-     "hint": "Empfohlen für Grafikkarten mit 8 GB: braucht wenig Speicher für langen Kontext. Alltägliche "
-             "Aufgaben gut, bei schweren Aufgaben deutlich schwächer als große Modelle."},
-    {"name": "qwen2.5-coder:7b", "tier": 2, "gb": 4.7, "kind": "Code",
-     "hint": "Bewährtes Code-Modell, bisheriger Standard. Schnell, aber bei neuem Code schwächer."},
-    {"name": "qwen3:8b", "tier": 2, "gb": 5.2, "kind": "Allgemein · denkt nach",
-     "hint": "Gründlicher bei neuem Code, denkt aber lange nach. Braucht viel Speicher für langen Kontext."},
-    {"name": "qwen2.5-coder:3b", "tier": 1, "gb": 1.9, "kind": "Code", "fuer_gb": [4, 7],
-     "hint": "Empfohlen für Grafikkarten mit 4 bis 6 GB: klein und etwa doppelt so schnell, aber deutlich weniger gründlich. "
-             "Auf solchen Karten noch nicht gemessen."},
-    {"name": "qwen3.5:4b", "tier": 1, "gb": 3.3, "kind": "Allgemein · denkt nach", "fuer_ram": [3.3, None],
-     "messung": {"quelle": "gemessen", "text": "Standard 2/3 · schwer 0/5",
-                 "detail": "4 Prozessorkerne ohne Grafikkarte, 16 GB Arbeitsspeicher, Gedächtnis 16.384 Token, je ein Durchlauf, "
-                           "Version 0.30.50. Einfache Aufgaben 7 bis 20 Minuten, schwere endeten nach 90 Minuten am Zeitlimit."},
-     "hint": "Empfohlen ohne Grafikkarte ab etwa 11 GB Arbeitsspeicher: schafft einfache Aufgaben und Fragen, braucht dafür aber "
-             "viele Minuten. Für schwere Aufgaben zu schwach."},
-    {"name": "qwen2.5-coder:1.5b", "tier": 0, "gb": 1.0, "kind": "Code", "fuer_gb": [0, 4], "fuer_ram": [0, 3.3],
-     "hint": "Kleinstes Modell für Rechner mit wenig Speicher. Nur für kurze Fragen und kleine Änderungen, noch nicht gemessen."},
-    {"name": "codegemma:7b", "tier": 1, "gb": 5.0, "kind": "Code", "hint": "Alternative von Google."},
-    {"name": "qwen2.5-coder:14b", "tier": 3, "gb": 9.0, "kind": "Code",
-     "hint": "Gründlicher, braucht eine Grafikkarte mit mehr als 8 GB, sonst deutlich langsamer."},
-    {"name": "qwen3:14b", "tier": 3, "gb": 9.3, "kind": "Allgemein · denkt nach",
-     "hint": "Gründlicher, braucht eine Grafikkarte mit mehr als 8 GB, sonst deutlich langsamer."},
-    {"name": "deepseek-coder-v2:16b", "tier": 3, "gb": 8.9, "kind": "Code",
-     "hint": "Großes Code-Modell, braucht mehr als 8 GB Grafikspeicher."},
-    # Q3: Empfehlungen für größere Grafikkarten. „messung“ = Ergebnis des Entwicklers, auf einem PC gemessen (nicht in der Cloud).
-    # „probe“ = Cloud-Fassung desselben Modells, Vorschlag für die Gegenprobe. „tier“ ordnet die Empfehlungen: Messung vor Größe.
-    {"name": "muse-glimmer-1.5:latest", "tier": 8, "gb": 19.2, "kind": "Allgemein · denkt nach", "fuer_gb": [22, None],
-     "messung": {"quelle": "gemessen", "text": "schwer 5/5 · echtes Projekt 10/20",
-                 "detail": "RX 7900 XTX (24 GB). Schwere Aufgaben: ein Durchlauf, Version 0.18.0. Echtes Projekt: 10 Aufgaben aus "
-                           "more-itertools, zwei Durchläufe, im Median 88 s je Aufgabe, Version 0.30.1."},
-     "hint": "Empfohlen für Grafikkarten mit 24 GB (z. B. RX 7900 XTX, RTX 3090/4090): löste in unseren Messungen am meisten und "
-             "war viel schneller fertig als qwen3.8. Es waren wenige Aufgaben, der Abstand kann Zufall sein."},
-    {"name": "qwen3.8:latest", "tier": 7, "gb": 18.0, "kind": "Allgemein · denkt nach", "fuer_gb": [22, None],
-     "messung": {"quelle": "gemessen", "text": "Weitere Sprachen 15/21 · echtes Projekt 6/20",
-                 "detail": "RX 7900 XTX (24 GB). Weitere Sprachen: drei Durchläufe, Version 0.17.2. Echtes Projekt: 10 Aufgaben aus "
-                           "more-itertools, zwei Durchläufe, im Median 671 s je Aufgabe, 9 am Zeitlimit, Version 0.30.1."},
-     "hint": "Alternative für Grafikkarten mit 24 GB: gut bei C#, PHP und T-SQL, denkt aber oft sehr lange nach."},
-    {"name": "gemma4:31b", "tier": 4, "gb": 20.0, "kind": "Allgemein · gründlich",
-     "probe": "gemma4:31b-cloud",
-     "messung": {"quelle": "gemessen", "text": "Weitere Sprachen 4/21",
-                 "detail": "RX 7900 XTX (24 GB), drei Durchläufe, 15 von 21 am Zeitlimit, Version 0.17.2."},
-     "hint": "Für Grafikkarten mit 24 GB, aber langsam: rund 15 Token/s auf einer RX 7900 XTX. Die meisten Aufgaben "
-             "endeten dort am Zeitlimit."},
-    {"name": "gemma4:26b-a4b", "tier": 6, "gb": 18.0, "min_gb": 15, "kind": "Allgemein · schnell (MoE)",
-     "fuer_gb": [15, 22],
-     "hint": "Für Grafikkarten mit 16 GB: passt nicht ganz hinein, rechnet pro Wort aber nur mit einem kleinen "
-             "Teil – darum trotzdem flüssig, wenn ein Rest im Arbeitsspeicher liegt. Noch nicht gemessen."},
-    {"name": "qwen3.5:27b", "tier": 5, "gb": 17.0, "kind": "Allgemein · gründlich",
-     "hint": "Großes Modell für Grafikkarten mit 20–24 GB: deutlich gründlicher, langsamer als die kleinen. "
-             "Größe geschätzt."},
-    {"name": "qwen3.5:35b", "tier": 4, "gb": 24.0, "kind": "Allgemein · schnell (MoE)",
-     "hint": "Rechnet pro Wort nur mit einem kleinen Teil – schnell trotz Größe. Braucht 24 GB oder viel "
-             "Arbeitsspeicher."},
-]
 
 DEFAULTS = {
     "backend": "ollama",            # "ollama" oder "openai" (llama.cpp-Server u. Ä.)

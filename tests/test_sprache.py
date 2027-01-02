@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from kern import aufgaben, changelog, compare, config, geplant, github, guard, lauf, sprache
+from kern import aufgaben, changelog, compare, geplant, github, guard, lauf, sprache
 
 KERN = Path(sprache.__file__).parent
 UI = KERN / "ui"
@@ -75,9 +75,9 @@ def test_german_numbers():
 
 def test_tables_and_reasons(englisch, tmp_path):
     assert guard.check("git push", tmp_path) == ("ask", "uploads changes to GitHub")
-    p = sprache.tief(config.PROFILES, "label", "text")
-    assert p[0]["label"] == "Very thorough" and p[0]["id"] == config.PROFILES[0]["id"]
-    assert config.PROFILES[0]["label"] == "Sehr gründlich"              # die Tabelle selbst bleibt
+    tabelle = [{"id": "x", "label": "Modelle suchen", "text": "Neuer Chat"}]
+    assert sprache.tief(tabelle, "text") == [{"id": "x", "label": "Modelle suchen", "text": "New chat"}]
+    assert tabelle[0]["text"] == "Neuer Chat"                           # die Tabelle selbst bleibt
     assert sprache.t(geplant.STATUS["fehler"]) == "error"
     f = github.scan_text("a.py", 'password = "geheim-9x8y7z6w"')
     assert f and f[0]["kind"] == "Password/key in the code"

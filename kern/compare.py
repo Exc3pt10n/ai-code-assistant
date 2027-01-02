@@ -19,7 +19,7 @@ from typing import Callable
 from . import __version__, aufgaben, beweis, eichung, eigene_aufgaben, grossprojekt, kontext, sprache, verlaesslich, verlauf
 from .agent import Agent
 from .backends import CLOUD_CTX, fit_context, gpu_share, is_cloud_model
-from .config import CATALOG, Settings, data_dir, default_ctx
+from .config import Settings, data_dir, default_ctx
 from .project import NO_WINDOW, Project
 
 SAMPLE: dict[str, str] = json.loads(
@@ -149,10 +149,6 @@ def suites_info() -> list[dict]:
         out.append({"id": key, **s, "anzahl": len(ts), "sprachen": langs,
                     "tasks": [_task_info(t) for t in ts]})
     return out
-
-
-# Vorschläge zum Herunterladen. Ob ein Name bei Ollama verfügbar ist, kann sich ändern.
-SUGGESTIONS = [{"name": c["name"], "gb": c["gb"], "hint": c["hint"]} for c in CATALOG]
 
 
 def project_files(basis: str) -> dict[str, str]:

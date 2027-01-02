@@ -2,7 +2,7 @@
 
 [← Zur Startseite](../README.de.md) · **Deutsch** · [English](MANUAL.md)
 
-Stand: Version 0.60.11 (Januar 2027). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md)
+Stand: Version 0.61.0 (Januar 2027). Was sich geändert hat: [CHANGELOG.md](../CHANGELOG.md) · Was geplant ist: [ROADMAP.md](../ROADMAP.md)
 
 **Inhalt:** [Voraussetzungen](#systemvoraussetzungen) · [Installation](#installation-windows-1011) · [Linux](#installation-unter-linux-beta) · [Bedienung](#bedienung) · [Updates](#updates) · [GitHub](#github) · [Einstellungen](#einstellungen-) · [Internet](#internet-recherche) · [Datenschutz](#datenschutz-und-sicherheit) · [Fehlerbehebung](#fehlerbehebung) · [Grenzen](#grenzen-ehrlich) · [Für Entwickler](#für-entwickler) · [Lizenz](#lizenz)
 
@@ -38,7 +38,7 @@ Beim ersten Start führt dich der Assistent durch drei Schritte:
 
 1. Er prüft, ob **Ollama** läuft, und zeigt sonst den Download-Link (https://ollama.com/download).
    Ollama führt das Sprachmodell auf deiner Grafikkarte aus und läuft danach unauffällig im Hintergrund.
-2. Du wählst ein Modell. Für eine Grafikkarte mit 8 GB ist **`qwen3.5:9b`** (6,6 GB) empfohlen, für 16 GB `gemma4:26b-a4b` (18 GB, noch nicht gemessen), für 24 GB **`muse-glimmer-1.5`** (19 GB) und für 4 bis 6 GB `qwen2.5-coder:3b` (1,9 GB, auf solchen Karten noch nicht gemessen). Ohne Grafikkarte empfiehlt die App ab etwa 11 GB Arbeitsspeicher `qwen3.5:4b` (3,3 GB), einfache Aufgaben dauern damit viele Minuten. Der Download startet per Klick.
+2. Du wählst ein Modell aus der Liste von Ollama, zuerst stehen dort die beliebtesten. Filter und Sortierung sind dieselben wie auf ollama.com. Unter „Auswählen“ siehst du die Fassungen mit Größe und ob sie in deine Grafikkarte passen. Der Download startet per Klick.
 3. Du wählst deinen Projektordner (oder ein Repository von GitHub).
 
 Danach arbeitest du nur noch im Chat. Neue Versionen installiert das Programm selbst (siehe „Updates“).
@@ -98,7 +98,7 @@ Speichersparmodus per Klick und verschlüsselte Zugangsdaten. Unter Linux liegen
 - **Programme laufen weiter:** Startet das Modell eine Anwendung oder einen Webserver, läuft sie nach dem Auftrag weiter. Rechts unter „Umgebung“ siehst du sie, auch aus anderen Unterhaltungen, und beendest sie mit einem Klick. Nennt ein Programm eine Adresse auf deinem PC, öffnet „Öffnen“ sie im Browser. Es endet spätestens mit der App, mit „Stopp“ oder einem Fehler im selben Auftrag, und mit eingeschaltetem Schreibschutz am Ende des Auftrags.
 - **Breite der Leisten:** Am Rand der Leiste links oder der Umgebung rechts ziehen. Die Breite bleibt gemerkt, ein Doppelklick auf den Rand stellt den Standard wieder her. Mit der Tastatur: Rand mit Tab ansteuern, dann Pfeiltasten (mit Umschalt größere Schritte), Enter für den Standard. Der Chat behält immer genug Platz.
 - **Modell wechseln:** oben rechts auf den Modellnamen klicken.
-- **🧠 Modelle (links unten):** zeigt alle installierten Modelle mit Größe, Fähigkeiten (z. B. „denkt nach“) und ob sie gerade im Grafikspeicher liegen. Dort kannst du Modelle verwenden, aus dem Speicher nehmen, löschen und neue herunterladen (mit Fortschritt und „Abbrechen“). Eine Liste empfohlener Modelle zeigt, ob sie in deine Grafikkarte passen. Für das aktive Modell stellst du Kontextgröße und Nachdenken ein.
+- **🧠 Modelle (links unten):** zeigt alle installierten Modelle mit Größe, Fähigkeiten (z. B. „denkt nach“) und ob sie gerade im Grafikspeicher liegen. Dort kannst du Modelle verwenden, aus dem Speicher nehmen, löschen und neue herunterladen (mit Fortschritt und „Abbrechen“). Darunter durchsuchst du die Modelle von Ollama: getrennt nach Lokal und Cloud, gefiltert nach Fähigkeiten und Downloadgröße, sortiert nach Beliebtheit, Neuheit, Name, Preis oder Kontextgröße. Die App empfiehlt selbst keine Modelle, sie zeigt nur, was in deine Grafikkarte passt. Für das aktive Modell stellst du Kontextgröße und Nachdenken ein.
 - **Kontextanzeige:** Unter dem Eingabefeld steht, wie viel vom Kontext belegt ist (z. B. „Gedächtnis 34 %“).
 - **Kontext passend zum Grafikspeicher:** Passt ein Modell mit der eingestellten Kontextgröße nicht ganz in den Grafikspeicher, verkleinert AI Code Assistant den Kontext automatisch (bis minimal 8.192 Token) und sagt das an. Teilweise auf dem Prozessor schreibt ein Modell mehrfach langsamer.
 - **Gestoppt oder Fehler?** Unter dem Auftrag erscheint „↻ Fortsetzen“ bzw. „↻ Erneut senden“. Enter stoppt nie einen laufenden Auftrag, nur der ■-Knopf.
@@ -394,6 +394,7 @@ AI Code Assistant merkt sich Größe, Position und ob das Fenster maximiert war,
 |---|---|---|
 | Lokales Modell (Standard) | nichts – Code und Chat bleiben auf dem PC | – |
 | Cloud-Modell (Name endet auf `-cloud`) | dein Auftrag, die gelesenen Dateiausschnitte und Befehlsausgaben. In kleinen Projekten alle Textdateien. Was in `.env`, `credentials.json` und ähnlichen Dateien nach Zugangsdaten aussieht, wird vorher durch `********` ersetzt. Passwörter im Quelltext erkennt die App nicht | Ollama-Cloud |
+| Modelle von Ollama durchsuchen (Ersteinrichtung und Fenster „Modelle“) | Suchbegriff und gewählte Filter | ollama.com |
 | Update-Prüfung | nur die Abfrage der neuesten Version | GitHub |
 | GitHub verbunden | was du ausdrücklich hoch- oder herunterlädst, dazu Abfragen zu Prüfungen, Kommentaren und Stand deiner Pull-Requests | GitHub |
 | Internet-Recherche (falls eingeschaltet) | Suchbegriffe und Webadressen. Die formuliert das Modell; sie können Teile aus dem Projekt enthalten. Bei „Nachfragen“ siehst du sie vorher. Enthalten sie einen in der App gespeicherten Schlüssel, werden sie nicht gesendet | gewählter Suchdienst |
@@ -458,7 +459,7 @@ und du entscheidest, wem du ihn schickst.
 kern/
   __main__.py   Start, Fenster (pywebview → Edge/Chrome-App-Modus → Browser)
   server.py     lokaler HTTP-Server, Zugangsschutz, Live-Ereignisse (SSE)
-  config.py     Einstellungen, Ablageorte, empfohlene Modelle
+  config.py     Einstellungen, Ablageorte
   sprache.py    Deutsch und Englisch (Texte: texte_en.json, ui/en.json)
   ui/           Oberfläche (HTML/CSS/JS ohne Abhängigkeiten)
 
@@ -507,6 +508,7 @@ kern/
   Daten und Netz
   excel.py, vba.py, datenbank.py   Excel-Regeln, Makros lesen, Datenbank nur lesend
   office.py     Makros in echtem Excel ausführen, Add-ins laden (Windows)
+  modellsuche.py   Modelle von ollama.com mit Filtern und Sortierung
   web.py, browsersuche.py, webansicht.py, webbedienung.py   Internet-Recherche, lokale Seiten ansehen und bedienen
   ssh.py, sshlesen.py   eigene Server, Liste der lesenden Befehle
   mcp.py, mcp_http.py, mcp_oauth.py   MCP-Server
@@ -546,7 +548,7 @@ Feste Fassungen: Alle Bausteine stehen in `.github/bausteine.json`, ein Test ver
 Hand schreibt `python .github/scripts/bausteine.py --liste` sie neu. Der Workflow „Bausteine“ sucht jeden Montag neue Fassungen und
 öffnet einen Pull-Request. Neue Hauptversionen und Fassungen in Workflow-Dateien nennt er dort nur, sie werden von Hand eingebaut.
 
-Lokal bauen: `.\installer\build.ps1 -Version 0.60.11` (braucht Python 3.14 und Inno Setup 6).
+Lokal bauen: `.\installer\build.ps1 -Version 0.61.0` (braucht Python 3.14 und Inno Setup 6).
 
 AI Code Assistant selbst braucht nur die Python-Standardbibliothek. `pywebview` ist optional (natives Fenster mit Ordner-Dialog).
 

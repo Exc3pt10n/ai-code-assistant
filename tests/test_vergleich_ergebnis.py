@@ -1,8 +1,6 @@
 """Ergebnis des Modellvergleichs: abgebrochene Läufe, Zeitlimit, vorsichtige Aussage und der Text zum Teilen."""
 import json
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -95,50 +93,3 @@ def test_models_window_uses_keys_not_translated_text():
     """measureLine griff auf T("schwer") zu: Auf Englisch fehlten die Ergebnisse der schweren Aufgaben."""
     zeile = re.search(r"function measureLine.*?\n}", (UI / "app.js").read_text(encoding="utf-8"), re.S)[0]
     assert "T(" not in zeile
-
-
-def test_recommendations_are_consistent_and_translated(monkeypatch):
-    from kern import config, sprache
-    katalog = {c["name"]: c for c in config.CATALOG}
-    gross = config.PROFILES[0]
-    assert max(config.CATALOG, key=lambda c: c["tier"])["name"] == gross["model"]      # Ersteinrichtung und Fenster „Modelle“ gleich
-    assert gross["num_ctx"] == config.default_ctx(gross["model"])
-    assert all(c["messung"]["quelle"] == "gemessen" for c in config.CATALOG if "messung" in c)
-    texte = [x for c in config.CATALOG for x in (c["hint"], *(c.get("messung", {}).get(k) for k in ("text", "detail"))) if x]
-    texte += [p["text"] for p in config.PROFILES]
-    fehlt = [t for t in texte if t not in sprache._texte()]
-    assert not fehlt
-
-
-@pytest.mark.skipif(not shutil.which("node"), reason="node nicht installiert")
-def test_recommended_models_for_every_card_size(monkeypatch):
-    """Installierte Modelle fielen aus „Empfohlen für deinen PC“ heraus; bei 24 GB blieb das ungemessene gemma4:26b-a4b übrig."""
-    from kern import config, hardware
-    js = (UI / "app.js").read_text(encoding="utf-8")
-    teile = [re.search(rf"^function {f}\(.*?\n}}", js, re.S | re.M)[0] for f in ("isCloudModel", "modelMem", "recommendedModels")]
-
-    def empfohlen(mem):
-        stand = {"catalog": config.CATALOG, "hardware": {"model_mem": mem}, "models": [{"name": c["name"]} for c in config.CATALOG]}
-        code = "\n".join([f"const S = {json.dumps(stand)};", *teile, "console.log(JSON.stringify(recommendedModels().map((c) => c.name)));"])
-        return json.loads(subprocess.run(["node", "-"], input=code, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
-
-    gross, mittel, klein = ["muse-glimmer-1.5:latest", "qwen3.8:latest"], ["gemma4:26b-a4b", "qwen3.5:9b"], ["qwen3.5:9b"]
-    monkeypatch.setattr(hardware, "ram_gb", lambda: 32.0)
-    for gb, erwartet in ((48.0, gross), (24.0, gross), (22.0, gross), (20.0, mittel), (16.0, mittel), (15.9, mittel), (12.0, klein), (8.0, klein),
-                         (7.0, klein), (6.9, ["qwen2.5-coder:3b"]), (6.0, ["qwen2.5-coder:3b"]), (4.0, ["qwen2.5-coder:3b"]),
-                         (3.9, ["qwen2.5-coder:1.5b"]), (2.0, ["qwen2.5-coder:1.5b"])):
-        assert empfohlen({"kind": "vram", "gb": gb}) == empfohlen({"kind": "unified", "gb": gb}) == erwartet, gb
-        monkeypatch.setattr(hardware, "gpu_info", lambda gb=gb: {"name": "Karte", "vram_gb": gb, "vendor": "nvidia"})
-        profil = next(p for p in config.PROFILES if p["id"] == hardware.detect()["recommended_profile"])
-        assert profil["model"] == erwartet[0], gb                  # Ersteinrichtung empfiehlt dasselbe
-    groesse = {c["name"]: c["gb"] for c in config.CATALOG}
-    # Ohne Grafikkarte empfahl die Einrichtung qwen2.5-coder:1.5b, das Fenster „Modelle“ qwen3:8b
-    monkeypatch.setattr(hardware, "gpu_info", lambda: None)
-    for ram, erwartet in ((64.0, "qwen3.5:4b"), (16.0, "qwen3.5:4b"), (15.6, "qwen3.5:4b"), (12.0, "qwen3.5:4b"), (8.0, "qwen2.5-coder:1.5b"),
-                          (3.0, "qwen2.5-coder:1.5b"), (None, "qwen2.5-coder:1.5b")):
-        monkeypatch.setattr(hardware, "ram_gb", lambda ram=ram: ram)
-        d = hardware.detect()
-        profil = next(p for p in config.PROFILES if p["id"] == d["recommended_profile"])
-        assert d["model_mem"]["kind"] == "ram" and [profil["model"]] == empfohlen(d["model_mem"]) == [erwartet], ram
-        assert groesse[erwartet] == profil["size_gb"] <= d["model_mem"]["gb"] or ram == 3.0
-    assert empfohlen(None) == klein                                           # Grafikspeicher unbekannt

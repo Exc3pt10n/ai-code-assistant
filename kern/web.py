@@ -330,13 +330,16 @@ def _json_lesbar(text: str) -> str:
     return "".join(teile)
 
 
-def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False, roh: bool = False, daten: dict | None = None) -> dict:
-    """roh: Text lassen, wie er kam (sonst wird HTML zu Text und JSON lesbar umbrochen). daten: als JSON mitschicken (POST)."""
+def fetch(url: str, max_chars: int = MAX_TEXT, should_stop=lambda: False, roh: bool = False, daten: dict | None = None,
+          kopf: dict | None = None) -> dict:
+    """roh: Text lassen, wie er kam (sonst wird HTML zu Text und JSON lesbar umbrochen). daten: als JSON mitschicken (POST).
+    kopf: zusätzliche Kopfzeilen."""
     url = check_url(url)
     req = urllib.request.Request(url, None if daten is None else json.dumps(daten).encode(), headers={
                                                **({} if daten is None else {"Content-Type": "application/json"}),
                                                "User-Agent": UA, "Accept": "text/html,text/plain,application/json,*/*;q=0.5",
-                                               "Accept-Language": "de,en;q=0.8" if sprache.aktuell() == "de" else "en,*;q=0.5"})
+                                               "Accept-Language": "de,en;q=0.8" if sprache.aktuell() == "de" else "en,*;q=0.5",
+                                               **(kopf or {})})
     try:
         with _Leitung(should_stop) as leitung:
             def holen():

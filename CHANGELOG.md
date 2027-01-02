@@ -2,6 +2,17 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.61.0 – 02.01.2027
+
+**Neu**
+- **Modelle wie bei Ollama aussuchen:** Ersteinrichtung und „Modelle“ zeigen jetzt die Modellliste von ollama.com, getrennt nach Lokal und Cloud. Die beliebtesten stehen zuerst, sortieren kannst du auch nach Neuheit, Name, Preis und Kontextgröße. Dazu kommen Ollamas Filter: Werkzeuge, Nachdenken, Bilder, Embedding, Entscheidung und Downloadgröße.
+- **Fassung mit einem Klick laden:** „Auswählen“ zeigt die Fassungen eines Modells mit Größe und ob sie in deine Grafikkarte passen. Namen abtippen ist nicht mehr nötig.
+
+**Geändert**
+- **Keine eigenen Empfehlungen mehr:** „Empfohlen für deinen PC“ und die Vorschläge im Modellvergleich entfallen. Was du selbst gemessen hast, steht jetzt bei deinen installierten Modellen.
+- **Installierte Modelle getrennt:** Auch dort und im Modellmenü oben stehen lokale Modelle und Cloud-Modelle getrennt.
+- **Abruf bei ollama.com:** Die Liste lädt beim Öffnen von „Modelle“ und in der Ersteinrichtung. Ollama erfährt dabei nur Suchbegriff und Filter.
+
 ## 0.60.11 – 02.01.2027
 
 **Sicherheit**

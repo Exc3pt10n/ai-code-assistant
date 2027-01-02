@@ -30,7 +30,7 @@ from .agent import STEER_MAX, SUMMARY_MARK, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
 from . import kontext
-from .config import CATALOG, MANY_FILES, PROFILES, Settings, broad_folder, data_dir, default_ctx, free_dir, is_free_dir
+from .config import CTX_JE_MODELL, MANY_FILES, Settings, broad_folder, data_dir, default_ctx, free_dir, is_free_dir
 from .project import Project, git_info, git_info_reset, git_karte
 
 START_FRIST = 180              # so lange gilt der Code in der Adresse, mit der sich der Browser öffnet (Sekunden)
@@ -56,7 +56,7 @@ STATIC = {"/i18n.js": "application/javascript", "/sprache.js": "application/java
           "/meldung.js": "application/javascript", "/geplant.js": "application/javascript", "/eichung.js": "application/javascript",
           "/notizen.js": "application/javascript", "/rollen.js": "application/javascript", "/ssh.js": "application/javascript",
           "/zugaenge.js": "application/javascript", "/website.js": "application/javascript", "/uebergabe.js": "application/javascript",
-          "/cloudnutzung.js": "application/javascript", "/beobachten.js": "application/javascript",
+          "/cloudnutzung.js": "application/javascript", "/modellsuche.js": "application/javascript", "/beobachten.js": "application/javascript",
           "/nachrichten.js": "application/javascript", "/lesen.js": "application/javascript",
           "/markdown.js": "application/javascript", "/prlinks.js": "application/javascript",
           "/galerie.js": "application/javascript", "/angebot.js": "application/javascript", "/leisten.js": "application/javascript",
@@ -425,7 +425,6 @@ class App:
             "sandbox_possible": abschottung.verfuegbar(),
             "projects_dir": str(self.projects_dir(create=False)),
             "web": {"key_set": bool(s.get("web_ollama_key")), "browser": web.BROWSER is not None},
-            "profiles": sprache.tief(PROFILES, "label", "text"),
             "hardware": self.hardware,
             "backend": {"name": self.backend.name, **st},
             "models": models,
@@ -435,7 +434,6 @@ class App:
             "model_ctx_max": kontext.known_limit(self.backend, s["model"]),
             "model_ctx_ok": kontext.gemessen(self.backend, s["model"]) if s["model"] in {m["name"] for m in models}
                             and not is_cloud_model(s["model"]) else None,
-            "catalog": sprache.tief(CATALOG, "kind", "hint", "text", "detail"),
             "measured": compare.measured(),
             "queue": self._queue_ansicht(),
             "queue_paused": self.queue_paused,
@@ -475,8 +473,7 @@ class App:
             "compare": {"running": self.comparing and not self.eichung.laeuft, "last": compare.anzeige(self.compare_last),
                         "progress": self.compare_progress if self.comparing else None,
                         "tasks": [{"id": t["id"], "titel": sprache.t(t["titel"]), "prompt": sprache.t(t["prompt"])} for t in compare.TASKS],
-                        "suites": self._compare_suites(), "node": bool(compare.aufgaben.node_cmd()),
-                        "suggestions": sprache.tief(compare.SUGGESTIONS, "hint")},
+                        "suites": self._compare_suites(), "node": bool(compare.aufgaben.node_cmd())},
             "native_window": self.native_window,
             "notify_available": meldung.verfuegbar(),
             "session_stats": self.agent.session_stats if self.agent else None,
@@ -1163,10 +1160,9 @@ class App:
                 self.backend.pull(model, prog)
                 self.pulling.update(done=True, status=sprache.t("fertig"))
                 if not self.settings["model"] or self.pulling.get("use", True):
-                    prof = next((p for p in PROFILES if p["model"] == model), None)
                     upd = {"model": model}
-                    if prof:
-                        upd["num_ctx"] = prof["num_ctx"]
+                    if model in CTX_JE_MODELL:
+                        upd["num_ctx"] = CTX_JE_MODELL[model]
                     self.update_settings(upd)
             except Cancelled:
                 self.pulling.update(done=True, cancelled=True, status=sprache.t("abgebrochen"))
@@ -2418,6 +2414,16 @@ def make_handler(app: App):
                 if app.backend.name != "ollama":
                     return self._json({"ok": False, "error": sprache.t("Die Cloud-Nutzung gibt es nur mit Ollama.")})
                 return self._json(cloudnutzung.holen(app.backend.url))
+            if u.path in ("/api/model_search", "/api/model_tags"):
+                from . import modellsuche
+                eins = lambda k: (q.get(k) or [""])[0]      # noqa: E731
+                try:
+                    if u.path == "/api/model_tags":
+                        return self._json({"ok": True, "varianten": modellsuche.varianten(eins("name"))})
+                    return self._json({"ok": True, **modellsuche.suchen(eins("q"), eins("wo"), q.get("f") or [], eins("o"), eins("s"),
+                                                                       int(eins("page")) if eins("page").isdecimal() else 1)})
+                except web.WebError as e:
+                    return self._json({"ok": False, "error": str(e)})
             if u.path == "/api/languages":
                 from . import sprachen, werkzeuge
                 return self._json({**sprachen.overview(plugins.aus(app.settings)), "tools": werkzeuge.plan(list(app.project.files) if app.project else (), app.project.root if app.project else None, plugins.aus(app.settings)), "tools_job": app.tools_job})

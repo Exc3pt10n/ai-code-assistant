@@ -160,11 +160,6 @@ pre.klartext { margin: 8px 0 4px; max-height: 320px; overflow: auto; padding: 8p
 .stepper { display: flex; gap: 6px; margin-bottom: 26px; }
 .stepper div { flex: 1; height: 4px; border-radius: 2px; background: var(--border); }
 .stepper div.done { background: var(--accent); }
-.profiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
-.profile { text-align: left; border: 1px solid var(--border); background: var(--panel); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); }
-.profile:hover { border-color: var(--accent); }
-.profile .p-title { font-weight: 600; display: flex; gap: 8px; align-items: center; }
-.profile .p-meta { color: var(--muted); font-size: 13px; margin-top: 4px; }
 .progress { height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; margin: 10px 0 4px; }
 .progress div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
 .hw { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
@@ -243,8 +238,6 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .cmp-model small { margin-left: auto; color: var(--muted); }
 .cmp-more { margin: 8px 0; font-size: 14px; }
 .cmp-more summary { cursor: pointer; color: var(--accent); }
-.cmp-sugg { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
-.cmp-sugg .chip { cursor: pointer; font-size: 12px; }
 .whats-new { max-height: calc(60 * var(--vh)); overflow: auto; font-size: 14px; line-height: 1.55; }
 .whats-new h3 { margin: 14px 0 4px; } .whats-new h3:first-child { margin-top: 0; }
 .diag-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; margin-bottom: 6px; }
@@ -812,8 +805,6 @@ label.gh-lic-row select { padding: 7px 10px; border: 1px solid var(--border); bo
 
 /* Umschalter Code/Chat über der Liste der Unterhaltungen */
 .composer.chat-mode .composer-box { border-color: color-mix(in srgb, #2f9e6e 55%, var(--border)); }
-.mg-cloud { margin: 14px 0 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); }
-.mg-cloud .explain { margin-top: 4px; }
 .hub-tip { margin-top: 12px; }
 
 /* Ergebnis-Karte am Ende eines Auftrags */
@@ -880,18 +871,10 @@ label.gh-lic-row select { padding: 7px 10px; border: 1px solid var(--border); bo
 .hint-left { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .hint-left #statusLine { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Modell-Fenster: Empfehlungen oben, Rest aufklappbar (U6) */
-.mg-recs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
-.mg-rec { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); }
-.mg-rec.current { border-color: var(--accent); }
-.mg-rec .mg-sub { flex: 1; }
-.mg-rec-act { display: flex; align-items: center; gap: 8px; }
 details.mg-more { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
 details.mg-more > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 4px 0; }
 details.mg-more > summary:hover { color: var(--accent); }
 details.mg-more[open] > summary { margin-bottom: 8px; }
-.mg-rec .mg-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.mg-rec .tag { white-space: nowrap; }
 /* Einstieg (Sprint 4, U7): Checkliste beim ersten Start, leere Zustände, Hinweis bei allgemeinen Ordnern */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -1498,7 +1481,6 @@ button.env-klick:focus-visible { outline: 2px solid var(--accent); outline-offse
 
 .weg-bar { flex-wrap: wrap; background: color-mix(in srgb, var(--warn) 12%, var(--panel)); }
 .weg-bar > .ic { color: var(--warn); }
-.profile.rec { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
 .set-fehler { grid-column: 1 / -1; margin-top: 6px; font-size: 13px; color: var(--err); }
 [aria-invalid] { border-color: var(--err); }
 .model-menu .mm-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1560,3 +1542,32 @@ body.zieht .workspace, body.zieht .sidebar, body.zieht .envpanel { pointer-event
 .w1100 #envGriff { position: fixed; top: 0; bottom: 0; right: min(var(--env-w, 300px), calc(100% - 48px)); z-index: 11; }
 @media (forced-colors: active) { .griff::after { background: Highlight; } }
 .sb-head .brand, .sb-new, .sb-link { white-space: nowrap; }
+
+/* Modelle von Ollama durchsuchen (modellsuche.js) */
+.ms { display: flex; flex-direction: column; gap: 10px; margin: 8px 0; }
+.ms-suche { width: 100%; padding: 9px 12px; }
+.ms-filter { display: flex; flex-direction: column; gap: 10px; }
+.ms-zeile { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.ms-feld { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.ms-feld select { font-size: 13px; }
+.ms-liste { display: flex; flex-direction: column; gap: 6px; transition: opacity .15s; }
+.ms-liste[aria-busy="true"] { opacity: .6; }
+.ms-modell { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.ms-modell.auf { border-color: var(--accent); }
+.ms-kopf, .ms-fassung { display: flex; align-items: center; gap: 10px; }
+.ms-kopf { align-items: flex-start; }
+.ms .mg-info { flex: 1; min-width: 0; }
+.ms .mg-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.ms .mg-sub { font-size: 12.5px; color: var(--muted); }
+.ms .ms-text { margin: 3px 0 5px; color: var(--text); font-size: 13px; }
+.ms .mg-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; align-items: center; }
+.ms .mg-actions .btn { padding: 4px 10px; font-size: 13px; }
+.ms-link { padding: 4px 6px !important; }
+.ms-fassungen { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.ms-fassung code { overflow-wrap: anywhere; }
+.ms-fassungen .link-btn, .ms-mehr { align-self: center; }
+:where(.w700) .ms-fassung { flex-wrap: wrap; }
+.mg-ort, .mm-ort { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.mg-ort { margin-top: 6px; }
+.mm-ort { padding: 6px 10px 2px; }
+.mg-ort svg, .mm-ort svg { width: 14px; height: 14px; }

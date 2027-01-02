@@ -32,7 +32,7 @@ You describe the task. The app reads the code, edits files, runs the tests and s
 - 🔒 **Your code stays with you.** With a local model, code and chat never leave your PC. There is no telemetry.
 - ✅ **It checks its own work.** After a change it runs your tests or the compiler. If they fail, the model tries again.
 - ↩️ **Everything can be undone.** The state is saved before every task. One click reverts the changes.
-- 🎮 **It fits your graphics card.** The app recommends a model, downloads it and picks a suitable context size.
+- 🎮 **It fits your graphics card.** Browse Ollama's models in the app, see what fits your card and download it. The app picks a suitable context size.
 
 ## You decide what happens
 
@@ -114,7 +114,9 @@ Some features are [Windows only](docs/MANUAL.md#installation-on-linux-beta). mac
 
 ## Which model?
 
-| Graphics memory | The app recommends | Size | Measured |
+You choose. The app shows Ollama's list, most popular first, and does not recommend a model itself. These are the ones we have measured:
+
+| Graphics memory | Measured model | Size | Result |
 |---|---|---|---|
 | 24 GB | `muse-glimmer-1.5` | 19 GB | 5 of 5 hard tasks, 10 of 20 attempts on a real project |
 | 8 GB | `qwen3.5:9b` | 6.6 GB | 33 of 39 small tasks, 3 of 15 hard ones |
