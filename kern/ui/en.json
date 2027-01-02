@@ -2161,5 +2161,8 @@
  "In Meldungen drücken: {0}": "Press in messages: {0}",
  "Neue leere Arbeitsmappe": "New empty workbook",
  "Vorher importieren: {0}": "Import first: {0}",
- "{0} Add-in „{1}“ in {2} laden?": "{0} Load add-in “{1}” in {2}?"
+ "{0} Add-in „{1}“ in {2} laden?": "{0} Load add-in “{1}” in {2}?",
+ "läuft nicht, startet beim Öffnen": "not running, starts when opened",
+ "<button type=\"button\" class=\"btn small\" data-prog-stop=\"{0}\" title=\"{1} beenden\">{2} Beenden</button>": "<button type=\"button\" class=\"btn small\" data-prog-stop=\"{0}\" title=\"End {1}\">{2} End</button>",
+ "<button type=\"button\" class=\"btn small ghost\" data-prog-open=\"{0}\" title=\"{1} im Browser öffnen\">Öffnen</button>": "<button type=\"button\" class=\"btn small ghost\" data-prog-open=\"{0}\" title=\"Open {1} in the browser\">Open</button>"
 }

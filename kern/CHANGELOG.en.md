@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.9 – January 1, 2027
+
+**New**
+- **Open and end the JSSDB dashboard:** in JSSDB projects, the button “Open dashboard” is next to the project on the right under “Environment”. If JSSDB is not running yet, AICA starts it first. The button beside it ends JSSDB again.
+- **Open running web pages:** if a program under “Background” names an address on your PC, one click there opens it in the browser.
+- **Fewer questions with JSSDB, if you want:** under Settings › Plugins you choose what runs without a question when “Everything without asking” is on: only a start you ask for (as before), every start, loading data as well, or test data and servers too.
+
 ## 0.60.8 – January 1, 2027
 
 **Fixed**

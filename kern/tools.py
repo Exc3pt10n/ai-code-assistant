@@ -1115,12 +1115,18 @@ class Toolbox:
 
     def _netz_anlass(self, command: str) -> str:
         """Nach Texten von Fremden fragt die App auch vor Befehlen, die ins Internet gehen, mit denselben Grenzen wie _permit_web."""
-        from . import notizen
-        fremd = bool(self.fremde_quellen & notizen.VERTRAULICH) if self.settings.get("web_access") == "erlaubt" else (
-            self.auftrag is not None and self.auftrag.fremder_inhalt())
-        if not fremd or not (programm := guard.ins_netz(command)):
+        if not self._fremder_text() or not (programm := guard.ins_netz(command)):
             return ""
         return sprache.t("In diesem Chat stehen Texte von anderen, und der Befehl geht mit {0} ins Internet. Schon die Adresse kann Daten hinaustragen.", programm)
+
+    def _fremder_text(self) -> bool:
+        from . import notizen
+        return bool(self.fremde_quellen & notizen.VERTRAULICH) if self.settings.get("web_access") == "erlaubt" else (
+            self.auftrag is not None and self.auftrag.fremder_inhalt())
+
+    def _fremde_quelle(self) -> bool:
+        """Wie _fremder_text, aber unabhängig von der Einstellung zum Internet und ohne das, was Plugins aus dem eigenen Projekt zeigen."""
+        return bool(self.fremde_quellen - plugins.namen("fremd")) or self.auftrag is not None and self.auftrag.nachricht
 
     # ---------- Dispatcher ----------
     entschaerft = False       # Das Modell hat Text mit entschärften Steuerzeichen gesehen (siehe fremdtext)
@@ -3160,8 +3166,8 @@ class Toolbox:
         key = self._command_key(command)
         level, why = guard.check(command, self.project.root)
         regel = plugins.befehlsregel(command, self.settings) if level != "block" else None
-        if regel and regel[2:] and level != "ask" and self._start_frei():
-            regel = None                         # der Nutzer hat den Start gerade selbst verlangt
+        if regel and (regel[0] == "fremd" and not self._fremde_quelle() or regel[0] == "verlangt" and level != "ask" and self._start_frei()):
+            regel = None
         if regel:
             level, why = "block" if regel[0] == "sperren" else "ask", regel[1]
         if level == "block":
@@ -3825,6 +3831,8 @@ class Toolbox:
         if refused := self._gesperrter_ordner(text):
             return refused
         regel = plugins.befehlsregel(text, self.settings)
+        if regel and regel[0] == "fremd" and not self._fremde_quelle():
+            regel = None
         if regel and regel[0] == "sperren":
             return ToolResult(f"BLOCKED by a safety rule ({regel[1]}). This input is never sent.", sprache.t("gesperrt: {0}", regel[1]), ok=False)
         if konsole:

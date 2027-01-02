@@ -5,8 +5,8 @@ Dieses Plugin wiederholt sie nicht. Es prüft, führt aus und hält Zugangsdaten
 from __future__ import annotations
 
 from ... import programmpfad, sprache
-from ..schnittstelle import Lage, Plugin, Werkzeug
-from . import modellordner, regeln, werkzeuge
+from ..schnittstelle import Auswahl, Lage, Plugin, Werkzeug
+from . import modellordner, regeln, seite, werkzeuge
 
 ANWEISUNG = ("\nThis folder contains a JSSDB project{wo}: a data model of YAML and SQL files. The format is documented only in the skill jssdb-modell: "
              "load it before you write model files and use no key that is not in it or in the files it names. Planning, roles and servers have a skill of "
@@ -15,8 +15,8 @@ ANWEISUNG = ("\nThis folder contains a JSSDB project{wo}: a data model of YAML a
              "datenbank are closed to you, never delete or move them. Undo in AICA takes back model files, not stored data.")
 MIT = (" After every change AICA runs the model check of JSSDB by itself. Use jssdb_propose for a new data file, then jssdb_preview, and jssdb_run only "
        "when the user wants the data loaded.")
-FRAGT = (" Before every load (jssdb_run or `jssdb app ausfuehren`) AICA itself asks the user, every time. That question is the consent the skill wants: show the "
-         "preview in one sentence, then start the load, and do not ask with ask_user beforehand.")
+FRAGT = (" Load data (jssdb_run or `jssdb app ausfuehren`) only when the user wants it. Before a load AICA itself asks the user, unless they have switched that question "
+         "off in the settings. Either way the skill has the consent it wants: show the preview in one sentence, then start the load, and do not ask with ask_user beforehand.")
 OHNE = " The program jssdb was not found in the search path, so nothing can be checked or run. Tell the user."
 
 BLAETTER = (" For an Excel file call read_excel first: the proposal takes only one sheet and does not say that there are more, and read_excel tells you "
@@ -34,6 +34,12 @@ class Jssdb(Plugin):
     name = "JSSDB"
     sperrordner = modellordner.GESPERRT
     sperre_nur_zeilen = modellordner.OFFENE_WERTE
+    auswahl = (Auswahl("ohne_frage", lambda: sprache.t("Ohne Rückfrage bei „Alles ohne Nachfrage“"),
+                       ((regeln.VERLANGT, lambda: sprache.t("Nur ein Start, den du verlangst")), (regeln.START, lambda: sprache.t("Jeder Start")),
+                        (regeln.LADEN, lambda: sprache.t("Start und Daten laden")), (regeln.SERVER, lambda: sprache.t("Auch Testdaten und Server"))),
+                       lambda: sprache.t("Das Laden ändert gespeicherte Tabellen und lässt sich nicht zurücknehmen. „Auch Testdaten und Server“ erlaubt dem Modell, "
+                                         "Testdaten zu holen und zu löschen sowie auf dem Server Daten und Modell zu ändern. Stehen Texte von anderen im Chat, etwa aus GitHub, "
+                                         "fragt AICA vor einem Server trotzdem. Zugänge richtet immer nur du ein.")),)
     werkzeuge = (Werkzeug(werkzeuge.VORSCHLAG, werkzeuge.vorschlagen,
                           lambda a: sprache.t("Schlage ein Modell vor: {0}", a.get("file") or a.get("table") or ""), aendert=True, fremd=True),
                  Werkzeug(werkzeuge.VORSCHAU, werkzeuge.vorschau, lambda a: sprache.t("Zeige, was ein Lauf ändern würde"), testlauf=True),
@@ -47,7 +53,8 @@ class Jssdb(Plugin):
         return [sprache.t("Zugangsdaten und Datenbank (Ordner zugang und datenbank) vom Modell fernhalten, auch wenn dieses Plugin ausgeschaltet ist"),
                 sprache.t("Nach jeder Änderung das ganze Modell mit JSSDB prüfen und neue Fehler mit Datei und Zeile melden"),
                 sprache.t("Aus einer CSV-, Excel- oder Parquet-Datei ein Modell vorschlagen und offene Fragen an dich weitergeben"),
-                sprache.t("Vorschau zeigen, Daten laden und Berichte ansehen; vor dem Laden fragt AICA jedes Mal")]
+                sprache.t("Vorschau zeigen, Daten laden und Berichte ansehen; vor dem Laden fragt AICA jedes Mal, wenn du es unten nicht anders einstellst"),
+                sprache.t("Das Dashboard rechts unter „Umgebung“ öffnen und JSSDB dort wieder beenden")]
 
     def passt(self, root) -> bool:
         return bool(modellordner.projekte(root))
@@ -55,8 +62,11 @@ class Jssdb(Plugin):
     def sperrt(self, ordner) -> bool:
         return modellordner.ist_geschuetzt(ordner)
 
+    def anwendungen(self, root):
+        return seite.anwendungen(root)
+
     def befehlsregel(self, teil: str, settings):
-        return regeln.regel(teil, settings)
+        return regeln.regel(teil, settings, self.wert(settings, "ohne_frage"))
 
     def angebot(self, root, settings) -> list[dict]:
         return werkzeuge.angebot() if modellordner.projekte(root) and programmpfad.finde("jssdb", root) else []

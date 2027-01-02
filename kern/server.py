@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, abschottung, angebot, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, nachziehen, notizen, ollama_tuning, plugins, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, testbefehl, updater, wach, warteschlange, web, website, zeilenkommentar, zurueck, zweig
+from . import __version__, abschottung, angebot, anwendungen, attachments, beobachtung, changelog, checkpoint, compare, eichung, freigaben, freigeben, geheim, geplant, github, gitsicher, hardware, herkunft, hook_ereignisse, hooks, kosten, mcp, meldung, nachrichten, nachziehen, notizen, ollama_tuning, plugins, programme, projektregeln, protokoll, prwache, rollen, sessions, skills, speed, sprache, testbefehl, updater, wach, warteschlange, web, website, zeilenkommentar, zurueck, zweig
 from .agent import STEER_MAX, SUMMARY_MARK, Agent, needs_write_access
 from .tools import ChangeSet, tool_specs
 from .backends import BackendError, Cancelled, fit_context, is_cloud_model, make_backend
@@ -469,6 +469,7 @@ class App:
             "busy": bool(self.agent and self.agent.busy),
             "pulling": self.pulling,
             "programs": programme.laufende(),
+            "anwendungen": self.anwendungen(),
             "ollama_tuning": ollama_tuning.status() if self.backend.name == "ollama" else {"supported": False},
             "eichung": self.eichung.info({m["name"] for m in models}, ((self.hardware or {}).get("gpu") or {}).get("name") or ""),
             "compare": {"running": self.comparing and not self.eichung.laeuft, "last": compare.anzeige(self.compare_last),
@@ -799,12 +800,22 @@ class App:
                 and not self.sessions.load(sid).get("events"):
             self.delete_session(sid)             # nur für diese Nachricht angelegt
 
+    def _programme_melden(self) -> None:
+        self.bus.publish({"type": "programs", "items": programme.laufende(), "anwendungen": self.anwendungen()})
+
+    def anwendungen(self) -> list[dict]:
+        """Anwendungen der Plugins zum offenen Projekt, siehe anwendungen.py."""
+        agent = self.agent
+        if not self.project or not agent or is_free_dir(self.project.root):
+            return []
+        return anwendungen.liste(self.project.root, self.settings, agent.toolbox.programs)
+
     def _make_agent(self, proj: Project, restore: dict | None = None) -> Agent:
         agent = Agent(proj, self.backend, self.settings, self._emit)
         agent.nach_antwort = self.tempo_pruefen
         agent.programme_behalten = True
         agent.programme_uebernehmen(self.programme.setdefault(str(proj.root), agent.toolbox.programs))
-        agent.toolbox.programs.on_liste = lambda: self.bus.publish({"type": "programs", "items": programme.laufende()})
+        agent.toolbox.programs.on_liste = self._programme_melden
         agent.nach_kosten = lambda: self.bus.publish({"type": "kosten", **kosten.auszug(agent.session_stats)})
         agent.postfach = nachrichten.Postfach(self.sessions, lambda: self.session_id,
                                               lambda: self.settings.get("recent_projects") or [])
@@ -2596,6 +2607,17 @@ def make_handler(app: App):
                     if not (programme.beenden(str(b["key"])) if b.get("key") else
                             app.agent and app.agent.toolbox.programs.stop(b.get("id"), "user")):
                         raise ValueError(sprache.t("Dieses Programm läuft nicht mehr."))
+                elif p == "/api/program/open":
+                    # Seite eines laufenden Programms oder die Anwendung eines Plugins, die dafür auch startet
+                    if b.get("anwendung"):
+                        if not app.agent or not app.project:
+                            raise ValueError(sprache.t("Bitte zuerst ein Projekt öffnen."))
+                        url = anwendungen.oeffnen(str(b["anwendung"]), app.project.root, app.settings, app.agent.toolbox.programs)
+                    elif not (url := programme.adresse_von(str(b.get("key")))):
+                        raise ValueError(sprache.t("Dieses Programm läuft nicht mehr."))
+                    import webbrowser
+                    webbrowser.open(url)
+                    return self._json({"ok": True, "url": url})
                 elif p == "/api/permission":
                     if not app.agent or not app.agent.answer_permission(str(b.get("id")), str(b.get("answer"))[:8000]):
                         raise ValueError(sprache.t("Keine offene Rückfrage"))
@@ -2833,7 +2855,9 @@ def make_handler(app: App):
                     elif what:
                         raise ValueError(sprache.t("Unbekannte Aktion."))
                     return self._json({"ok": True, **skills.overview(root)})
-                elif p in ("/api/plugins", "/api/plugins/switch"):
+                elif p in ("/api/plugins", "/api/plugins/switch", "/api/plugins/choose"):
+                    if p.endswith("choose"):
+                        plugins.waehlen(app.settings, str(b.get("id", "")), str(b.get("auswahl", "")), str(b.get("wert", "")))
                     if p.endswith("switch"):
                         plugins.schalten(app.settings, str(b.get("id", "")), b.get("on") is True)
                         if app.agent:

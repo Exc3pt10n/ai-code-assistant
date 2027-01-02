@@ -94,6 +94,26 @@ class Baustein:
 
 
 @dataclass(frozen=True)
+class Auswahl:
+    """Einstellung eines Plugins, die nur der Nutzer ändert (Einstellungen › Plugins). Der erste Wert ist die Vorgabe."""
+    id: str
+    name: Callable[[], str]                 # übersetzt
+    werte: tuple[tuple[str, Callable[[], str]], ...]        # (gespeicherter Wert, () → übersetzte Aufschrift)
+    hilfe: Callable[[], str] = lambda: ""   # übersetzt: was die Werte bedeuten
+
+
+@dataclass(frozen=True)
+class Anwendung:
+    """Programm zum Projekt mit einer eigenen Seite. Rechts unter „Umgebung“ öffnet der Nutzer sie per Schaltfläche und beendet sie wieder."""
+    id: str                                 # eindeutig im Projekt
+    name: str                               # Eigenname, wird nicht übersetzt
+    knopf: str                              # übersetzte Aufschrift, z. B. „Dashboard öffnen“
+    befehl: Callable                        # () → Programm mit vollem Pfad und Angaben, oder Abbruch mit Grund. Es gibt seine Adresse auf diesem PC aus
+    gehoert: Callable[[str], bool]          # Ist ein laufender Befehl diese Anwendung? Das Modell kann sie auch gestartet haben
+    fehler: Callable[[str], str] = str.strip    # Ausgabe eines gescheiterten Starts → verständlicher Grund
+
+
+@dataclass(frozen=True)
 class Lage:
     """Woran ein Plugin seine Texte für das Modell ausrichtet."""
     root: Path
@@ -157,6 +177,7 @@ class Plugin:
     werke: tuple[Nachschlagewerk, ...] = ()
     testwerke: tuple[Testwerk, ...] = ()
     bausteine: tuple[Baustein, ...] = ()
+    auswahl: tuple[Auswahl, ...] = ()
     # Programme, die auch den alten Stand brauchen: je (Pruefung, Texte der geänderten Dateien) → (Name, Probleme als (Datei, Zeile,
     # Regel, Text)) oder None. Die App ruft sie für den Stand nach und, wenn es Probleme gibt, vor der Änderung auf und meldet, was neu ist.
     vergleiche: tuple[Callable, ...] = ()
@@ -170,6 +191,12 @@ class Plugin:
     sperre_nur_zeilen: tuple[str, ...] = ()
     # Nennt die App dem Modell auch Funde von `dateifehler`, die schon vor dem Auftrag da waren? Nur, wenn davon kaum eine Datei welche hat
     alte_fehler = True
+
+    def wert(self, settings, auswahl: str) -> str:
+        """Was der Nutzer bei einer `auswahl` gewählt hat."""
+        a = next(a for a in self.auswahl if a.id == auswahl)
+        w = ((settings.get("plugin_werte") or {}).get(self.id) or {}).get(auswahl)
+        return w if w in [x for x, _ in a.werte] else a.werte[0][0]
 
     def beschreibung(self) -> str:
         """Ein Satz für die Einstellungen: Wofür ist es, und wann ist es dabei?"""
@@ -189,11 +216,17 @@ class Plugin:
 
     def befehlsregel(self, teil: str, settings) -> tuple[str, str] | None:
         """Ein Teil eines Befehls, getrennt an && ; | und Zeilen: („fragen“ oder „sperren“, übersetzter Grund), wenn er immer eine Rückfrage
-        braucht, auch bei „Alles ohne Nachfrage“, oder nie laufen darf. `passt` wird nicht gefragt."""
+        braucht, auch bei „Alles ohne Nachfrage“, oder nie laufen darf. „fremd“: nur fragen, wenn Texte von anderen im Chat stehen.
+        „verlangt“: der Start einer Anwendung, nicht fragen, wenn der Nutzer ihn im Auftrag verlangt hat.
+        `passt` wird nicht gefragt."""
         return None
 
     def angebot(self, root: Path, settings) -> list[dict]:
         """Beschreibungen (`funktion`) der Werkzeuge, die gerade gehen."""
+        return []
+
+    def anwendungen(self, root: Path) -> list[Anwendung]:
+        """Anwendungen, die der Nutzer zu diesem Projekt öffnen kann. Läuft oft, muss also schnell sein."""
         return []
 
     def anweisung(self, lage: Lage) -> str:

@@ -88,12 +88,17 @@ def befehlsregel(command: str, settings) -> tuple[str, str] | None:
     texte |= {i for t in list(texte) for i in guard._eingesetzt(t, win)}
     funde = [r for p in angeschaltet(aus(settings)) if type(p).befehlsregel is not Plugin.befehlsregel
              for t in sorted(texte) for teil, _ in guard._teile(t, win) if (r := p.befehlsregel(teil, settings))]
-    # Ein drittes Feld heißt: nur ein Start, den der Nutzer selbst verlangen kann. Jede andere Regel geht vor
-    return min(funde, key=lambda r: (r[0] != "sperren", len(r)), default=None)
+    return min(funde, key=lambda r: ("sperren", "fragen", "fremd", "verlangt").index(r[0]), default=None)
 
 
 def nur_eigene_pruefung(root, rel: str, weg=frozenset()) -> bool:
     return any(p.nur_eigene_pruefung(Path(root), rel.replace("\\", "/")) for p in angeschaltet(weg))
+
+
+def anwendungen(root, settings) -> list:
+    """Anwendungen zum offenen Projekt, die der Nutzer per Schaltfläche öffnet; die Kennung ist über alle Plugins eindeutig."""
+    from dataclasses import replace
+    return [replace(a, id=f"{p.id}:{a.id}") for p in aktive(root, settings, "anwendungen") for a in p.anwendungen(Path(root))]
 
 
 # ---------------------------------------------------------------- Befehle mit „/“
@@ -266,6 +271,7 @@ def uebersicht(root, settings) -> dict:
     weg = frozenset(settings.get("plugins_aus") or ())
     return {"projekt": root is not None, "plugins": [
         {"id": p.id, "name": p.name, "beschreibung": p.beschreibung(), "kann": p.kann(), "an": p.id not in weg,
+         "auswahl": [{"id": a.id, "name": a.name(), "hilfe": a.hilfe(), "wert": p.wert(settings, a.id), "werte": [[w, t()] for w, t in a.werte]} for a in p.auswahl],
          "passt": root is not None and p.passt(Path(root))} for p in alle()]}
 
 
@@ -274,3 +280,11 @@ def schalten(settings, plugin_id: str, an: bool) -> None:
         raise ValueError("unknown plugin")
     weg = set(settings.get("plugins_aus") or ()) - {plugin_id}
     settings.update(plugins_aus=sorted(weg if an else weg | {plugin_id}))
+
+
+def waehlen(settings, plugin_id: str, auswahl: str, wert: str) -> None:
+    p = next((p for p in alle() if p.id == plugin_id), None)
+    if not any(a.id == auswahl and wert in [w for w, _ in a.werte] for a in (p.auswahl if p else ())):
+        raise ValueError("unknown choice")
+    alle_werte = settings.get("plugin_werte") or {}
+    settings.update(plugin_werte={**alle_werte, plugin_id: {**(alle_werte.get(plugin_id) or {}), auswahl: wert}})

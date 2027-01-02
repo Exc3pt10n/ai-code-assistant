@@ -2069,7 +2069,12 @@ async function fillPlugins(data) {
   box.innerHTML = d.plugins.map((p) => `<div class="mcp-card" data-id="${esc(p.id)}">
       <div class="mcp-head"><label class="mcp-on"><input type="checkbox" ${p.an ? "checked" : ""}> <b>${esc(p.name)}</b></label>
         <span class="mcp-state">${stand(p)}</span></div>
-      <div class="set-help">${esc(p.beschreibung)}<ul>${p.kann.map((k) => `<li>${esc(k)}</li>`).join("")}</ul></div></div>`).join("");
+      <div class="set-help">${esc(p.beschreibung)}<ul>${p.kann.map((k) => `<li>${esc(k)}</li>`).join("")}</ul></div>
+      ${p.auswahl.map((a) => `<label class="plug-wahl"><span>${esc(a.name)}</span><select class="set-input" data-wahl="${esc(a.id)}">${a.werte.map(([w, t]) => `<option value="${esc(w)}" ${w === a.wert ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+        ${a.hilfe ? `<div class="set-help">${esc(a.hilfe)}</div>` : ""}`).join("")}</div>`).join("");
+  box.querySelectorAll("[data-wahl]").forEach((s) => (s.onchange = async () => {
+    try { await api("/api/plugins/choose", { id: s.closest(".mcp-card").dataset.id, auswahl: s.dataset.wahl, wert: s.value }); } catch (e) { toast(e.message); await fillPlugins(); }
+  }));
   box.querySelectorAll(".mcp-card input").forEach((i) => (i.onchange = async () => {
     const id = i.closest(".mcp-card").dataset.id;
     try { await fillPlugins(await api("/api/plugins/switch", { id, on: i.checked })); } catch (e) { toast(e.message); await fillPlugins(); }
@@ -5992,6 +5997,7 @@ function envOnEvent(ev) {
     envTodos = ev.items || [];
     envTodosAlt = false;
   } else if (ev.type === "programs") {
+    S.anwendungen = ev.anwendungen || [];
     setProgs(ev.items);
   } else if (ev.type === "queue" || ev.type === "pull" || ev.type === "turn_start" || ev.type === "turn_end") {
     if (ev.type === "turn_start" && (ev.command || {}).name !== "compact") {      // Test und Plan gelten für den Auftrag davor
@@ -6053,8 +6059,23 @@ function planHtml() {
 const envKlapp = (id, titel, info = "") => `<button type="button" class="env-more" data-sec="${id}" aria-expanded="${secOpen(id)}">${ic("chevron", "env-chev")}<span>${titel}</span><span class="env-info">${info}</span></button>`;
 const planErledigt = () => envTodosAlt && envTodos.length > 0 && envTodos.every((i) => i.status === "done");
 
+// Anwendungen der Plugins zum Projekt, z. B. das Dashboard von JSSDB: öffnen (startet sie, wenn nötig) und beenden
+const appStart = new Set();     // warten gerade auf den Start
+function envApps() {
+  return (S.anwendungen || []).map((a) => {
+    const wartet = appStart.has(a.id) || (a.key && !a.adresse);
+    return `<div class="env-app"><div class="env-task">${ic("play")}<span><span class="env-tt">${esc(a.name)}</span><small>${wartet ? T("startet …") : a.key ? `${T("läuft")} · ${esc(a.adresse.replace(/^https?:\/\/|[/?#].*$/g, ""))}` : T("läuft nicht, startet beim Öffnen")}</small></span></div>
+      <div class="card-actions"><button type="button" class="btn small" data-app-open="${esc(a.id)}"${wartet ? " disabled" : ""}>${ic("external")} ${esc(a.knopf)}</button>${a.key ? T`<button type="button" class="btn small" data-prog-stop="${esc(a.key)}" title="${esc(a.name)} beenden">${ic("stop")} Beenden</button>` : ""}</div></div>`;
+  }).join("");
+}
+async function appOeffnen(id) {
+  appStart.add(id); renderEnv(true);
+  try { await api("/api/program/open", { anwendung: id }); } catch (e) { toast(e.message); }
+  appStart.delete(id); renderEnv(true);
+}
+
 function bgItems() {
-  const out = [...envProgs.values()].map((p) => ({ ic: "play", t: `<code>${esc(p.command || T("Programm"))}</code>`, sub: T("Programm läuft") + (p.projekt && S.project && p.projekt !== S.project.path.split(/[\\/]/).pop() ? ` · ${esc(p.projekt)}` : ""), btn: T`<button type="button" class="btn small ghost" data-prog-stop="${esc(p.key)}">Beenden</button>` }));
+  const out = [...envProgs.values()].map((p) => ({ ic: "play", t: `<code>${esc(p.command || T("Programm"))}</code>`, sub: T("Programm läuft") + (p.projekt && S.project && p.projekt !== S.project.path.split(/[\\/]/).pop() ? ` · ${esc(p.projekt)}` : ""), btn: (p.adresse && !(S.anwendungen || []).some((a) => a.key === p.key) ? T`<button type="button" class="btn small ghost" data-prog-open="${esc(p.key)}" title="${esc(p.adresse)} im Browser öffnen">Öffnen</button>` : "") + T`<button type="button" class="btn small ghost" data-prog-stop="${esc(p.key)}">Beenden</button>` }));
   for (const q of queueItems) if (q.status !== "läuft") out.push({ ic: "list", t: esc(q.title), sub: queuePaused ? T("Warteschlange angehalten") : T("wartet in der Warteschlange") });
   const pl = S.pulling && !S.pulling.done && !S.pulling.error ? S.pulling : null;
   if (pl) out.push({ ic: "download", t: esc(pl.model || T("Modell")), sub: pl.total ? T`lädt · ${Math.round(100 * pl.completed / pl.total)} %` : T("wird geladen") });
@@ -6077,7 +6098,7 @@ function renderEnv(force) {
   } else if (p) {
     const g = p.git;
     proj = `<div class="env-name">${ic("folder")} ${esc(p.name)}</div>
-      <div class="env-path" title="${esc(p.path)}"><bdi dir="ltr">${esc(p.path)}</bdi></div>
+      <div class="env-path" title="${esc(p.path)}"><bdi dir="ltr">${esc(p.path)}</bdi></div>${envApps()}
       <div class="env-grid">
         <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? T("wird geprüft …") : g ? T`<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${`<div>${envLive.length ? T`<span class="warn">wird gerade geändert</span>` : g.changed ? T`<span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : T("sauber")}</div>`}${g.default_branch && g.branch && g.branch !== g.default_branch ? T`<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : p.git_karte && !p.git_karte.unterordner ? T`ausgeschaltet<div class="env-help">Die Git-Einstellungen des Ordners sind nicht freigegeben. <a href="#" id="envGitHint">Ansehen</a></div>` : T`kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
@@ -6156,6 +6177,8 @@ function renderEnv(force) {
     b.disabled = true;
     try { await api("/api/program/stop", { key: b.dataset.progStop }); } catch (e) { toast(e.message); b.disabled = false; }
   }));
+  panel.querySelectorAll("[data-prog-open]").forEach((b) => (b.onclick = () => api("/api/program/open", { key: b.dataset.progOpen }).catch((e) => toast(e.message))));
+  panel.querySelectorAll("[data-app-open]").forEach((b) => (b.onclick = () => appOeffnen(b.dataset.appOpen)));
   $("envClose").onclick = () => setEnvPanel(false);
   if ($("envExt")) $("envExt").onclick = () => setExt(!extOpen());
   $("envEditBtn").onclick = () => { envEdit = true; envLayout(); renderEnv(true); syncSysPolling(); $("envDone").focus(); };
