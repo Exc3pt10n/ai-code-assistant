@@ -1,6 +1,7 @@
 # Vergleich: AI Code Assistant, Claude Code, OpenAI Codex
 
-Spalte „App“: Version 0.42.3 vom 29.12.2026, im Code geprüft. Spalten „Claude Code“ und „Codex“: Stand 22.12.2026, aus der offiziellen
+Spalte „App“: Version 0.60.10 vom 02.01.2027, bis 0.42.3 im Code geprüft, danach anhand des
+Änderungsprotokolls ergänzt. Spalten „Claude Code“ und „Codex“: Stand 22.12.2026, aus der offiziellen
 Dokumentation und nicht selbst ausprobiert. Beide können inzwischen mehr. Zeichen: ✅ vorhanden · 🟡 teilweise · ❌ fehlt · – dort nicht beschrieben
 gefunden (heißt nicht sicher „gibt es nicht“).
 
@@ -33,7 +34,7 @@ gefunden (heißt nicht sicher „gibt es nicht“).
 | Eigener Zweig je Aufgabe | ✅ Zweig je Aufgabe, geplante Aufträge in eigener Kopie | ✅ über Worktrees | ✅ über Worktrees |
 | Aufräumen nach dem Zusammenführen | ✅ | 🟡 Worktree beim Beenden, Archivieren nach dem Pull-Request | ✅ alte Worktrees |
 | Pull-Request anlegen | ✅ | ✅ | 🟡 Cloud; in der App auf GitHub |
-| Pull-Request beobachten: rote Prüfungen und Kommentare beheben | ✅ solange die App offen ist; Kommentare meldet sie, behebt sie aber nur auf Klick | ✅ | – |
+| Pull-Request beobachten: rote Prüfungen und Kommentare beheben | ✅ solange die App offen ist; Kommentare meldet sie, behebt sie aber nur auf Klick. Mergen nach Bestätigung | ✅ | – |
 | Code-Prüfung (`/review`) | ✅ mit Schweregraden, Sicherheitsprüfung, Kommentare auf GitHub, auch für fremde Pull-Requests | ✅ mit Schweregraden, Sicherheitsprüfung, Kommentare auf GitHub | ✅ |
 
 ## Oberfläche und Automatik
@@ -61,7 +62,9 @@ Die gelesenen Seiten beschreiben Vergleichbares nicht oder nur in Teilen:
 
 Seit dem Vergleich dazugekommen und **nicht** mit den anderen beiden verglichen: `/impact`, alt gegen neu nach einem Umbau,
 Geschäftsregeln aus Excel, Aussagekraft der Tests, Aufgaben aus der eigenen Git-Historie, Prüfläufe in echtem ioBroker und
-WordPress, Issues lösen, Nachschlagen von Namen in Bibliotheken.
+WordPress, Issues lösen, Nachschlagen von Namen in Bibliotheken, große Sicherheitsprüfung mit Bericht (`/audit`), eine Änderung in
+mehrere Projekte (`/rollout`), Updates von Bots zusammen mergen (`/updates`), Pakete mit Lücken und Lizenz nachschlagen, Makros in
+echtem Excel, Test-Datenbanken im Linux, eigene Server über SSH und die Pflege von WordPress-Seiten (`/website`).
 
 ## Bewusst nicht geplant
 

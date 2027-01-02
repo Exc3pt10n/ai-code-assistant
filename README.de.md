@@ -73,19 +73,20 @@ Automatische Prüfungen, die das Modell nicht sieht, bewerten das Ergebnis.
 
 | Bereich | Was es kann |
 |---|---|
-| 🐙 **Git und GitHub** | Eigener Zweig je Aufgabe, Pull-Requests anlegen und beobachten, Issues lösen mit `/issue` |
-| 🔍 **Prüfen** | `/review` für Änderungen und Pull-Requests, `/security` für Sicherheitslücken |
+| 🐙 **Git und GitHub** | Eigener Zweig je Aufgabe, Pull-Requests anlegen, beobachten und nach deinem Ja mergen, Issues lösen mit `/issue`, Updates von Bots mit `/updates` |
+| 🔍 **Prüfen** | `/review` für Änderungen und Pull-Requests, `/security` für Sicherheitslücken, `/audit` für das ganze Projekt vor einem Release |
 | 🔗 **Auswirkungen** | `/impact getUser` zeigt ohne Modell, was an einer Funktion hängt |
-| 🌙 **Geplante Aufträge** | Regelmäßig oder nachts, auf einem eigenen Zweig |
+| 🌙 **Geplante Aufträge** | Regelmäßig oder nachts, auf einem eigenen Zweig. `/rollout` bringt eine Änderung in mehrere Projekte |
 | 🖼️ **Bilder und Dateien** | Screenshots, Logs und Code in den Chat ziehen |
-| 📊 **Excel** | `/excel` erklärt Formeln und Makros als Regeln oder schreibt sie als Python |
+| 📊 **Excel** | `/excel` erklärt Formeln und Makros als Regeln oder schreibt sie als Python. Makros testet die App unter Windows in deinem Excel |
 | 🏢 **SAP** | ABAP-Unit ohne SAP-System, SQLScript angenähert, Nachschlagen von SAP-Namen |
 | 🧰 **Weitere Fachgebiete** | Mitgelieferte Plugins für ioBroker-Adapter, WordPress, HTML/CSS, Office-Add-ins (VSTO) und JSSDB |
-| 🐧 **Linux zum Testen** | Probiert Programme in einem abgeschotteten Container aus statt auf deinem PC (freiwillig) |
+| 🌐 **Server, Datenbank, Website** | Server über SSH ansehen und nach Rückfrage ändern, eigene Datenbank nur lesend abfragen, WordPress-Seiten pflegen mit `/website` |
+| 🐧 **Linux zum Testen** | Probiert Programme in einem abgeschotteten Container aus statt auf deinem PC, auf Wunsch mit Test-Datenbanken (freiwillig) |
 | 🧩 **Erweiterbar** | Skills, MCP-Server, eigene Helfer-Rollen, `AGENTS.md` und `CLAUDE.md` |
 | ⌨️ **Ohne Oberfläche** | `aica.cmd -p "Auftrag"` für Skripte |
 
-Automatische Tests laufen für Python, JavaScript/TypeScript, Go, Rust, Java, C# und PHP. Alle Funktionen stehen in der **[Anleitung](docs/ANLEITUNG.md)**.
+Automatische Tests laufen für Python, JavaScript/TypeScript, Go, Rust, Java, C#, PHP und C/C++ mit CMake. Alle Funktionen stehen in der **[Anleitung](docs/ANLEITUNG.md)**.
 
 ## Installation
 

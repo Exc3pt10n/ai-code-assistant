@@ -61,7 +61,8 @@ cd ai-code-assistant
 The first start sets everything up. The app opens in its own Chrome, Chromium or Edge window, otherwise in your default
 browser. Updates come through `git pull`, also from within the app. Settings are stored in `~/.kern`.
 
-Windows only for now: text recognition in images, the notification when a task is done, “Protection against accidents”,
+Windows only for now: text recognition in images, the notification when a task is done, “Protection against accidents”, the
+comparison of old and new after a restructuring, built-in errors for “Test strength”, macros and add-ins in real Office,
 one-click memory saving mode and encrypted credentials. On Linux, credentials are stored unencrypted in `~/.kern`;
 only your user account can open that folder. macOS has not been tested yet.
 
@@ -92,7 +93,7 @@ only your user account can open that folder. macOS has not been tested yet.
 ### Interface and models
 
 - **Environment (right, button ◫ at the top):** sections you can fold, arrange freely via the gear icon, with a second column via “Advanced”. It shows the model's plan, background tasks, the project with its Git branch and open changes, the active model, what the current or last task changed and tested (click a file to see the difference, earlier tasks are collapsed), and how full the context is. The optional “System” section shows processor load and clock, memory (including Ollama's share), graphics card, graphics memory and free disk space every 2.5 seconds. Temperature, power and fan of the graphics card come from the NVIDIA or AMD driver. You can switch the Git branch there with one click.
-- **Programs keep running:** if the model starts an application or a web server, it keeps running after the task. You see it on the right under “Environment”, also from other chats, and end it with one click. It ends with the app at the latest, with “Stop” or an error in the same task, and at the end of the task if write protection is on.
+- **Programs keep running:** if the model starts an application or a web server, it keeps running after the task. You see it on the right under “Environment”, also from other chats, and end it with one click. If a program names an address on your PC, “Open” shows it in the browser. It ends with the app at the latest, with “Stop” or an error in the same task, and at the end of the task if write protection is on.
 - **Width of the sidebars:** drag the edge of the sidebar on the left or the environment on the right. The width is remembered, and a double-click on the edge restores the default. On the keyboard: reach the edge with Tab, then use the arrow keys (larger steps with Shift), Enter for the default. The chat always keeps enough room.
 - **Switch the model:** click the model name at the top right.
 - **🧠 Models (bottom left):** shows all installed models with their size, abilities (e.g. “thinks”) and whether they are in graphics memory right now. There you can use models, unload them, delete them and download new ones (with progress and “Cancel”). A list of recommended models shows whether they fit your graphics card. For the active model you set the context size and thinking.
@@ -109,7 +110,8 @@ only your user account can open that folder. macOS has not been tested yet.
 
 ### Check the result
 
-- **Self-check:** if AI Code Assistant changed something and there are tests, it runs them **itself** before it reports “done”. If they fail, the model gets the real result and fixes the problem. If there are no tests, it checks whether the project compiles; for Python also whether all names used are defined or imported (this catches the common “forgot the import” error). It also asks the model to try its change with a short **self-test script** (`_selbsttest…`), which is deleted automatically afterwards. For this, the app itself (without a model) splits the task into numbered rules. The script must cover every rule with a comment such as `# R3`, otherwise the app asks for the missing ones. You can turn this off under Settings → Workflow → Checking the result.
+- **Self-check:** if AI Code Assistant changed something and there are tests, it runs them **itself** before it reports “done”. If they fail, the model gets the real result and fixes the problem. With “fix the bug”, the app already runs the tests beforehand and passes the error message to the model. If there are no tests, it checks whether the project compiles; for Python also whether all names used are defined or imported (this catches the common “forgot the import” error). It also asks the model to try its change with a short **self-test script** (`_selbsttest…`), which is deleted automatically afterwards. For this, the app itself (without a model) splits the task into numbered rules. The script must cover every rule with a comment such as `# R3`, otherwise the app asks for the missing ones. You can turn this off under Settings → Workflow → Checking the result.
+- **Second look:** after the self-test passes, the model reads the finished code once more and checks it against your task rule by rule. If it finds a gap, it fixes it. This costs one more model call and can be turned off in the same place.
 - **Linters and type checkers:** after every change the checkers found in the project or on your PC run too, for example ruff, mypy, tsc, eslint, go vet, shellcheck, actionlint and language servers. Only new errors go back to the model. Programs from the project folder only run with “Everything without asking” or after you approve them.
 - **Test strength:** after the tests pass, the app checks in the background, without a model, how much those tests tell you. In a copy of the project they should fail with the old code and notice deliberately planted bugs. The result (“high”, “medium”, “low”) appears below the result card and in new pull requests. It rates only the tests. It does not show whether the model understood the task correctly, because the model usually wrote the tests itself: in a measurement with hard tasks, only about half of the solutions with the best result were correct (18 of 35). Planted bugs are only available for Python on Windows so far because they need write protection. Everywhere else, the best possible result is “medium”.
 
@@ -157,7 +159,7 @@ only your user account can open that folder. macOS has not been tested yet.
 ### Work unattended
 
 - **One change in several projects:** `/rollout` takes your open changes, the branch or the last commit and asks which projects should get it. Projects that mention this one in their rules or workflows come first. The model then works through one project after another, each in a separate copy on its own branch. Commands run there without asking, and the question beforehand also names who wrote the change. You apply or discard each result under “Scheduled tasks”. Nothing is uploaded.
-- **Scheduled tasks:** daily, on weekdays or every few hours while the app is running. Either read only or in a separate copy; changes end up on their own branch and the app uploads nothing. Scripts of the project can still access the network and, except on Windows, other folders. Skills from the project only run if you approved them before.
+- **Scheduled tasks:** daily, on weekdays or every few hours while the app is running. Either read only or in a separate copy; changes end up on their own branch and the app uploads nothing. The model's commands and scripts of the project can still access the network and, except on Windows, other folders. Skills from the project only run if you approved them before.
 - **Night shift:** a scheduled task on its own branch runs regularly or once during the coming night with a fixed end. If you like, it starts afresh up to three times when an attempt stops early, its tests fail, it changes nothing or its tests also pass without the change. You apply or discard the result with one click. The app cannot tell whether a finished solution is correct, so please look at it first.
 - **Without the interface:** `aica.cmd -p "task" --project PATH` for scripts, with the result as text or with `--format json`. The default is read only; `--write` allows changes, `--commands` allows commands. There are also `--model`, `--timeout`, `--max-steps` and `--log-dir` for metrics and history. On Windows, commands run with write protection; `--no-protection` turns it off. Exit code 0 means done, everything else is explained in `--help` and in the result.
 
@@ -346,13 +348,17 @@ The key is only stored in `settings.json` in the program's data folder and is on
 
 The settings are divided into pages: General, Model, Workflow, Internet, Git and GitHub, Programming languages, the extensions (Plugins, Skills, Helper roles, Database, Servers (SSH), MCP servers, Logins) and About and help. Every change is saved immediately. “About and help” shows the path of the data folder.
 
-- **Model server:** Ollama (recommended) or any OpenAI-compatible local server (e.g. `llama-server` from llama.cpp).
+- **General:** language, interface size (also with Ctrl + mouse wheel), notifications and updates.
+- **Model server:** Ollama (recommended) or any OpenAI-compatible local server (e.g. `llama-server` from llama.cpp or LM Studio).
 - **Model and context size:** in the model manager (🧠 Models). The context size determines how much AI Code Assistant can keep “in mind” at once; with 8 GB, 24,576 tokens is a good value. Cloud models automatically get as much as the model can handle.
 - **Cloud usage:** with Ollama cloud models, the area below the input field shows how much you have used or how much credit is left.
 - **Cost per chat:** With cloud models, the cost of this chat so far is shown below the input field, next to your credit. This is an estimate from the tokens and Ollama's price list, because Ollama does not report a cost per request. The billing on ollama.com is what counts.
 - **Tool calls:** *automatic* uses the model's built-in tool support. If it has none, AI Code Assistant switches to a text protocol by itself (search/replace blocks, works with every model).
+- **Memory (page “Model”, with Ollama):** the app unloads the model when you close it. If the model fits entirely into graphics memory, the model file is not kept in system memory as well. You can change both.
+- **Workflow:** plan first, notes, messages, text recognition, the checks after a change, “Protection against accidents” and the Linux for testing.
+- **Limits (page “Workflow”):** at most 30 steps per task and 180 seconds per command. While the model is making progress it keeps working by itself, up to eight times the steps. You can change both limits and turn the continuing off.
 
-Tip for more context with the same graphics memory: set `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` in the Windows environment variables and restart Ollama. This roughly halves the memory needed for the context.
+Tip for more context with the same graphics memory: on Windows, turn on **Memory saving mode** on the page “Model”. It roughly halves the memory needed for the context and restarts Ollama. On Linux, set the environment variables `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` for Ollama yourself.
 
 ## Web search
 
@@ -383,9 +389,10 @@ AI Code Assistant remembers size, position and whether the window was maximized,
 | Local model (default) | nothing – code and chat stay on the PC | – |
 | Cloud model (name ends in `-cloud`) | your task, the file sections read and command output. In small projects, all text files. Whatever looks like credentials in `.env`, `credentials.json` and similar files is replaced with `********` first. The app does not recognize passwords in source code | Ollama cloud |
 | Update check | only the request for the latest version | GitHub |
-| GitHub connected | what you explicitly upload or download | GitHub |
+| GitHub connected | what you explicitly upload or download, plus requests for the checks, comments and state of your pull requests | GitHub |
 | Web search (if turned on) | search terms and web addresses. The model writes them; they can contain parts of the project. With “Ask” you see them first. If they contain a key stored in the app, they are not sent | chosen search service |
-| Downloading tools and reference data | only the downloads you start | vendor sites, npm, NuGet, GitHub, wordpress.org |
+| Looking up packages | name and version of the package, following the rules for web search. Before a pull request, osv-scanner sends the names and versions of your packages after asking you | npm, PyPI, NuGet, Packagist, osv.dev |
+| Downloading tools and reference data | the downloads you start, and the question whether there are newer versions of the downloaded tools | vendor sites, npm, NuGet, GitHub, wordpress.org |
 | Linux for testing (if set up) | downloads during setup. After that only commands you allow internet access one by one; they can also reach the copy of your project | Docker Hub, PyPI, depending on the command |
 | Database or MCP server (if set up) | queries and input from the model, each after you agree | the server you enter |
 | Servers over SSH (if set up) | reading commands on its own, everything else and files after you agree. The output goes to the model, with common credentials hidden | only servers from your list |
@@ -409,6 +416,7 @@ decide who gets it.
 - **Restore point before every task:** before every task, AI Code Assistant records the state of all project files (in its own storage in the data folder; the project itself is not touched). If commands changed files, **“State before this task”** appears in the chat. It resets the files of this task; the app shows them first and saves the current state. Files excluded by `.gitignore` and build/package folders (`node_modules`, `build`, …) are not saved.
 - These rules are a layer of protection against typical mistakes of a model, not complete isolation. For unknown projects from others, stay with “Ask before changes”.
 - Data is stored in `%LOCALAPPDATA%\AI Code Assistant` (Windows) or `~/.kern`:
+  - `sitzungen/`: your conversations; `anhaenge/`: attached images and files; `notizen/`: project notes
   - `settings.json`: settings (keys encrypted). If the file is damaged, it is saved as `settings.json.defekt-<time>` and the app starts with default values.
   - `logs/app.log`: error log (at most 4 × 1 MB, without keys)
   - `cache/`: stored project overviews
@@ -417,6 +425,7 @@ decide who gets it.
   - `modellvergleich.jsonl`: results of the model comparison (working copies in the folder `modellvergleich`)
   - `projekt_aufgaben`: tasks and results of the project calibration, contain code from your projects
   - `letzter_verlauf.json`: the last conversation with the model (for troubleshooting)
+  - `pakete/`: packages built by AICA; `werkzeuge/`: downloaded developer tools
   - `sicherungspunkte/`: restore points before every task (the last 60 per project)
 
 ## Troubleshooting

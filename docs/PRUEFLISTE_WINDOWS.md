@@ -32,5 +32,5 @@ was nur ein echter Rechner zeigen kann. Auffälliges mit **Einstellungen → Üb
 - [ ] Text aus einem Screenshot, wenn das Modell keine Bilder sieht
 - [ ] Meldung von Windows bei fertigem Auftrag im Hintergrund
 - [ ] Linux zum Testen über WSL einrichten und benutzen
-- [ ] Office-Add-in mit Visual Studio und laufendem Office
+- [ ] Office-Add-in mit Visual Studio und laufendem Office, Makros in echtem Excel
 - [ ] Cloud-Modell: Anzeige von Nutzung und Kosten
