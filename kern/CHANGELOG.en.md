@@ -2,6 +2,12 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.10 – January 2, 2027
+
+**License**
+- **Open source only:** the offer of a paid commercial license is gone. AI Code Assistant is only available free of charge under the GNU AGPL, version 3. Nothing changes for you as a user, and what the app writes in your projects is still not covered by its license.
+- **Contributing code is easier:** contributions are accepted under the same license, a separate agreement is no longer needed.
+
 ## 0.60.9 – January 1, 2027
 
 **New**

@@ -130,7 +130,7 @@ Among other things, `tests/test_plugins.py` checks that the core does not know a
 ## Submitting
 
 1. **Open an [issue](https://github.com/Exc3pt10n/ai-code-assistant/issues) first** and describe the field. That settles early whether it fits.
-2. **Wait for the agreement.** AICA is available under the AGPL and under a paid commercial license. Code from others can therefore only be accepted with an agreement that allows both. See [`AICA.md`](../kern/lizenzen/AICA.md).
+2. **Check the license.** Your contribution will be under the same license as AICA, that is the AGPL-3.0 with the additional permissions. See [`AICA.md`](../kern/lizenzen/AICA.md).
 3. **Open the pull request** with plugin, tests and translations. Say what you checked on real projects and what you did not.
 
-If your plugin includes third-party parts, they must fit both licenses, for example MIT, BSD or Apache 2.0. GPL and LGPL do not work. Add them to `THIRD-PARTY-NOTICES.md`.
+If your plugin includes third-party parts, they must fit the AGPL-3.0 and the additional permissions. MIT, BSD and Apache 2.0 do, for example. Please settle anything else, including GPL and LGPL, in the issue first. Add them to `THIRD-PARTY-NOTICES.md`.

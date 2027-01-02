@@ -1767,7 +1767,8 @@ def test_eigene_lizenz_ist_agpl():
         assert hashlib.sha256(f.read_bytes()).hexdigest() == "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0", f
     assert github.license_info(wurzel)["kind"] == "andere"          # nicht als Apache, MIT oder proprietär erkannt
     zusatz = (github.LICENSE_DIR / "AICA.md").read_text(encoding="utf-8")
-    assert "Additional permissions under section 7" in zusatz and "Commercial license" in zusatz
+    assert "Additional permissions under section 7" in zusatz
+    assert "firmenlizenz" not in zusatz.lower() and "commercial license" not in zusatz.lower()      # seit 0.60.10 nur noch AGPL
     assert updater._wird_aktualisiert("LICENSE") and updater._wird_aktualisiert("THIRD-PARTY-NOTICES.md")
 
 

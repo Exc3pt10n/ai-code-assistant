@@ -139,5 +139,5 @@ Found a bug or have an idea? Open an [issue](https://github.com/Exc3pt10n/ai-cod
 ## License
 
 [AGPL-3.0](LICENSE), Copyright (C) 2026 Sebastian Jansen. Free to use, privately and at work. Code the app writes in your projects is
-not covered by this license. A paid commercial license is available for building the app into a product that is not open.
+not covered by this license.
 [Details](docs/MANUAL.md#license) · [Third-party components](THIRD-PARTY-NOTICES.md)

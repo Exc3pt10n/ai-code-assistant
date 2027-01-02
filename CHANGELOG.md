@@ -2,6 +2,12 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.60.10 – 02.01.2027
+
+**Lizenz**
+- **Nur noch Open Source:** Das Angebot einer kostenpflichtigen Firmenlizenz entfällt. AI Code Assistant gibt es nur noch kostenlos unter der GNU AGPL, Version 3. Für dich als Nutzer ändert sich nichts, und was die App in deinen Projekten schreibt, fällt weiter nicht unter ihre Lizenz.
+- **Code beitragen ist einfacher:** Beiträge werden unter derselben Lizenz übernommen, eine eigene Vereinbarung ist nicht mehr nötig.
+
 ## 0.60.9 – 01.01.2027
 
 **Neu**
