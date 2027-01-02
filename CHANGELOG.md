@@ -2,6 +2,13 @@
 
 Neueste Version oben. Das Fenster „Was ist neu“ in der App zeigt die Abschnitte seit deiner letzten Version.
 
+## 0.60.11 – 02.01.2027
+
+**Sicherheit**
+- **Ergebnis einer Sicherheitsprüfung der ganzen App:** Mehrere Schutzregeln greifen jetzt an mehr Stellen. Ein Update wird empfohlen.
+- **Mehr Rückfragen vor weitreichenden Befehlen:** AICA fragt jetzt auch bei „Alles ohne Nachfrage“, wenn ein Befehl viele Dateien auf einmal löscht, Dateien außerhalb des Projekts ändert, eine Datenbank leert oder etwas veröffentlicht. Alltägliche Befehle laufen weiter ohne Frage.
+- **Gesperrte Ordner und Zugangsdaten:** Commits, die AICA selbst anlegt, Unterschiede und die Seitenansicht lassen sie überall aus. Befehle, die das ganze Projekt erfassen, hält AICA an, wenn ein gesperrter Ordner darin liegt.
+
 ## 0.60.10 – 02.01.2027
 
 **Lizenz**

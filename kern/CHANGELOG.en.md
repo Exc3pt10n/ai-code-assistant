@@ -2,6 +2,13 @@
 
 Newest version first. The “What's new” window in the app shows the sections since your last version. Versions before 0.28.9 are only described in German, in `CHANGELOG.md`.
 
+## 0.60.11 – January 2, 2027
+
+**Security**
+- **Result of a security review of the whole app:** several protection rules now apply in more places. Updating is recommended.
+- **More questions before far-reaching commands:** AICA now also asks with “Everything without asking” when a command deletes many files at once, changes files outside the project, empties a database or publishes something. Everyday commands still run without a question.
+- **Closed folders and credentials:** commits that AICA creates itself, differences and the page view now leave them out everywhere. AICA stops commands that take the whole project if a closed folder lies in it.
+
 ## 0.60.10 – January 2, 2027
 
 **License**

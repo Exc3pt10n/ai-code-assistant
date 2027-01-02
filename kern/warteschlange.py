@@ -9,7 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import gitsicher, herkunft, sprache, zweigname
+from . import github, gitsicher, herkunft, sprache, zweigname
 
 FALLBACK_NAME = "AI Code Assistant"
 FALLBACK_MAIL = "ai-code-assistant@localhost"
@@ -67,7 +67,8 @@ def finish(root: Path, base: str, branch: str, text: str, modelle=None) -> tuple
     root = Path(root)
     commit = None
     _git(root, "add", "-A")
-    code, st = _git(root, "status", "--porcelain")
+    github.entmerken(root, lambda args: _git(root, *args)[1])
+    code, st = _git(root, "diff", "--cached", "--name-only")
     if not code and st.strip():
         who = []
         if _git(root, "config", "user.name")[0] or _git(root, "config", "user.email")[0]:

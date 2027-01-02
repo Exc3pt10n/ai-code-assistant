@@ -27,8 +27,9 @@ def _angaben(text: str) -> tuple[list[str], set[str]]:
     while i < len(woerter):
         w = woerter[i]
         if w.startswith("--"):
-            schalter.add(w)
-            i += w in _MIT_WERT
+            name, gleich, _wert = w.partition("=")          # „--ja=CODE“ wie „--ja CODE“
+            schalter.add(name)
+            i += not gleich and name in _MIT_WERT
         else:
             frei.append(w)
         i += 1

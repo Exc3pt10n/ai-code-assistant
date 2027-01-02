@@ -50,7 +50,7 @@ def anwendungen(root: Path) -> list[Anwendung]:
         def befehl() -> list[str]:
             if not (exe := programmpfad.finde("jssdb", root)):
                 raise Abbruch(sprache.t("Das Programm jssdb wurde nicht gefunden. Ist es installiert und im Suchpfad?"))
-            return [exe, "app", "starten", ort, *([] if _port_frei() else ["--port", "0"])]      # 0: JSSDB nimmt einen freien
+            return [exe, "app", "starten", modellordner.wort(ort), *([] if _port_frei() else ["--port", "0"])]      # 0: JSSDB nimmt einen freien
 
         def gehoert(text: str) -> bool:
             o = _ordner(text)

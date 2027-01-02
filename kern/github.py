@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import gitsicher, herkunft, prvorlage, sprache
+from . import gitsicher, herkunft, prvorlage, sperre, sprache
 from .config import ersetzen
 
 # Anmelden mit dem GitHub-Konto („Device Flow“): Die App zeigt einen kurzen Code, du bestätigst ihn im Browser
@@ -34,6 +34,27 @@ SECRET_PATTERNS = re.compile(
     r"(^|/)(\.env(\..*)?|.*\.pem|.*\.key|id_rsa.*|id_ed25519.*|.*\.pfx|.*\.p12|credentials\.json|"
     r"secrets?\.(json|ya?ml|toml)|\.npmrc|\.pypirc)$", re.IGNORECASE)
 PRIVATE_MAIL = re.compile(r"\bGH007\b|would publish a private email", re.I)      # Hochladen abgelehnt, siehe Toolbox._private_mail
+
+
+
+def nie_hochladen(root: Path, files) -> list[str]:
+    """Welche dieser Dateien (relativ zu root) gehören in keinen Commit der App: Zugangsdaten und alles aus gesperrten Ordnern."""
+    files = [f for f in files if f]
+    offen = set(sperre.ohne(root, files))
+    return [f for f in files if f not in offen or SECRET_PATTERNS.search(f)]
+
+
+def entmerken(root: Path, git) -> list[str]:
+    """Nimmt solche Dateien aus der Vormerkung, auf der Festplatte ändert sich nichts. git: (Argumente) → Ausgabe.
+    Gelöschtes (d) darf mit: Es verrät nichts, und oft soll die Datei gerade deshalb aus dem Repository."""
+    raus = nie_hochladen(root, git(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=d", "-z"]).split("\0"))
+    if raus:      # nur nicht vormerken – „rm --cached“ löschte eine schon bekannte Datei aus dem Repository
+        bekannt = gitsicher.run(["rev-parse", "--verify", "-q", "HEAD"], root).returncode == 0
+        how = ["reset", "-q"] if bekannt else ["rm", "--cached", "-q"]
+        for i in range(0, len(raus), 200):               # unter Windows darf eine Befehlszeile nicht beliebig lang werden
+            git([*how, "--", *(":(literal)" + f for f in raus[i:i + 200])])
+    return raus
+
 
 DEFAULT_GITIGNORE = """# von AI Code Assistant angelegt
 .env
@@ -511,15 +532,10 @@ class GitHub:
         return f"{u['id']}+{u['login']}@users.noreply.{host}"
 
     def _stage_all(self, root: Path) -> list[str]:
-        """Alles vormerken – außer Dateien, die nach Zugangsdaten aussehen."""
+        """Alles vormerken – außer Dateien, die nach Zugangsdaten aussehen oder in einem gesperrten Ordner liegen."""
         self._git(["add", "-A"], root)
-        # Gelöschtes (d) darf mit: Es verrät nichts, und oft soll die Datei gerade deshalb aus dem Repository
-        staged = self._git(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=d", "-z"], root).split("\0")
-        skipped = [f for f in staged if f and SECRET_PATTERNS.search(f)]
+        skipped = entmerken(root, lambda args: self._git(args, root))
         aus = [rel + sprache.t(" (eigenes Git-Projekt, das Programme starten würde)") for rel, _ in gitsicher.schlechte_unterprojekte(root)]
-        if skipped:      # nur nicht vormerken – „rm --cached“ löschte eine schon bekannte Datei aus dem Repository
-            how = ["reset", "-q"] if self._has_commits(root) else ["rm", "--cached", "-q"]
-            self._git([*how, "--", *(":(literal)" + f for f in skipped)], root)
         return skipped + aus
 
     def _need_repo(self, root: Path) -> str:
@@ -899,7 +915,8 @@ class GitHub:
         """Dateien, die beim nächsten Hochladen mitgehen würden (geändert, neu oder vorgemerkt)."""
         out = self._git(["ls-files", "-z", "-m", "-o", "--exclude-standard"], root).split("\0")
         out += self._git(["diff", "--cached", "--name-only", "-z"], root).split("\0")
-        return [f for f in dict.fromkeys(out) if f and not SECRET_PATTERNS.search(f)]
+        nie = set(nie_hochladen(root, out))
+        return [f for f in dict.fromkeys(out) if f and f not in nie]
 
     def repo_info(self, full_name: str) -> dict | None:
         """Sichtbarkeit und Grunddaten eines Repositorys (None, wenn die Antwort nicht passt)."""
@@ -1144,7 +1161,7 @@ def scan_secrets(root: Path, files: list[str] | None = None, revs: list[str] | N
 
     files: zu prüfende Dateien (relativ); None = alle Dateien, die hochgeladen würden.
     revs:  Bereich der Geschichte für `git rev-list` (z. B. ["HEAD"] oder ["--all"]); None/[] = keine Geschichte.
-    Dateien, die ohnehin nie hochgeladen werden (SECRET_PATTERNS), zählen im Arbeitsordner nicht –
+    Dateien, die ohnehin nie hochgeladen werden (SECRET_PATTERNS, gesperrte Ordner), zählen im Arbeitsordner nicht –
     in der Geschichte schon, denn dort gehen sie mit."""
     root = Path(root)
     found: dict[tuple, dict] = {}
@@ -1160,7 +1177,7 @@ def scan_secrets(root: Path, files: list[str] | None = None, revs: list[str] | N
             return
         found[key] = {**f, "where": [where], **({"commit": commit} if commit else {})}
 
-    for rel in (_worktree_files(root) if files is None else files):
+    for rel in sperre.ohne(root, _worktree_files(root) if files is None else files):
         if SECRET_PATTERNS.search(rel):
             continue
         if scanned_files >= limit_files:
@@ -1197,9 +1214,10 @@ def scan_secrets(root: Path, files: list[str] | None = None, revs: list[str] | N
             if len(blobs) > limit_files:
                 blobs, truncated = blobs[:limit_files], True
             hits: list[tuple[str, dict]] = []
+            nie = set(nie_hochladen(root, {paths[sha] for sha, _ in blobs}))
             for sha, size in blobs:
                 path = paths[sha]
-                if SECRET_PATTERNS.search(path):
+                if path in nie:
                     hits.append((sha, {"file": path, "line": 0, "kind": sprache.t("Datei mit Zugangsdaten"),
                                        "preview": path.rsplit("/", 1)[-1]}))
             # Inhalte in Paketen lesen

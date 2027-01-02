@@ -279,7 +279,7 @@
  "{0} Datei(en) hochgeladen.": "{0} {0|file|files} uploaded.",
  "Hochgeladen.": "Uploaded.",
  "Hochgeladen, aber der Pull-Request konnte nicht angelegt werden: {0}": "Uploaded, but the pull request could not be created: {0}",
- "Nicht hochgeladen (sehen nach Zugangsdaten aus): {0}": "Not uploaded (looks like credentials): {0}",
+ "Nicht hochgeladen (Zugangsdaten oder gesperrter Ordner): {0}": "Not uploaded (credentials or closed folder): {0}",
  "Hole …": "Fetching …",
  "Aktualisiert: {0} Datei(en) geändert.": "Updated: {0} {0|file|files} changed.",
  "Schon auf dem neuesten Stand.": "Already up to date.",

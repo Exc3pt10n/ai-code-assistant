@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.60.10 (January 2027). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.60.11 (January 2027). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -338,7 +338,7 @@ AI Code Assistant can also:
 
 - **Open repositories:** choose **“Get from GitHub …”** when picking a project. AI Code Assistant downloads the repository to `AI Code Assistant Projects` in your user folder (or updates it there) and opens it.
 - **Work with GitHub in the chat:** e.g. “Which repos do I have?”, “What does the README of my repo xyz say?”, “Download my repo xyz”, “Create a private repo for this project”. The app asks once before it accesses private repositories that do not belong to the open project.
-- **Create new repositories and upload the project.** AI Code Assistant always asks first, even with “Everything without asking”. A `.gitignore` is created, and files such as `.env` or key files are not uploaded.
+- **Create new repositories and upload the project.** AI Code Assistant always asks first, even with “Everything without asking”. A `.gitignore` is created, and files such as `.env` or key files are not uploaded, nor are the folders `zugang` and `datenbank` of a JSSDB project.
 - **Run `git push` / `git pull`** as commands. The sign-in is included automatically, but the key never ends up in `.git/config` or any other project file.
 
 **Git** must be installed for downloading and uploading: https://git-scm.com/download/win
@@ -412,7 +412,7 @@ decide who gets it.
 - The AI Code Assistant server can only be reached from your own computer and is protected with a key created anew at every start. Web pages in the browser cannot control it remotely.
 - Commands run in the project folder. Without your permission (default), no command is executed.
 - **Block list:** AI Code Assistant never runs certain commands, not even with “Everything without asking”: deleting outside the project folder, formatting drives, shutting down the computer, changing the registry, running scripts from the internet directly, `sudo`. The model is then told that the command is blocked.
-- **Risky commands** always need confirmation and cannot be allowed permanently: e.g. deleting whole folders, `git push` (especially `--force`; with “Everything without asking” a normal upload does not ask if your task mentions it and nothing looks like credentials), `git reset --hard`, `git clean`, `gh` commands that change something, publishing packages, global installations.
+- **Risky commands** always need confirmation and cannot be allowed permanently: e.g. deleting whole folders, changing files outside the project, emptying databases, `git push` (especially `--force`; with “Everything without asking” a normal upload does not ask if your task mentions it and nothing looks like credentials), `git reset --hard`, `git clean`, `gh` commands that change something, publishing packages or websites, global installations.
 - **Restore point before every task:** before every task, AI Code Assistant records the state of all project files (in its own storage in the data folder; the project itself is not touched). If commands changed files, **“State before this task”** appears in the chat. It resets the files of this task; the app shows them first and saves the current state. Files excluded by `.gitignore` and build/package folders (`node_modules`, `build`, …) are not saved.
 - These rules are a layer of protection against typical mistakes of a model, not complete isolation. For unknown projects from others, stay with “Ask before changes”.
 - Data is stored in `%LOCALAPPDATA%\AI Code Assistant` (Windows) or `~/.kern`:
@@ -456,7 +456,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.60.10` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.60.11` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

@@ -8,7 +8,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import gitsicher, sprache
+from . import gitsicher, sperre, sprache
 from .project import netzpfad
 
 _BASE = ["-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.pager=cat"]
@@ -124,12 +124,18 @@ def diff(root: Path, path: str = "", staged: bool = False, ref: str = "", limit:
         args.append("--cached")
     elif has_commits(root):
         args.append("HEAD")
-    args += _pfad(root, path)
-    out = git(root, *args)
+    if path and sperre.gesperrt(root, path):
+        raise GitError(sperre.meldung())
+    pfad = _pfad(root, path)
+    oben = Path(git(root, "rev-parse", "--show-toplevel").strip() or root)      # von dort aus nennt git die Namen
+    namen = [f for f in git(root, *args, "--name-only", "--no-renames", "-z", *pfad).split("\0") if f]
+    offen = set(sperre.ohne(oben, namen))
+    zu = {o.relative_to(oben).as_posix() for f in namen if f not in offen and (o := sperre.ordner_von(oben / f))}
+    out = git(root, *args, *(pfad or ["--"]), *(":(top,exclude,literal)" + o for o in sorted(zu)))
     if not ref and not staged:
         # neue, noch nicht vorgemerkte Dateien zeigt git diff nicht – kurz anhängen
         new = [p for c, p in changed_files(root) if c == "??" and not is_helper(p) and (not path or p == path or p.startswith(path.rstrip("/") + "/"))]
-        for p in new[:20]:
+        for p in sperre.ohne(root, new)[:20]:
             out += git(root, "diff", "--no-index", "--no-ext-diff", "--", "/dev/null", p, check=False)
     if not out.strip():
         return "No differences."

@@ -65,6 +65,11 @@ def projekte(root: Path) -> list[Path]:
     return out
 
 
+def wort(pfad: str) -> str:
+    """Pfad als Angabe für einen Befehl: Ein Ordner namens „--neu“ darf nicht als Schalter gelten."""
+    return "./" + pfad if pfad.startswith("-") else pfad
+
+
 def nur_daten(dateien: list[str]) -> bool:
     """Liegen hier Dateien, die JSSDB einlesen kann, und sonst höchstens Texte dazu?"""
     endungen = {Path(d).suffix.lower() for d in dateien if not any(t.startswith(".") for t in d.split("/"))}
