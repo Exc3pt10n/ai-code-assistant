@@ -89,7 +89,7 @@ def test_silent_server_is_not_scored(stumm, tmp_path, monkeypatch):
     geladen = []
     monkeypatch.setattr(compare, "_reload", lambda b, m, c: geladen.append(m))
     tasks = compare.tasks_for("schwer")[:3]
-    monkeypatch.setattr(compare, "tasks_for", lambda s: tasks)
+    monkeypatch.setattr(compare, "tasks_for", lambda s, sprachen=None: tasks)
     res = compare.run(OllamaBackend(url), Settings(tmp_path / "s.json"), ["m"], lambda e: None, lambda: False,
                       task_timeout=1, suite="standard")[0]
     assert geladen == ["m"]                                     # genau einmal neu geladen
