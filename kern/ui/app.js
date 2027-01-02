@@ -2057,6 +2057,23 @@ async function fillDb() {
   });
 }
 
+// Aktive Plugins für die Zeile „Plugins“ in der Umgebung. Ob eines passt, kann viele Dateien ansehen: darum nur bei einem anderen
+// Projekt fragen und mit `neu`, wenn sich etwas geändert haben kann (eingelesen, Auftrag zu Ende, umgeschaltet), nicht bei jedem Stand.
+let pluginStand = { pfad: "", liste: [] }, pluginTimer = 0;     // Timer: Beim Öffnen einer Unterhaltung kommen alle Auftragsenden auf einmal
+function pluginsMerken(d) {
+  const pfad = (S && S.project && S.project.path) || "";
+  pluginStand = { pfad, liste: d && d.ordner === pfad ? d.plugins.filter((p) => p.an && p.passt) : [] };    // anderer Ordner: nur angesehene Unterhaltung
+  renderEnv();
+}
+function pluginsHolen(neu) {
+  const p = S && S.project;
+  if (!envOpen() || !p || p.free || (!neu && pluginStand.pfad === p.path)) return;
+  if (pluginStand.pfad !== p.path) pluginStand = { pfad: p.path, liste: [] };
+  api("/api/plugins", {}).then((d) => { if (S.project && S.project.path === p.path) pluginsMerken(d); }).catch(() => { /* beim nächsten Anlass wieder */ });
+}
+const envPlugins = () => pluginStand.pfad !== S.project.path || !pluginStand.liste.length ? "" : `<div class="env-k">${T("Plugins")}</div><div class="env-v env-plugins">${pluginStand.liste.map((x) =>
+  `<button type="button" class="env-pick" data-plugin="${esc(x.id)}" title="${T("Arbeitet in diesem Projekt mit. Klick öffnet Einstellungen › Plugins.")}">${ic("puzzle")} ${esc(x.name)}</button>`).join("")}</div>`;
+
 // Plugins (kern/plugins): was sie können, ob sie im offenen Projekt mitarbeiten, An/Aus. Namen und Texte kommen übersetzt vom Kern.
 async function fillPlugins(data) {
   const box = $("pluginBox");
@@ -2076,7 +2093,7 @@ async function fillPlugins(data) {
   }));
   box.querySelectorAll(".mcp-card input").forEach((i) => (i.onchange = async () => {
     const id = i.closest(".mcp-card").dataset.id;
-    try { await fillPlugins(await api("/api/plugins/switch", { id, on: i.checked })); } catch (e) { toast(e.message); await fillPlugins(); }
+    try { const d = await api("/api/plugins/switch", { id, on: i.checked }); pluginsMerken(d); await fillPlugins(d); } catch (e) { toast(e.message); await fillPlugins(); }
     const neu = [...$("pluginBox").querySelectorAll(".mcp-card")].find((c) => c.dataset.id === id);
     if (neu) neu.querySelector("input").focus();
   }));
@@ -3356,6 +3373,7 @@ function handle(ev) {
       break;
     case "index":
       if (S && S.project) { S.project.indexing = ev.status === "running"; if (ev.files != null) S.project.files = ev.files; updateStatusLine(); }
+      if (ev.status === "done") pluginsHolen(true);
       break;
     case "pull":
       if (S) S.pulling = ev;
@@ -4136,6 +4154,7 @@ function handle(ev) {
       uebergabeZeigen(ev);
       break;
     case "turn_end": {
+      clearTimeout(pluginTimer); pluginTimer = setTimeout(pluginsHolen, 300, true);
       const t = turnCtx(ev.turn);
       setThinking(t, false);
       workClose(t);
@@ -6086,6 +6105,7 @@ function renderEnv(force) {
   if (!envOpen() || !S) return;
   // Beim Anpassen nicht bei jedem Ereignis neu zeichnen – sonst klappt die Auswahl mittendrin zu
   if (envEdit) { if (force || !$("envDone")) { envLayout(); renderEnvEdit(); } return; }
+  pluginsHolen();
   const st = S.settings, p = S.project;
   const ld = st.model ? loadedInfo(st.model) : null;
   const m = S.models.find((x) => x.name === st.model);
@@ -6101,6 +6121,7 @@ function renderEnv(force) {
       <div class="env-grid">
         <div class="env-k">Git</div><div class="env-v">${!g && !p.indexed ? T("wird geprüft …") : g ? T`<button type="button" class="env-pick" id="envBranch" title="Zweig ${esc(g.branch || "?")} – wechseln">${ic("branch")} <span class="env-ell">${esc(g.branch || "?")}</span> ${ic("chevron")}</button>${`<div>${envLive.length ? T`<span class="warn">wird gerade geändert</span>` : g.changed ? T`<span class="warn">${g.changed} offene Änderung${g.changed === 1 ? "" : "en"}</span>` : T("sauber")}</div>`}${g.default_branch && g.branch && g.branch !== g.default_branch ? T`<div class="env-help">Nicht der Hauptzweig (${esc(g.default_branch)})</div>` : ""}` : p.git_karte && !p.git_karte.unterordner ? T`ausgeschaltet<div class="env-help">Die Git-Einstellungen des Ordners sind nicht freigegeben. <a href="#" id="envGitHint">Ansehen</a></div>` : T`kein Git<div class="env-help">Ohne Git gibt es keine Versionsgeschichte. „Rückgängig“ für Änderungen von AI Code Assistant funktioniert trotzdem.</div>`}</div>
         <div class="env-k">GitHub</div><div class="env-v">${envGhHtml()}</div>
+        ${envPlugins()}
       </div>${envGhActions()}
       <button type="button" class="env-more" data-sec="more" aria-expanded="${secOpen("more")}">${ic("chevron", "env-chev")}${secOpen("more") ? T("Weniger") : T("Dateien, Tests, Regeln …")}</button>
       ${secOpen("more") ? T`<div class="env-grid">
@@ -6189,6 +6210,7 @@ function renderEnv(force) {
   document.querySelectorAll("[data-approval]").forEach((b) => (b.onclick = () =>
     api("/api/approvals/remove", { entry: b.dataset.approval }).then(refresh).catch((e) => toast(e.message))));
   const en = $("envNotizen"); if (en) en.onclick = (e) => { e.preventDefault(); openNotizen(); };
+  panel.querySelectorAll("[data-plugin]").forEach((b) => (b.onclick = () => openSettings("plugins")));
   const es = $("envSkills"); if (es) es.onclick = (e) => { e.preventDefault(); openSettings("skills"); };
   const et = $("envTexte"); if (et) et.onclick = (e) => { e.preventDefault(); openProjekttexte(); };
   const tc = $("envTestcmd"); if (tc) tc.onclick = (e) => { e.preventDefault(); openTestbefehl(); };
@@ -6268,6 +6290,9 @@ function suggestShow(items, pick, footer) {
     api("/api/commands/example", {}).then((r) => { sug.cmds = null; toast(T`Beispiel angelegt: ${r.path}`, 6000); suggestHide(); })
       .catch((err) => toast(err.message));
   };
+  // Die Fußzeile klebt unten über der Liste: Ohne diesen Abstand endet das Mitrollen mit dem gewählten Eintrag hinter ihr
+  const fuss = box.querySelector(".sug-foot");
+  box.style.scrollPaddingBottom = fuss ? `${fuss.offsetHeight}px` : "";
   const s = box.querySelector(".sug-row.sel"); if (s) s.scrollIntoView({ block: "nearest" });
 }
 function suggestPick() {

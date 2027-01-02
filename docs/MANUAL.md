@@ -2,7 +2,7 @@
 
 [← Back to the start page](../README.md) · [Deutsch](ANLEITUNG.md) · **English**
 
-As of version 0.60.11 (January 2027). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
+As of version 0.60.12 (January 2027). What has changed: [CHANGELOG.en.md](../kern/CHANGELOG.en.md) · What is planned (in German): [ROADMAP.md](../ROADMAP.md)
 
 **Contents:** [Requirements](#system-requirements) · [Installation](#installation-windows-1011) · [Linux](#installation-on-linux-beta) · [How to use it](#how-to-use-it) · [Updates](#updates) · [GitHub](#github) · [Settings](#settings-) · [Web search](#web-search) · [Privacy](#privacy-and-security) · [Troubleshooting](#troubleshooting) · [Limits](#limits-honestly) · [For developers](#for-developers) · [License](#license)
 
@@ -170,7 +170,7 @@ only your user account can open that folder. macOS has not been tested yet.
 
 ### Special fields (plugins)
 
-- **Plugins:** AICA comes with special fields that only take part in matching projects, so far ioBroker adapters, SAP (ABAP, SQLScript and UI5), Office add-ins with VSTO, WordPress, web pages with HTML and CSS and data models with JSSDB. Settings › Plugins shows what they can do and lets you turn them off. [PLUGINS.en.md](PLUGINS.en.md) explains how to write one yourself.
+- **Plugins:** AICA comes with special fields that only take part in matching projects, so far ioBroker adapters, SAP (ABAP, SQLScript and UI5), Office add-ins with VSTO, WordPress, web pages with HTML and CSS and data models with JSSDB. Settings › Plugins shows what they can do and lets you turn them off. The “Plugins” line of the project on the right under “Environment” shows which ones take part in the open project. [PLUGINS.en.md](PLUGINS.en.md) explains how to write one yourself.
 - **Web pages:** in projects with their own HTML or CSS files, AICA reports new mistakes after every change that browsers silently ignore, plus dead links, missing images, CSS classes without a rule and accessibility problems. It can view a page at phone, tablet and PC width in one step and names the element that makes it scroll sideways.
 - **SAP:** ABAP is checked for syntax errors after every change (needs abaplint). ABAP Unit tests run in a simulation without an SAP system. SQLScript is also checked inside AMDP methods. In UI5, AICA detects invented controls, properties and events. It only calls unknown SAP names in ABAP “not verifiable”, because the free sources are incomplete without an SAP system.
 - **ioBroker adapters:** if the project has an `io-package.json`, AICA enters a new version with the news in eleven languages and the changelog in one step (“raise the minor version”), checks the adapter files after every change and starts the ioBroker repository checker on request (“start the repository checker”), for example before a release. The checker looks at the state on GitHub, is fetched in its latest version through `npx` on every run and needs Node.js and internet access. If checks are still running on GitHub, it would wait up to ten minutes for them. AICA then does not start it and says so right away.
@@ -456,7 +456,7 @@ The package is still called `kern` for compatibility (automatic updates of exist
 - Releases: GitHub Actions builds and tests the installer after a change on `main` and stores it as a draft. It is only published once the publisher signs it on their own computer.
 - Plugins: [PLUGINS.en.md](PLUGINS.en.md)
 - Pinned versions: all components are listed in `.github/bausteine.json`, and a test compares the list with the code. After a manual change, `python .github/scripts/bausteine.py --liste` rewrites it. The workflow “Bausteine” looks for new versions every Monday and opens a pull request. New major versions and versions in workflow files are only named there and have to be changed by hand
-- Build the installer locally: `.\installer\build.ps1 -Version 0.60.11` (needs Python 3.14 and Inno Setup 6)
+- Build the installer locally: `.\installer\build.ps1 -Version 0.60.12` (needs Python 3.14 and Inno Setup 6)
 
 AI Code Assistant itself only needs the Python standard library. `pywebview` is optional (native window with a folder dialog).
 

@@ -269,7 +269,7 @@ def nach_hochladen(kasten, pull_request: bool) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------- Einstellungen
 def uebersicht(root, settings) -> dict:
     weg = frozenset(settings.get("plugins_aus") or ())
-    return {"projekt": root is not None, "plugins": [
+    return {"projekt": root is not None, "ordner": str(root or ""), "plugins": [
         {"id": p.id, "name": p.name, "beschreibung": p.beschreibung(), "kann": p.kann(), "an": p.id not in weg,
          "auswahl": [{"id": a.id, "name": a.name(), "hilfe": a.hilfe(), "wert": p.wert(settings, a.id), "werte": [[w, t()] for w, t in a.werte]} for a in p.auswahl],
          "passt": root is not None and p.passt(Path(root))} for p in alle()]}
